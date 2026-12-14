@@ -22,7 +22,18 @@ export async function createAppServer() {
   await seedMongoCatalogIfConnected();
 
   const allowedOrigins = parseAllowedOrigins(env.CLIENT_URL);
-  const corsOrigin = allowedOrigins.length <= 1 ? allowedOrigins[0] || '*' : allowedOrigins;
+  const allowPagesPreviews = allowedOrigins.some((o) => o.endsWith('.pages.dev'));
+  const corsOrigin = (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
+      cb(null, true);
+      return;
+    }
+    if (allowPagesPreviews && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev$/i.test(origin)) {
+      cb(null, true);
+      return;
+    }
+    cb(new Error('Not allowed by CORS'));
+  };
 
   const app = express();
   app.set('trust proxy', 1);

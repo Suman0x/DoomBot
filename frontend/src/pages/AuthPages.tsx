@@ -31,7 +31,10 @@ export const LoginPage: React.FC = () => {
       addToast({ title: 'Signed in', variant: 'success' });
       navigate('/app/overview');
     } catch (err: any) {
-      setServerError(err?.response?.data?.message || 'Unable to sign in');
+      const msg =
+        err?.response?.data?.message ||
+        (!err?.response ? 'Cannot reach backend API (check VITE_API_URL or CORS).' : `Sign in failed (${err.response.status})`);
+      setServerError(msg);
     }
   };
 
@@ -118,7 +121,12 @@ export const RegisterPage: React.FC = () => {
       addToast({ title: 'Account created', variant: 'success' });
       navigate('/app/overview');
     } catch (err: any) {
-      setServerError(err?.response?.data?.message || 'Registration failed');
+      const msg =
+        err?.response?.data?.message ||
+        (!err?.response
+          ? 'Cannot reach backend API (check VITE_API_URL or CORS).'
+          : `Registration failed (${err.response.status})`);
+      setServerError(msg);
     }
   };
 
