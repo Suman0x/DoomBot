@@ -1,0 +1,22 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+*/dist/
+.vite/
+.wrangler/
+
+# Secrets & local runtime database (never commit credentials)
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+backend/data/
+*.db
+*.sqlite
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

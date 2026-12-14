@@ -1,0 +1,279 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(:not(.light), :not(.light) *));
+
+:root {
+  color-scheme: dark;
+
+  /* Pure Solid Obsidian & Graphite Dark Theme */
+  --bg-main: #090B0F;
+  --bg-secondary: #11141B;
+  --bg-panel: #161A23;
+  --bg-elevated: #202633;
+  --bg-pill: #141821;
+
+  /* Nav / Tabs Active Pill (solid graphite-slate) */
+  --pill-active-bg: #283040;
+  --pill-active-fg: #FFFFFF;
+
+  /* Primary Action CTA Pill */
+  --cta-bg: #A3E635;
+  --cta-fg: #090B0F;
+
+  /* Icon Squircle / Tooltip Surface */
+  --squircle-bg: #222836;
+  --squircle-fg: #F8FAFC;
+
+  --accent-primary: #A3E635;
+  --accent-secondary: #60A5FA;
+  --accent-lime: #A3E635;
+  --accent-cyan: #38BDF8;
+  --accent-amber: #FBBF24;
+  --accent-combat: #F87171;
+
+  /* Theme-aware high-contrast semantic text tokens */
+  --tone-lime: #A3E635;
+  --tone-blue: #60A5FA;
+  --tone-cyan: #38BDF8;
+  --tone-amber: #FBBF24;
+  --tone-green: #4ADE80;
+  --tone-red: #F87171;
+
+  /* Solid Flat Dark Feature Cards (no muddy gradients) */
+  --card-lavender-bg: #1A1E2B;
+  --card-lavender-border: #2D354C;
+  --card-sky-bg: #171D29;
+  --card-sky-border: #293A52;
+  --card-mint-bg: #17211F;
+  --card-mint-border: #284239;
+  --pastel-fg: #F8FAFC;
+  --pastel-muted: #B0BACB;
+
+  --text-primary: #F8FAFC;
+  --text-secondary: #A6B2C5;
+  --border-subtle: #232936;
+  --border-strong: #364054;
+  --panel-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.78);
+  --shadow-card: var(--panel-shadow);
+
+  --status-success: #22C55E;
+  --status-warning: #F59E0B;
+  --status-error: #EF4444;
+}
+
+html.light {
+  color-scheme: light;
+
+  /* Soft Pastel Iridescent Studio Theme (Light Mode matching reference) */
+  --bg-main: #F4F6FC;
+  --bg-secondary: rgba(255, 255, 255, 0.78);
+  --bg-panel: rgba(255, 255, 255, 0.92);
+  --bg-elevated: #F1F4FA;
+  --bg-pill: rgba(255, 255, 255, 0.88);
+
+  --pill-active-bg: #141416;
+  --pill-active-fg: #FFFFFF;
+  --cta-bg: #141416;
+  --cta-fg: #FFFFFF;
+  --squircle-bg: #141416;
+  --squircle-fg: #FFFFFF;
+
+  --accent-primary: #141416;
+  --accent-secondary: #2563EB;
+  --accent-lime: #3F6212;
+  --accent-cyan: #0369A1;
+  --accent-amber: #B45309;
+  --accent-combat: #B91C1C;
+
+  --tone-lime: #3F6212;
+  --tone-blue: #1D4ED8;
+  --tone-cyan: #0369A1;
+  --tone-amber: #B45309;
+  --tone-green: #15803D;
+  --tone-red: #B91C1C;
+
+  --card-lavender-bg: #CFD8FF;
+  --card-lavender-border: rgba(79, 70, 229, 0.24);
+  --card-sky-bg: #CBE7FF;
+  --card-sky-border: rgba(2, 132, 199, 0.26);
+  --card-mint-bg: #CFF5C6;
+  --card-mint-border: rgba(22, 163, 74, 0.26);
+  --pastel-fg: #0F172A;
+  --pastel-muted: #334155;
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --border-subtle: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.24);
+  --panel-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-card: var(--panel-shadow);
+
+  --status-success: #16A34A;
+  --status-warning: #D97706;
+  --status-error: #DC2626;
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--border-subtle);
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+}
+
+.app-canvas {
+  background-color: var(--bg-main);
+  background-image: none;
+  transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.light .app-canvas {
+  background-color: #F4F5FB;
+  background-image:
+    radial-gradient(ellipse 68% 58% at 92% 8%, rgba(165, 198, 255, 0.58), transparent 64%),
+    radial-gradient(ellipse 60% 55% at 8% 85%, rgba(252, 219, 214, 0.65), transparent 65%),
+    radial-gradient(ellipse 55% 50% at 52% 18%, rgba(219, 234, 254, 0.55), transparent 70%);
+  background-attachment: fixed;
+}
+
+.glass-pill {
+  background-color: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--panel-shadow);
+  transition: background-color 200ms ease, border-color 180ms ease, box-shadow 200ms ease;
+}
+
+html.light .glass-pill {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.feature-card-lavender {
+  background: var(--card-lavender-bg);
+  border: 1px solid var(--card-lavender-border);
+  color: var(--pastel-fg);
+}
+
+.feature-card-sky {
+  background: var(--card-sky-bg);
+  border: 1px solid var(--card-sky-border);
+  color: var(--pastel-fg);
+}
+
+.feature-card-mint {
+  background: var(--card-mint-bg);
+  border: 1px solid var(--card-mint-border);
+  color: var(--pastel-fg);
+}
+
+.font-display {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-elevated {
+  box-shadow: var(--panel-shadow);
+  transition: background-color 200ms ease, border-color 180ms ease, box-shadow 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.light .surface-elevated {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.hero-glow {
+  background-image:
+    radial-gradient(ellipse 65% 45% at 68% 35%, rgba(163, 230, 53, 0.11), transparent 70%),
+    radial-gradient(ellipse 55% 40% at 25% 20%, rgba(56, 189, 248, 0.09), transparent 70%);
+}
+
+.cad-card {
+  position: relative;
+  transition: border-color 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+.cad-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 22px 46px -18px rgba(0, 0, 0, 0.9);
+}
+
+.clip-slant-left {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.clip-slant-right {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 8px 100%);
+}
+
+/* Floating HUD Panels */
+.hud-panel {
+  background-color: var(--bg-panel);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--panel-shadow);
+}
+
+/* Subtle engineering grid background */
+.engineering-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.5);
+}
+
+/* Blockly Solid Dark Theme Tweaks */
+.blocklySvg {
+  background-color: var(--bg-main) !important;
+}
+.blocklyToolboxDiv {
+  background-color: var(--bg-secondary) !important;
+  border-right: 1px solid var(--border-subtle) !important;
+  color: var(--text-primary) !important;
+}
+.blocklyTreeRow {
+  height: 32px !important;
+  line-height: 32px !important;
+  border-radius: 999px !important;
+  margin: 3px 6px !important;
+  padding-left: 10px !important;
+  transition: background-color 160ms ease !important;
+}
+.blocklyTreeSelected {
+  background-color: var(--pill-active-bg) !important;
+  color: var(--pill-active-fg) !important;
+}
+.blocklyFlyoutBackground {
+  fill: var(--bg-panel) !important;
+  fill-opacity: 0.98 !important;
+}

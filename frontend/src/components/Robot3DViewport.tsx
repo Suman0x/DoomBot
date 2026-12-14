@@ -1,0 +1,1440 @@
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  AttachmentPoint,
+  CHASSIS_ATTACHMENT_POINTS,
+  COMPONENT_MAP,
+  ComponentDefinition,
+  PlacedComponent,
+  RobotAppearance,
+} from '@doombot/shared';
+import { createProceduralTextureSet, ProceduralTextureSet } from '../game/robot3dMaterials';
+import {
+  buildCoolingFanAssembly,
+  buildSuspensionAssembly,
+  createBeveledHullGeometry,
+} from '../game/robot3dBuilder';
+import { useUiStore } from '../store/uiStore';
+
+interface Robot3DViewportProps {
+  chassisType: string;
+  components: PlacedComponent[];
+  appearance: RobotAppearance;
+  selectedInstanceId?: string | null;
+  draggingComp?: ComponentDefinition | null;
+  interactive?: boolean;
+  autoRotate?: boolean;
+  cameraView?: 'iso' | 'top' | 'front' | 'side';
+  lightIntensity?: number; // 0.3 to 2.2
+  showGrid?: boolean;
+  showEdges?: boolean;
+  showCones?: boolean;
+  explodedView?: boolean;
+  poweredOn?: boolean;
+  globalScale?: number;
+  onSelectComponent?: (instanceId: string | null) => void;
+  onSelectSlot?: (slot: AttachmentPoint) => void;
+  onDropOnCanvas?: (slot: AttachmentPoint) => void;
+  forceTheme?: 'light' | 'dark';
+  className?: string;
+}
+
+const SCALE = 0.032; // maps workshop coords (-100..100) to Three.js world (~ -3.2..3.2)
+
+function disposeObject(obj: THREE.Object3D) {
+  obj.traverse((child) => {
+    if ((child as THREE.Mesh).geometry) {
+      (child as THREE.Mesh).geometry.dispose();
+    }
+    const mat = (child as THREE.Mesh).material;
+    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+    else if (mat) mat.dispose();
+  });
+}
+
+function addHexBolts(
+  parent: THREE.Object3D,
+  positions: [number, number, number][],
+  mat: THREE.Material,
+  radius = 0.045,
+  height = 0.04
+) {
+  const geo = new THREE.CylinderGeometry(radius, radius, height, 6);
+  for (const [x, y, z] of positions) {
+    const bolt = new THREE.Mesh(geo, mat);
+    bolt.position.set(x, y, z);
+    parent.add(bolt);
+  }
+}
+
+export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
+  chassisType,
+  components,
+  appearance,
+  selectedInstanceId,
+  draggingComp,
+  interactive = false,
+  autoRotate = false,
+  cameraView = 'iso',
+  lightIntensity = 1.4,
+  showGrid = true,
+  showEdges = true,
+  showCones = true,
+  explodedView = false,
+  poweredOn = true,
+  globalScale = 1,
+  onSelectComponent,
+  onSelectSlot,
+  onDropOnCanvas,
+  forceTheme,
+  className = '',
+}) => {
+  const globalTheme = useUiStore((s) => s.theme);
+  const effectiveTheme = forceTheme ?? globalTheme;
+  const isLightMode = effectiveTheme === 'light';
+
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const workbenchFloorRef = useRef<THREE.Mesh | null>(null);
+  const gridRef = useRef<THREE.GridHelper | null>(null);
+  const lightGridRef = useRef<THREE.GridHelper | null>(null);
+  const shadowFloorRef = useRef<THREE.Mesh | null>(null);
+  const robotGroupRef = useRef<THREE.Group | null>(null);
+  const slotsGroupRef = useRef<THREE.Group | null>(null);
+  const texturesRef = useRef<ProceduralTextureSet | null>(null);
+
+  // Animated sub-assemblies
+  const pulseRingRef = useRef<THREE.Mesh | null>(null);
+  const lidarTurretRef = useRef<THREE.Object3D | null>(null);
+  const scanBeamRef = useRef<THREE.Mesh | null>(null);
+  const wheelSpinRefs = useRef<THREE.Object3D[]>([]);
+  const fanSpinRefs = useRef<THREE.Object3D[]>([]);
+  const poweredOnRef = useRef(poweredOn);
+  poweredOnRef.current = poweredOn;
+
+  const clickableMeshesRef = useRef<THREE.Object3D[]>([]);
+  const slotMeshesRef = useRef<THREE.Mesh[]>([]);
+  const targetCamPosRef = useRef<THREE.Vector3 | null>(null);
+
+  const callbacksRef = useRef({ onSelectComponent, onSelectSlot, onDropOnCanvas });
+  callbacksRef.current = { onSelectComponent, onSelectSlot, onDropOnCanvas };
+
+  const draggingCompRef = useRef(draggingComp);
+  draggingCompRef.current = draggingComp;
+
+  // 1. Initialize Three.js WebGL scene with studio HDR reflections & ESD workbench
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || 600;
+    const height = container.clientHeight || 420;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0b0d12, 0.028);
+    sceneRef.current = scene;
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+    camera.position.set(4.9, 3.7, 5.2);
+    cameraRef.current = camera;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    // Real studio IBL reflections (RoomEnvironment)
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
+    const textures = createProceduralTextureSet();
+    texturesRef.current = textures;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 2.4;
+    controls.maxDistance = 12;
+    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.target.set(0, 0.55, 0);
+    controls.autoRotate = autoRotate;
+    controls.autoRotateSpeed = 1.1;
+    controlsRef.current = controls;
+
+    // 3-Point Robotics Lab Studio Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, isLightMode ? 0xcbd5e1 : 0x0f172a, isLightMode ? 0.85 : 0.45);
+    scene.add(hemiLight);
+    hemiLightRef.current = hemiLight;
+
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, lightIntensity);
+    keyLight.position.set(5.5, 9.5, 5.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 26;
+    const d = 5.5;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+    keyLightRef.current = keyLight;
+
+    const rimLight = new THREE.DirectionalLight(0x60a5fa, 1.05);
+    rimLight.position.set(-6.5, 4.5, -5.5);
+    scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xa3e635, 0.35);
+    fillLight.position.set(0, 2.5, -7);
+    scene.add(fillLight);
+
+    // Anti-static ESD Workbench Mat & calibration disc
+    const matMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.MeshStandardMaterial({
+        map: isLightMode ? textures.workbenchMatLightMap : textures.workbenchMatMap,
+        roughness: isLightMode ? 0.88 : 0.78,
+        metalness: isLightMode ? 0.05 : 0.15,
+      })
+    );
+    matMesh.rotation.x = -Math.PI / 2;
+    matMesh.position.y = -0.002;
+    matMesh.receiveShadow = true;
+    matMesh.visible = showGrid;
+    scene.add(matMesh);
+    workbenchFloorRef.current = matMesh;
+
+    // Subtle outer grid lines when mat is toggled off or overlaid (Dark + Light pairs)
+    const grid = new THREE.GridHelper(24, 30, 0x262b36, 0x161922);
+    grid.position.y = 0.002;
+    grid.visible = showGrid && !isLightMode;
+    scene.add(grid);
+    gridRef.current = grid;
+
+    const lightGrid = new THREE.GridHelper(24, 30, 0x94a3b8, 0xcbd5e1);
+    lightGrid.position.y = 0.002;
+    lightGrid.visible = showGrid && isLightMode;
+    scene.add(lightGrid);
+    lightGridRef.current = lightGrid;
+
+    // Shadow catcher even if grid hidden
+    const shadowFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(8, 48),
+      new THREE.ShadowMaterial({ opacity: isLightMode ? 0.22 : 0.42 })
+    );
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.position.y = 0.001;
+    shadowFloor.receiveShadow = true;
+    scene.add(shadowFloor);
+    shadowFloorRef.current = shadowFloor;
+
+    // Center axis hairlines & Forward indicator arrow (-Z is forward)
+    const xAxisGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-8, 0.01, 0),
+      new THREE.Vector3(8, 0.01, 0),
+    ]);
+    scene.add(new THREE.Line(xAxisGeo, new THREE.LineBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.28 })));
+
+    const zAxisGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0.01, -8),
+      new THREE.Vector3(0, 0.01, 8),
+    ]);
+    scene.add(new THREE.Line(zAxisGeo, new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.28 })));
+
+    const dirArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(0, 0.025, -2.7),
+      0.85,
+      0xa3e635,
+      0.24,
+      0.16
+    );
+    scene.add(dirArrow);
+
+    const robotGroup = new THREE.Group();
+    scene.add(robotGroup);
+    robotGroupRef.current = robotGroup;
+
+    const slotsGroup = new THREE.Group();
+    scene.add(slotsGroup);
+    slotsGroupRef.current = slotsGroup;
+
+    // Raycasting click handler
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const slotHits = raycaster.intersectObjects(slotMeshesRef.current, false);
+      if (slotHits.length > 0) {
+        const slot = slotHits[0].object.userData.slot as AttachmentPoint | undefined;
+        if (slot) {
+          callbacksRef.current.onSelectSlot?.(slot);
+          return;
+        }
+      }
+
+      const compHits = raycaster.intersectObjects(clickableMeshesRef.current, true);
+      if (compHits.length > 0) {
+        let obj: THREE.Object3D | null = compHits[0].object;
+        while (obj && !obj.userData.instanceId) obj = obj.parent;
+        if (obj?.userData.instanceId) {
+          callbacksRef.current.onSelectComponent?.(obj.userData.instanceId);
+          return;
+        }
+      }
+      callbacksRef.current.onSelectComponent?.(null);
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (!container) return;
+      const w = container.clientWidth || 600;
+      const h = container.clientHeight || 420;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
+    let animId = 0;
+    const clock = new THREE.Clock();
+    const animate = () => {
+      animId = requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      const t = clock.elapsedTime;
+      const active = poweredOnRef.current;
+
+      if (active) {
+        if (lidarTurretRef.current) {
+          lidarTurretRef.current.rotation.y += dt * 3.2;
+        }
+        if (scanBeamRef.current) {
+          scanBeamRef.current.rotation.y += dt * 3.2;
+        }
+        for (const wObj of wheelSpinRefs.current) {
+          wObj.rotation.x -= dt * 1.6;
+        }
+        for (const fanObj of fanSpinRefs.current) {
+          fanObj.rotation.y += dt * 8.5;
+        }
+        if (pulseRingRef.current) {
+          const s = 1 + ((t * 0.65) % 1) * 1.45;
+          pulseRingRef.current.scale.set(s, s, 1);
+          const mat = pulseRingRef.current.material as THREE.MeshBasicMaterial;
+          mat.opacity = Math.max(0, 0.42 * (1 - ((t * 0.65) % 1)));
+        }
+      }
+
+      if (targetCamPosRef.current) {
+        camera.position.lerp(targetCamPosRef.current, 0.14);
+        if (camera.position.distanceTo(targetCamPosRef.current) < 0.04) {
+          camera.position.copy(targetCamPosRef.current);
+          targetCamPosRef.current = null;
+        }
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(animId);
+      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      controls.dispose();
+      envRT.dispose();
+      textures.dispose();
+      disposeObject(scene);
+      renderer.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (controlsRef.current) controlsRef.current.autoRotate = autoRotate;
+  }, [autoRotate]);
+
+  useEffect(() => {
+    if (keyLightRef.current) keyLightRef.current.intensity = lightIntensity;
+  }, [lightIntensity]);
+
+  useEffect(() => {
+    if (gridRef.current) gridRef.current.visible = showGrid && !isLightMode;
+    if (lightGridRef.current) lightGridRef.current.visible = showGrid && isLightMode;
+    if (workbenchFloorRef.current) workbenchFloorRef.current.visible = showGrid;
+  }, [showGrid, isLightMode]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const textures = texturesRef.current;
+    if (scene) {
+      scene.fog = new THREE.FogExp2(isLightMode ? 0xe8eef7 : 0x090b0f, isLightMode ? 0.022 : 0.028);
+    }
+    if (workbenchFloorRef.current && textures) {
+      const mat = workbenchFloorRef.current.material as THREE.MeshStandardMaterial;
+      mat.map = isLightMode ? textures.workbenchMatLightMap : textures.workbenchMatMap;
+      mat.roughness = isLightMode ? 0.88 : 0.78;
+      mat.metalness = isLightMode ? 0.05 : 0.15;
+      mat.needsUpdate = true;
+    }
+    if (hemiLightRef.current) {
+      hemiLightRef.current.intensity = isLightMode ? 0.85 : 0.45;
+      hemiLightRef.current.groundColor.setHex(isLightMode ? 0xcbd5e1 : 0x0f172a);
+    }
+    if (shadowFloorRef.current) {
+      (shadowFloorRef.current.material as THREE.ShadowMaterial).opacity = isLightMode ? 0.22 : 0.42;
+    }
+  }, [isLightMode]);
+
+  useEffect(() => {
+    if (robotGroupRef.current) robotGroupRef.current.scale.setScalar(globalScale);
+    if (slotsGroupRef.current) slotsGroupRef.current.scale.setScalar(globalScale);
+  }, [globalScale]);
+
+  useEffect(() => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    if (cameraView === 'top') targetCamPosRef.current = new THREE.Vector3(0, 7.6, 0.01);
+    else if (cameraView === 'front') targetCamPosRef.current = new THREE.Vector3(0, 1.8, -6.2);
+    else if (cameraView === 'side') targetCamPosRef.current = new THREE.Vector3(6.2, 2.0, 0);
+    else targetCamPosRef.current = new THREE.Vector3(4.9, 3.7, 5.2);
+    ctrl.target.set(0, 0.55, 0);
+    ctrl.update();
+  }, [cameraView]);
+
+  // 2. Rebuild realistic mechanical 3D Robot Assembly
+  useEffect(() => {
+    const group = robotGroupRef.current;
+    const slotsGroup = slotsGroupRef.current;
+    const textures = texturesRef.current;
+    if (!group || !slotsGroup || !textures) return;
+
+    while (group.children.length) {
+      const c = group.children[0];
+      group.remove(c);
+      disposeObject(c);
+    }
+    while (slotsGroup.children.length) {
+      const c = slotsGroup.children[0];
+      slotsGroup.remove(c);
+      disposeObject(c);
+    }
+    clickableMeshesRef.current = [];
+    slotMeshesRef.current = [];
+    wheelSpinRefs.current = [];
+    fanSpinRefs.current = [];
+    lidarTurretRef.current = null;
+    scanBeamRef.current = null;
+    pulseRingRef.current = null;
+
+    const primary = new THREE.Color(appearance?.primaryColor || '#D4D4D8');
+    const secondary = new THREE.Color(appearance?.secondaryColor || '#27272A');
+    const led = new THREE.Color(appearance?.ledColor || '#F4F4F5');
+    const skin = appearance?.skin || 'matte_carbon';
+
+    const primaryMat = new THREE.MeshPhysicalMaterial({
+      color: skin === 'hazard_stripe' || skin === 'cyber_grid' ? 0xffffff : primary,
+      map: skin === 'hazard_stripe' ? textures.hazardMap : skin === 'cyber_grid' ? textures.cyberMap : null,
+      normalMap: textures.panelNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      bumpMap: skin === 'brushed_titanium' ? textures.brushedBump : textures.carbonBump,
+      bumpScale: skin === 'brushed_titanium' ? 0.012 : 0.018,
+      roughnessMap: textures.armorRoughness,
+      roughness: skin === 'brushed_titanium' ? 0.3 : skin === 'stealth_alloy' ? 0.7 : 0.45,
+      metalness: skin === 'brushed_titanium' ? 0.85 : 0.56,
+      clearcoat: skin === 'matte_carbon' ? 0.3 : 0.14,
+      clearcoatRoughness: 0.35,
+      envMapIntensity: 1.25,
+    });
+
+    const secondaryMat = new THREE.MeshStandardMaterial({
+      color: secondary,
+      normalMap: textures.panelNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      bumpMap: textures.brushedBump,
+      bumpScale: 0.008,
+      roughnessMap: textures.armorRoughness,
+      roughness: 0.38,
+      metalness: 0.7,
+      envMapIntensity: 1.15,
+    });
+
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      bumpMap: textures.brushedBump,
+      bumpScale: 0.006,
+      roughness: 0.24,
+      metalness: 0.92,
+      envMapIntensity: 1.25,
+    });
+
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      roughness: 0.3,
+      metalness: 0.85,
+    });
+
+    const copperMat = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      roughness: 0.35,
+      metalness: 0.88,
+    });
+
+    const pcbMat = new THREE.MeshStandardMaterial({
+      color: 0x064e3b,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+
+    const darkRubberMat = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      normalMap: textures.tireNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      bumpMap: textures.tireBump,
+      bumpScale: 0.03,
+      roughness: 0.84,
+      metalness: 0.1,
+    });
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0f172a,
+      roughness: 0.08,
+      metalness: 0.1,
+      transmission: 0.55,
+      transparent: true,
+      opacity: 0.78,
+      clearcoat: 1.0,
+    });
+
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: led,
+      emissive: led,
+      emissiveIntensity: poweredOn ? 1.85 : 0.2,
+      roughness: 0.18,
+    });
+
+    const redWireMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 });
+    const blackWireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 });
+
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22 });
+    const addCadEdges = (mesh: THREE.Mesh) => {
+      if (!showEdges) return;
+      const edges = new THREE.EdgesGeometry(mesh.geometry, 24);
+      mesh.add(new THREE.LineSegments(edges, edgeMat));
+    };
+
+    // Chassis dimensions
+    const chassisDef = COMPONENT_MAP[chassisType] || COMPONENT_MAP['body_basic'];
+    const cw = chassisDef.width * SCALE;
+    const cl = chassisDef.height * SCALE;
+    const ch = chassisType === 'body_heavy' ? 0.78 : chassisType === 'body_racing' ? 0.44 : 0.58;
+    const chassisY = 0.62;
+
+    const bodyGroup = new THREE.Group();
+
+    // Lower belly skid plate & beveled hull
+    const skidPlate = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.92, 0.08, cl * 0.94), steelMat);
+    skidPlate.position.y = -ch / 2 - 0.03;
+    skidPlate.castShadow = true;
+    bodyGroup.add(skidPlate);
+
+    const mainHull = new THREE.Mesh(createBeveledHullGeometry(cw, ch, cl, chassisType), primaryMat);
+    mainHull.castShadow = true;
+    mainHull.receiveShadow = true;
+    addCadEdges(mainHull);
+    bodyGroup.add(mainHull);
+
+    if (chassisType === 'body_heavy' || chassisType === 'body_juggernaut') {
+      [-1, 1].forEach((side) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, ch * 0.72, cl * 0.72), secondaryMat);
+        rail.position.set(side * (cw * 0.5), 0, 0);
+        rail.castShadow = true;
+        addCadEdges(rail);
+        bodyGroup.add(rail);
+      });
+    } else if (chassisType === 'body_spider') {
+      for (let a = 0; a < 6; a++) {
+        const ang = (a * Math.PI) / 3 + Math.PI / 6;
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, cw * 0.44), secondaryMat);
+        arm.position.set(Math.cos(ang) * cw * 0.45, -0.05, Math.sin(ang) * cw * 0.45);
+        arm.rotation.y = -ang + Math.PI / 2;
+        bodyGroup.add(arm);
+      }
+    } else if (chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth') {
+      const splitter = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.96, 0.05, 0.22), steelMat);
+      splitter.position.set(0, -ch / 2 + 0.02, -cl * 0.5);
+      bodyGroup.add(splitter);
+    } else {
+      [-1, 1].forEach((side) => {
+        const tSlot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, cl * 0.92), steelMat);
+        tSlot.position.set(side * (cw * 0.5), -0.05, 0);
+        bodyGroup.add(tSlot);
+      });
+    }
+
+    // Top Electronics Deck + Standoffs + Heatsink + Internal PCB
+    const deckY = ch / 2 + (explodedView ? 0.42 : 0.08);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.74, 0.09, cl * 0.7), secondaryMat);
+    deck.position.y = deckY;
+    deck.castShadow = true;
+    addCadEdges(deck);
+    bodyGroup.add(deck);
+
+    // 4 Brass Standoffs under deck
+    const standoffGeo = new THREE.CylinderGeometry(0.04, 0.04, explodedView ? 0.42 : 0.1, 8);
+    [
+      [-cw * 0.3, -cl * 0.28],
+      [cw * 0.3, -cl * 0.28],
+      [-cw * 0.3, cl * 0.28],
+      [cw * 0.3, cl * 0.28],
+    ].forEach(([sx, sz]) => {
+      const st = new THREE.Mesh(standoffGeo, brassMat);
+      st.position.set(sx, ch / 2 + (explodedView ? 0.21 : 0.03), sz);
+      bodyGroup.add(st);
+    });
+
+    // Exposed Microcontroller PCB & Aluminum Heatsink on top deck
+    const pcb = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.44, 0.04, cl * 0.36), pcbMat);
+    pcb.position.set(0, deckY + 0.06, 0.1);
+    bodyGroup.add(pcb);
+
+    // Heatsink fins + spinning turbine cooling fan
+    const hsGroup = new THREE.Group();
+    hsGroup.position.set(0, deckY + 0.1, 0.28);
+    for (let f = -2; f <= 2; f++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 0.022), steelMat);
+      fin.position.z = f * 0.075;
+      hsGroup.add(fin);
+    }
+    bodyGroup.add(hsGroup);
+
+    const fan = buildCoolingFanAssembly(steelMat, darkRubberMat, copperMat, 0.24);
+    fan.group.position.set(0, deckY + 0.08, -cl * 0.16);
+    bodyGroup.add(fan.group);
+    fanSpinRefs.current.push(fan.rotor);
+
+    // Corner Hex Bolts on Deck
+    addHexBolts(
+      bodyGroup,
+      [
+        [-cw * 0.32, deckY + 0.055, -cl * 0.3],
+        [cw * 0.32, deckY + 0.055, -cl * 0.3],
+        [-cw * 0.32, deckY + 0.055, cl * 0.3],
+        [cw * 0.32, deckY + 0.055, cl * 0.3],
+      ],
+      steelMat,
+      0.038,
+      0.03
+    );
+
+    // Power Cable Harnesses running from rear to core
+    [-0.14, 0.14].forEach((wx, idx) => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(wx, ch * 0.25, cl * 0.36),
+        new THREE.Vector3(wx * 1.4, deckY + 0.12, cl * 0.18),
+        new THREE.Vector3(wx * 0.6, deckY + 0.07, 0.05),
+      ]);
+      const cable = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 12, 0.025, 8, false),
+        idx === 0 ? redWireMat : blackWireMat
+      );
+      bodyGroup.add(cable);
+    });
+
+    // Core Telemetry Status Ring
+    const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 10, 24), ledMat);
+    coreRing.rotation.x = Math.PI / 2;
+    coreRing.position.set(0, deckY + 0.06, -cl * 0.16);
+    bodyGroup.add(coreRing);
+
+    // Optical Module (Eyes) in recessed front bezel (-Z)
+    const eyeStyle = appearance?.eyeStyle || 'visor';
+    const eyeZ = -cl / 2 - 0.02;
+    const eyeY = ch * 0.16;
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.66, 0.24, 0.08), darkRubberMat);
+    bezel.position.set(0, eyeY, eyeZ + 0.01);
+    bodyGroup.add(bezel);
+
+    if (eyeStyle === 'visor') {
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.56, 0.13, 0.06), ledMat);
+      visor.position.set(0, eyeY, eyeZ - 0.02);
+      bodyGroup.add(visor);
+    } else if (eyeStyle === 'dual_optics' || eyeStyle === 'tactical') {
+      [-0.36, 0.36].forEach((ox) => {
+        const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.12, 16), steelMat);
+        housing.rotation.x = Math.PI / 2;
+        housing.position.set(ox, eyeY, eyeZ);
+        const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.14, 16), ledMat);
+        lens.rotation.x = Math.PI / 2;
+        lens.position.set(ox, eyeY, eyeZ - 0.01);
+        bodyGroup.add(housing, lens);
+      });
+    } else if (eyeStyle === 'cyclops') {
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.1, 20), steelMat);
+      housing.rotation.x = Math.PI / 2;
+      housing.position.set(0, eyeY, eyeZ);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), ledMat);
+      lens.position.set(0, eyeY, eyeZ - 0.03);
+      bodyGroup.add(housing, lens);
+    } else if (eyeStyle === 'matrix') {
+      [-0.38, -0.13, 0.13, 0.38].forEach((ox) => {
+        const dot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.06), ledMat);
+        dot.position.set(ox, eyeY, eyeZ - 0.02);
+        bodyGroup.add(dot);
+      });
+    }
+
+    // Accessories (Mechanical detail)
+    if (appearance?.accessory === 'antenna') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.08, 12), steelMat);
+      base.position.set(cw * 0.3, deckY + 0.08, cl * 0.26);
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.035, 0.92, 10), steelMat);
+      rod.position.set(cw * 0.3, deckY + 0.54, cl * 0.26);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), ledMat);
+      tip.position.set(cw * 0.3, deckY + 1.0, cl * 0.26);
+      bodyGroup.add(base, rod, tip);
+    } else if (appearance?.accessory === 'spoiler') {
+      [-cw * 0.32, cw * 0.32].forEach((sx) => {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.14), steelMat);
+        strut.position.set(sx, deckY + 0.18, cl * 0.38);
+        bodyGroup.add(strut);
+      });
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(cw * 1.08, 0.06, 0.36), secondaryMat);
+      wing.position.set(0, deckY + 0.36, cl * 0.42);
+      wing.rotation.x = 0.12;
+      bodyGroup.add(wing);
+    } else if (appearance?.accessory === 'roll_cage') {
+      [-0.35, 0.35].forEach((rz) => {
+        const bar = new THREE.Mesh(new THREE.TorusGeometry(cw * 0.42, 0.045, 10, 24, Math.PI), steelMat);
+        bar.position.set(0, deckY, rz);
+        bodyGroup.add(bar);
+      });
+    } else if (appearance?.accessory === 'beacon') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.12, 16), steelMat);
+      base.position.set(0, deckY + 0.1, cl * 0.28);
+      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.16, 16), ledMat);
+      dome.position.set(0, deckY + 0.22, cl * 0.28);
+      bodyGroup.add(base, dome);
+    }
+
+    // Visual effects
+    if (appearance?.visualEffect === 'scan_pulse') {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.24, 48),
+        new THREE.MeshBasicMaterial({ color: led, side: THREE.DoubleSide, transparent: true, opacity: 0.35 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.03;
+      group.add(ring);
+      pulseRingRef.current = ring;
+    } else if (appearance?.visualEffect === 'thruster_trail') {
+      [-0.36, 0.36].forEach((tx) => {
+        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.2, 16), steelMat);
+        nozzle.rotation.x = Math.PI / 2;
+        nozzle.position.set(tx, 0, cl / 2 + 0.1);
+        const plume = new THREE.Mesh(
+          new THREE.ConeGeometry(0.13, 0.55, 14),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: poweredOn ? 0.55 : 0.05 })
+        );
+        plume.rotation.x = Math.PI / 2;
+        plume.position.set(tx, 0, cl / 2 + 0.45);
+        bodyGroup.add(nozzle, plume);
+      });
+    }
+
+    // Translucent 3D sensor cone + horizontal laser sweep when distance sensors are mounted
+    const hasDistanceSensor =
+      showCones &&
+      components.some((c) =>
+        ['sensor_ultrasonic', 'sensor_infrared', 'sensor_camera', 'sensor_radar_dish', 'sensor_thermal', 'sensor_laser_range'].includes(
+          c.componentId
+        )
+      );
+    if (hasDistanceSensor) {
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(1.15, 2.9, 28, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: poweredOn ? 0.09 : 0.02,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      cone.rotation.x = -Math.PI / 2;
+      cone.position.set(0, 0.05, -cl / 2 - 1.46);
+      bodyGroup.add(cone);
+    }
+
+    bodyGroup.position.y = chassisY;
+    group.add(bodyGroup);
+
+    // Render Detailed Mechanical Components + Axles / Mounting Brackets
+    const guideMat = new THREE.LineDashedMaterial({ color: 0x60a5fa, dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.65 });
+
+    for (const placed of components) {
+      const def = COMPONENT_MAP[placed.componentId];
+      if (!def || def.category === 'body') continue;
+
+      const compGroup = new THREE.Group();
+      compGroup.userData.instanceId = placed.instanceId;
+      const compColor = new THREE.Color(placed.colorOverride || def.defaultColor);
+      const compMat = new THREE.MeshStandardMaterial({
+        color: compColor,
+        bumpMap: textures.brushedBump,
+        bumpScale: 0.008,
+        roughness: 0.36,
+        metalness: 0.62,
+      });
+
+      const baseX = placed.x * SCALE;
+      const baseZ = placed.y * SCALE;
+      let baseY = chassisY;
+      let explodeOffset = new THREE.Vector3(0, 0, 0);
+
+      if (def.category === 'movement') {
+        baseY = 0.46;
+        const sideSign = baseX >= 0 ? 1 : -1;
+        if (explodedView) explodeOffset.set(sideSign * 0.72, 0.12, 0);
+
+        // Wishbone suspension arms & coilover strut connecting wheel to chassis
+        if (def.id !== 'move_hover_thruster') {
+          const innerLocalX = -sideSign * Math.max(0.24, Math.abs(baseX) - cw * 0.42);
+          buildSuspensionAssembly(compGroup, 0, 0, innerLocalX, sideSign, steelMat, brassMat, darkRubberMat, 0);
+        }
+
+        if (def.id === 'move_hover_thruster') {
+          // Ducted Fan Hover Pod
+          const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.52, 0.34, 24, 1, true), compMat);
+          shroud.castShadow = true;
+          const ringCap = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.055, 10, 24), steelMat);
+          ringCap.rotation.x = Math.PI / 2;
+          ringCap.position.y = 0.16;
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.3, 14), darkRubberMat);
+          const fanGroup = new THREE.Group();
+          for (let b = 0; b < 5; b++) {
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.12), steelMat);
+            blade.rotation.y = (b * Math.PI * 2) / 5;
+            blade.rotation.x = 0.35;
+            blade.position.set(Math.cos((b * Math.PI * 2) / 5) * 0.2, 0, Math.sin((b * Math.PI * 2) / 5) * 0.2);
+            fanGroup.add(blade);
+          }
+          fanSpinRefs.current.push(fanGroup);
+          const downGlow = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.38, 0.48, 0.28, 20),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: poweredOn ? 0.32 : 0.04 })
+          );
+          downGlow.position.y = -0.26;
+          compGroup.add(shroud, ringCap, hub, fanGroup, downGlow);
+        } else if (def.id === 'move_hydraulic_leg') {
+          // Articulated Servo Leg with Hydraulic Piston
+          const hip = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 16), compMat);
+          hip.rotation.z = Math.PI / 2;
+          hip.position.y = 0.22;
+          const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.22), steelMat);
+          thigh.position.set(sideSign * 0.12, 0.1, -0.14);
+          thigh.rotation.x = 0.45;
+          const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.46, 10), brassMat);
+          piston.position.set(sideSign * 0.12, 0.02, 0.14);
+          piston.rotation.x = -0.35;
+          const shin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.48, 0.18), compMat);
+          shin.position.set(sideSign * 0.16, -0.18, 0);
+          const foot = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.56), darkRubberMat);
+          foot.position.set(sideSign * 0.16, -0.4, 0);
+          compGroup.add(hip, thigh, piston, shin, foot);
+        } else if (def.id === 'move_maglev_skid') {
+          const skidBody = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.48, 2.05), darkRubberMat);
+          skidBody.castShadow = true;
+          const magPlate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 1.8), compMat);
+          magPlate.position.y = 0.08;
+          compGroup.add(skidBody, magPlate);
+          [-0.6, 0, 0.6].forEach((cz) => {
+            const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.64, 14), copperMat);
+            coil.rotation.z = Math.PI / 2;
+            coil.position.set(0, -0.08, cz);
+            compGroup.add(coil);
+          });
+        } else if (def.shape === 'track') {
+          // Segmented Armored Tank Tread Assembly
+          const trackBelt = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 2.24), darkRubberMat);
+          trackBelt.castShadow = true;
+          addCadEdges(trackBelt);
+          const armorSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.28, 1.92), compMat);
+          armorSkirt.position.y = 0.08;
+          armorSkirt.castShadow = true;
+          compGroup.add(trackBelt, armorSkirt);
+
+          [-0.78, 0, 0.78].forEach((rz) => {
+            const roadWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.64, 16), steelMat);
+            roadWheel.rotation.z = Math.PI / 2;
+            roadWheel.position.set(0, -0.08, rz);
+            compGroup.add(roadWheel);
+          });
+        } else {
+          // Wheel + Tire + Alloy Rim + Mecanum / Omni Rollers
+          const spinGroup = new THREE.Group();
+          const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.44, 24), darkRubberMat);
+          tire.rotation.z = Math.PI / 2;
+          tire.castShadow = true;
+          const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.46, 12), compMat);
+          rim.rotation.z = Math.PI / 2;
+          const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.5, 6), steelMat);
+          hubCap.rotation.z = Math.PI / 2;
+          spinGroup.add(tire, rim, hubCap);
+
+          if (def.id === 'move_mecanum' || def.id === 'move_omni_drive') {
+            const rollerCount = def.id === 'move_mecanum' ? 8 : 10;
+            for (let r = 0; r < rollerCount; r++) {
+              const ang = (r * Math.PI * 2) / rollerCount;
+              const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.28, 8), steelMat);
+              roller.position.set(0, Math.cos(ang) * 0.45, Math.sin(ang) * 0.45);
+              roller.rotation.x = ang;
+              if (def.id === 'move_mecanum') roller.rotation.z = Math.PI / 4;
+              spinGroup.add(roller);
+            }
+          } else {
+            for (let s = 0; s < 5; s++) {
+              const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.055, 0.52), steelMat);
+              spoke.rotation.x = (s * Math.PI) / 5;
+              spinGroup.add(spoke);
+            }
+            for (let l = 0; l < 10; l++) {
+              const la = (l * Math.PI * 2) / 10;
+              const lug = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.045, 0.095), darkRubberMat);
+              lug.position.set(0, Math.cos(la) * 0.46, Math.sin(la) * 0.46);
+              lug.rotation.x = la;
+              spinGroup.add(lug);
+            }
+          }
+
+          wheelSpinRefs.current.push(spinGroup);
+          compGroup.add(spinGroup);
+
+          if (def.id === 'move_turbo_motor') {
+            const motorCan = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.36, 18), copperMat);
+            motorCan.rotation.z = Math.PI / 2;
+            motorCan.position.x = -sideSign * 0.34;
+            compGroup.add(motorCan);
+          }
+        }
+      } else if (def.id === 'sensor_ultrasonic') {
+        baseY = placed.slotId === 'slot_top' ? deckY + chassisY + 0.28 : chassisY + 0.08;
+        if (explodedView) explodeOffset.set(0, 0.35, baseZ < 0 ? -0.45 : 0.45);
+        const pcbBoard = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.38, 0.1), pcbMat);
+        pcbBoard.castShadow = true;
+        compGroup.add(pcbBoard);
+        [-0.25, 0.25].forEach((ox) => {
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.22, 18), steelMat);
+          barrel.rotation.x = Math.PI / 2;
+          barrel.position.set(ox, 0, -0.12);
+          const meshCore = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.23, 14), darkRubberMat);
+          meshCore.rotation.x = Math.PI / 2;
+          meshCore.position.set(ox, 0, -0.12);
+          compGroup.add(barrel, meshCore);
+        });
+      } else if (def.id === 'sensor_camera') {
+        baseY = chassisY + deckY + 0.18;
+        if (explodedView) explodeOffset.set(0, 0.75, 0);
+        const heatsinkBase = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.22, 20), steelMat);
+        heatsinkBase.castShadow = true;
+        const glassDome = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.26, 20), glassMat);
+        glassDome.position.y = 0.22;
+
+        const turret = new THREE.Group();
+        const coreBlock = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.26), darkRubberMat);
+        coreBlock.position.y = 0.22;
+        const laserLens = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 12), ledMat);
+        laserLens.rotation.x = Math.PI / 2;
+        laserLens.position.set(0, 0.22, -0.16);
+        turret.add(coreBlock, laserLens);
+        lidarTurretRef.current = turret;
+
+        if (showCones && poweredOn) {
+          const scanBeam = new THREE.Mesh(
+            new THREE.RingGeometry(0.4, 2.2, 24, 1, -0.35, 0.7),
+            new THREE.MeshBasicMaterial({
+              color: 0x38bdf8,
+              transparent: true,
+              opacity: 0.16,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          scanBeam.rotation.x = -Math.PI / 2;
+          scanBeam.position.y = 0.22;
+          scanBeamRef.current = scanBeam;
+          compGroup.add(scanBeam);
+        }
+
+        compGroup.add(heatsinkBase, glassDome, turret);
+      } else if (def.id === 'sensor_radar_dish') {
+        baseY = chassisY + deckY + 0.2;
+        if (explodedView) explodeOffset.set(0, 0.72, 0);
+        const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.24, 16), steelMat);
+        const dishGroup = new THREE.Group();
+        dishGroup.position.y = 0.2;
+        const dish = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.38), compMat);
+        dish.rotation.x = -Math.PI * 0.35;
+        const feedHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.32, 8), brassMat);
+        feedHorn.rotation.x = -Math.PI * 0.35;
+        feedHorn.position.set(0, 0.12, -0.18);
+        dishGroup.add(dish, feedHorn);
+        lidarTurretRef.current = dishGroup;
+        compGroup.add(pedestal, dishGroup);
+      } else if (def.id === 'sensor_thermal' || def.id === 'sensor_laser_range') {
+        baseY = placed.slotId === 'slot_top' ? deckY + chassisY + 0.26 : chassisY + 0.12;
+        if (explodedView) explodeOffset.set(0, 0.38, baseZ < 0 ? -0.45 : 0.45);
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.38, 0.42), compMat);
+        housing.castShadow = true;
+        addCadEdges(housing);
+        compGroup.add(housing);
+        [-0.24, 0.24].forEach((ox, idx) => {
+          const lensRing = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.14, 16), steelMat);
+          lensRing.rotation.x = Math.PI / 2;
+          lensRing.position.set(ox, 0, -0.22);
+          const optic = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.09, 0.09, 0.15, 16),
+            def.id === 'sensor_laser_range' && idx === 0 ? ledMat : darkRubberMat
+          );
+          optic.rotation.x = Math.PI / 2;
+          optic.position.set(ox, 0, -0.22);
+          compGroup.add(lensRing, optic);
+        });
+      } else if (def.id === 'weapon_saw_blade') {
+        baseY = chassisY - 0.04;
+        if (explodedView) explodeOffset.set(0, 0.14, -0.65);
+        const mountArm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.55), steelMat);
+        mountArm.position.z = 0.2;
+        const discGroup = new THREE.Group();
+        discGroup.position.set(0, 0.02, -0.22);
+        const bladeDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.07, 24), steelMat);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 14), compMat);
+        discGroup.add(bladeDisc, hub);
+        for (let t = 0; t < 8; t++) {
+          const a = (t * Math.PI * 2) / 8;
+          const tooth = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 0.08, 0.18),
+            new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.25 })
+          );
+          tooth.position.set(Math.cos(a) * 0.84, 0, Math.sin(a) * 0.84);
+          tooth.rotation.y = a;
+          discGroup.add(tooth);
+        }
+        fanSpinRefs.current.push(discGroup);
+        compGroup.add(mountArm, discGroup);
+      } else if (def.id === 'weapon_piston_ram' || def.id === 'add_hydraulic_ram') {
+        baseY = chassisY - 0.06;
+        if (explodedView) explodeOffset.set(0, 0.12, -0.65);
+        const ramPlate = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.46, 0.26), steelMat);
+        ramPlate.castShadow = true;
+        addCadEdges(ramPlate);
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 6), compMat);
+        spike.rotation.x = -Math.PI / 2;
+        spike.position.z = -0.36;
+        [-0.48, 0.48].forEach((px) => {
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.5, 12), brassMat);
+          cyl.rotation.x = Math.PI / 2;
+          cyl.position.set(px, 0, 0.25);
+          compGroup.add(cyl);
+        });
+        compGroup.add(ramPlate, spike);
+      } else if (def.id === 'add_armor_plate' || def.id === 'sensor_touch' || def.id === 'add_plasma_shield') {
+        baseY = chassisY - 0.08;
+        if (explodedView) explodeOffset.set(0, 0.1, baseZ < 0 ? -0.55 : 0.55);
+        const plow = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.44, 0.22), compMat);
+        plow.rotation.x = -0.22;
+        plow.castShadow = true;
+        addCadEdges(plow);
+        compGroup.add(plow);
+        [-0.55, 0, 0.55].forEach((gx) => {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.3), steelMat);
+          rib.position.set(gx, -0.02, 0.08);
+          compGroup.add(rib);
+        });
+        addHexBolts(
+          compGroup,
+          [
+            [-0.7, 0.12, -0.12],
+            [0.7, 0.12, -0.12],
+          ],
+          steelMat,
+          0.04,
+          0.03
+        );
+      } else if (def.id === 'add_solar_array') {
+        baseY = chassisY + deckY + 0.22;
+        if (explodedView) explodeOffset.set(0, 0.6, 0);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.08, def.height * SCALE), steelMat);
+        const cellPanel = new THREE.Mesh(
+          new THREE.BoxGeometry(def.width * SCALE * 0.92, 0.09, def.height * SCALE * 0.88),
+          new THREE.MeshPhysicalMaterial({ color: 0x1e3a8a, roughness: 0.12, metalness: 0.4, clearcoat: 1 })
+        );
+        cellPanel.position.y = 0.01;
+        compGroup.add(frame, cellPanel);
+      } else if (def.id === 'add_cooling_fan') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.22 : chassisY + 0.18;
+        if (explodedView) explodeOffset.set(0, 0.55, 0);
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.22, def.height * SCALE), darkRubberMat);
+        compGroup.add(housing);
+        [-0.32, 0.32].forEach((fx) => {
+          const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 8, 18), steelMat);
+          shroud.rotation.x = Math.PI / 2;
+          shroud.position.set(fx, 0.12, 0);
+          const impeller = new THREE.Group();
+          impeller.position.set(fx, 0.11, 0);
+          for (let b = 0; b < 4; b++) {
+            const bl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.02, 0.07), compMat);
+            bl.rotation.y = (b * Math.PI) / 4;
+            impeller.add(bl);
+          }
+          fanSpinRefs.current.push(impeller);
+          compGroup.add(shroud, impeller);
+        });
+      } else if (def.id === 'add_nitro_thruster') {
+        baseY = chassisY + 0.08;
+        if (explodedView) explodeOffset.set(0, 0.2, 0.65);
+        const manifold = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.32, 0.42), steelMat);
+        compGroup.add(manifold);
+        [-0.28, 0.28].forEach((nx) => {
+          const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.34, 16), brassMat);
+          nozzle.rotation.x = Math.PI / 2;
+          nozzle.position.set(nx, 0, 0.32);
+          const flame = new THREE.Mesh(
+            new THREE.ConeGeometry(0.13, 0.55, 12),
+            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: poweredOn ? 0.72 : 0.05 })
+          );
+          flame.rotation.x = Math.PI / 2;
+          flame.position.set(nx, 0, 0.72);
+          compGroup.add(nozzle, flame);
+        });
+      } else if (def.id === 'add_emp_coil') {
+        baseY = chassisY + deckY + 0.22;
+        if (explodedView) explodeOffset.set(0, 0.65, 0);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.14, 18), darkRubberMat);
+        const winding = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.45, 18), copperMat);
+        winding.position.y = 0.28;
+        const toroid = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 12, 24), steelMat);
+        toroid.rotation.x = Math.PI / 2;
+        toroid.position.y = 0.52;
+        const spark = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 12, 12),
+          new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: poweredOn ? 0.85 : 0.15 })
+        );
+        spark.position.y = 0.52;
+        compGroup.add(base, winding, toroid, spark);
+      } else if (def.id === 'add_supercap_bank') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.24 : chassisY + 0.18;
+        if (explodedView) explodeOffset.set(0, 0.55, 0.35);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.08, def.height * SCALE), pcbMat);
+        compGroup.add(board);
+        [
+          [-0.36, -0.2],
+          [0.36, -0.2],
+          [-0.36, 0.2],
+          [0.36, 0.2],
+        ].forEach(([cx, cz]) => {
+          const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.42, 16), compMat);
+          cell.position.set(cx, 0.24, cz);
+          const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 16), steelMat);
+          capTop.position.set(cx, 0.46, cz);
+          compGroup.add(cell, capTop);
+        });
+      } else if (def.id === 'add_led_bar') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.18 : chassisY + 0.16;
+        if (explodedView) explodeOffset.set(0, 0.45, 0);
+        const bezelBar = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.18, def.height * SCALE), darkRubberMat);
+        compGroup.add(bezelBar);
+        [-0.36, -0.18, 0, 0.18, 0.36].forEach((lx) => {
+          const diode = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.14), ledMat);
+          diode.position.set(lx, 0.08, 0);
+          compGroup.add(diode);
+        });
+      } else if (def.id === 'add_battery_lipo') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.22 : chassisY + 0.16;
+        if (explodedView) explodeOffset.set(0, 0.55, 0.35);
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.32, def.height * SCALE), compMat);
+        pack.castShadow = true;
+        addCadEdges(pack);
+        const xt60 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.16), brassMat);
+        xt60.position.set(0.32, 0.05, -def.height * SCALE * 0.55);
+        compGroup.add(pack, xt60);
+      } else if (def.id === 'weapon_plasma_cannon') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.26 : chassisY + 0.12;
+        if (explodedView) explodeOffset.set(0, 0.35, -0.45);
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.32, 0.62), darkRubberMat);
+        addCadEdges(housing);
+        compGroup.add(housing);
+        [-0.24, 0.24].forEach((bx) => {
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.82, 14), steelMat);
+          barrel.rotation.x = Math.PI / 2;
+          barrel.position.set(bx, 0.04, -0.52);
+          const coil = new THREE.Mesh(
+            new THREE.TorusGeometry(0.11, 0.028, 8, 16),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+          );
+          coil.position.set(bx, 0.04, -0.78);
+          compGroup.add(barrel, coil);
+        });
+      } else if (def.id === 'weapon_flamethrower') {
+        baseY = chassisY + 0.08;
+        if (explodedView) explodeOffset.set(0, 0.24, -0.5);
+        const fuelPod = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.65, 14), copperMat);
+        fuelPod.rotation.z = Math.PI / 2;
+        fuelPod.position.set(0, 0.05, 0.14);
+        compGroup.add(fuelPod);
+        [-0.24, 0.24].forEach((fx) => {
+          const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.075, 0.48, 12), steelMat);
+          nozzle.rotation.x = Math.PI / 2;
+          nozzle.position.set(fx, 0.02, -0.34);
+          const pilot = new THREE.Mesh(
+            new THREE.ConeGeometry(0.11, 0.34, 10),
+            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: poweredOn ? 0.8 : 0.1 })
+          );
+          pilot.rotation.x = -Math.PI / 2;
+          pilot.position.set(fx, 0.02, -0.68);
+          compGroup.add(nozzle, pilot);
+        });
+      } else if (def.id === 'weapon_railgun') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.28 : chassisY + 0.16;
+        if (explodedView) explodeOffset.set(0, 0.5, -0.35);
+        const breech = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.34, 0.72), darkRubberMat);
+        addCadEdges(breech);
+        compGroup.add(breech);
+        [-0.14, 0.14].forEach((rx) => {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 1.48), steelMat);
+          rail.position.set(rx, 0.06, -0.82);
+          compGroup.add(rail);
+        });
+        [-0.45, -0.8, -1.15].forEach((cz) => {
+          const arcBar = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.05, 0.09),
+            new THREE.MeshBasicMaterial({ color: 0xe879f9 })
+          );
+          arcBar.position.set(0, 0.06, cz);
+          compGroup.add(arcBar);
+        });
+      } else if (def.id === 'weapon_missile_pod') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.32 : chassisY + 0.2;
+        if (explodedView) explodeOffset.set(0, 0.55, 0);
+        const podBox = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.46, 0.72), steelMat);
+        addCadEdges(podBox);
+        compGroup.add(podBox);
+        [-0.34, 0, 0.34].forEach((mx) => {
+          [-0.1, 0.1].forEach((my) => {
+            const warhead = new THREE.Mesh(
+              new THREE.ConeGeometry(0.09, 0.2, 10),
+              new THREE.MeshStandardMaterial({ color: 0xfb7185, metalness: 0.4, roughness: 0.35 })
+            );
+            warhead.rotation.x = -Math.PI / 2;
+            warhead.position.set(mx, my, -0.4);
+            compGroup.add(warhead);
+          });
+        });
+      } else if (def.id === 'weapon_pneumatic_hammer') {
+        baseY = chassisY + deckY + 0.24;
+        if (explodedView) explodeOffset.set(0, 0.65, -0.2);
+        const pivot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.22, 16), steelMat);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.3), brassMat);
+        arm.position.set(0, 0.2, -0.45);
+        const malletHead = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.44, 0.44), compMat);
+        malletHead.position.set(0, 0.24, -1.08);
+        malletHead.castShadow = true;
+        addCadEdges(malletHead);
+        compGroup.add(pivot, arm, malletHead);
+      } else if (def.id === 'weapon_arc_taser') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.24 : chassisY + 0.14;
+        if (explodedView) explodeOffset.set(0, 0.4, -0.4);
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.28, 16), copperMat);
+        compGroup.add(core);
+        [-0.24, 0.24].forEach((tx) => {
+          const prong = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.72, 10), steelMat);
+          prong.rotation.x = Math.PI / 2;
+          prong.position.set(tx, 0.06, -0.42);
+          const tip = new THREE.Mesh(
+            new THREE.SphereGeometry(0.085, 10, 10),
+            new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+          );
+          tip.position.set(tx, 0.06, -0.78);
+          compGroup.add(prong, tip);
+        });
+      } else if (def.id === 'add_gyro_fin') {
+        baseY = chassisY + deckY + 0.2;
+        if (explodedView) explodeOffset.set(0, 0.55, 0.45);
+        const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.18, 20), compMat);
+        const flywheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 16), brassMat);
+        flywheel.position.y = 0.12;
+        fanSpinRefs.current.push(flywheel);
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.52), steelMat);
+        fin.position.set(0, 0.26, 0.1);
+        compGroup.add(housing, flywheel, fin);
+      } else if (def.shape === 'dome') {
+        baseY = chassisY + deckY + 0.2;
+        if (explodedView) explodeOffset.set(0, 0.55, 0);
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.12, 16), steelMat);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), glassMat);
+        dome.position.y = 0.1;
+        const emitter = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 12), ledMat);
+        emitter.position.y = 0.08;
+        compGroup.add(collar, dome, emitter);
+      } else {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.22 : chassisY + 0.16;
+        if (explodedView) explodeOffset.set(0, 0.48, 0);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(def.width * SCALE, 0.3, def.height * SCALE), compMat);
+        box.castShadow = true;
+        addCadEdges(box);
+        compGroup.add(box);
+      }
+
+      // Selection ring
+      if (selectedInstanceId === placed.instanceId) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.55, 0.66, 28),
+          new THREE.MeshBasicMaterial({ color: 0x60a5fa, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = -baseY + 0.05;
+        compGroup.add(ring);
+      }
+
+      const finalX = baseX + explodeOffset.x;
+      const finalY = baseY + explodeOffset.y;
+      const finalZ = baseZ + explodeOffset.z;
+
+      if (explodedView && explodeOffset.lengthSq() > 0.001) {
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(baseX * 0.65, chassisY, baseZ * 0.65),
+          new THREE.Vector3(finalX, finalY, finalZ),
+        ]);
+        const line = new THREE.Line(lineGeo, guideMat);
+        line.computeLineDistances();
+        group.add(line);
+      }
+
+      compGroup.position.set(finalX, finalY, finalZ);
+      compGroup.rotation.y = (-placed.rotation * Math.PI) / 180;
+      group.add(compGroup);
+      clickableMeshesRef.current.push(compGroup);
+    }
+
+    // Interactive 3D attachment slot spheres
+    if (interactive) {
+      const points = CHASSIS_ATTACHMENT_POINTS[chassisType] || CHASSIS_ATTACHMENT_POINTS['body_basic'];
+      for (const slot of points) {
+        if (slot.slotType === 'core') continue;
+        const isCompatible = draggingComp ? slot.acceptedCategories.includes(draggingComp.category) : false;
+        const hasMounted = components.some((c) => c.slotId === slot.id);
+
+        const sphereColor = isCompatible
+          ? isLightMode
+            ? 0x16a34a
+            : 0xf4f4f5
+          : hasMounted
+            ? 0x2563eb
+            : isLightMode
+              ? 0x475569
+              : 0x52525b;
+        const radius = isCompatible ? 0.22 : 0.13;
+        const mat = new THREE.MeshBasicMaterial({
+          color: sphereColor,
+          transparent: true,
+          opacity: isCompatible ? 0.92 : hasMounted ? 0.35 : 0.45,
+        });
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 14), mat);
+        const sy =
+          slot.slotType === 'top'
+            ? chassisY + deckY + 0.36
+            : slot.slotType.startsWith('wheel')
+              ? 0.46
+              : chassisY + 0.16;
+        sphere.position.set(slot.x * SCALE, sy, slot.y * SCALE);
+        sphere.userData.slot = slot;
+        slotsGroup.add(sphere);
+        slotMeshesRef.current.push(sphere);
+      }
+    }
+  }, [
+    chassisType,
+    components,
+    appearance,
+    selectedInstanceId,
+    draggingComp,
+    interactive,
+    showEdges,
+    showCones,
+    explodedView,
+    poweredOn,
+    isLightMode,
+  ]);
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const comp = draggingCompRef.current;
+    if (!comp || !mountRef.current || !cameraRef.current) return;
+
+    const rect = mountRef.current.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, cameraRef.current);
+
+    const hits = raycaster.intersectObjects(slotMeshesRef.current, false);
+    if (hits.length > 0) {
+      const slot = hits[0].object.userData.slot as AttachmentPoint | undefined;
+      if (slot) {
+        callbacksRef.current.onDropOnCanvas?.(slot);
+        return;
+      }
+    }
+
+    const points = CHASSIS_ATTACHMENT_POINTS[chassisType] || CHASSIS_ATTACHMENT_POINTS['body_basic'];
+    const compatible = points.filter((s) => comp.acceptedSlots.includes(s.slotType));
+    if (compatible.length > 0) {
+      callbacksRef.current.onDropOnCanvas?.(compatible[0]);
+    }
+  };
+
+  return (
+    <div
+      ref={mountRef}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleDrop}
+      className={`w-full h-full relative cursor-grab active:cursor-grabbing ${className}`}
+      aria-label="Interactive 3D Robot Viewport"
+    />
+  );
+};

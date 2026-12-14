@@ -1,0 +1,1801 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { io, Socket } from 'socket.io-client';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Swords,
+  Play,
+  RotateCcw,
+  Gamepad2,
+  Cpu,
+  Users,
+  Copy,
+  Check,
+  Trophy,
+  Zap,
+  Shield,
+  Crosshair,
+  Globe,
+  Bot,
+  Search,
+  Wrench,
+  Code2,
+  AlertTriangle,
+  Radar,
+  Eye,
+  Film,
+  Crown,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  Keyboard,
+  X,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
+import {
+  BattleMode,
+  BattleReplayFrame,
+  BattleTelemetry,
+  MpRoomSnapshot,
+  resolveRobotAbility,
+  resolveRobotLoadout,
+  resolveRobotWeapon,
+  RobotDesign,
+} from '@doombot/shared';
+import {
+  AiOpponentProfile,
+  ArenaCameraMode,
+  ArenaTheme,
+  BattleHudState,
+  BattleResultPayload,
+  ThreeBattleArena,
+  ThreeBattleArenaHandle,
+} from '../game/ThreeBattleArena';
+import { useRobotStore } from '../store/robotStore';
+import { useAuthStore } from '../store/authStore';
+import { useUiStore } from '../store/uiStore';
+import { api } from '../services/api';
+import { AnimatedTabs, Badge, Button, ModalShell, Panel, StatBar } from '../components/ui/Primitives';
+import { RobotRadarChart } from '../components/RobotRadarChart';
+import { soundEngine } from '../utils/sound';
+
+const BATTLE_MODES: { id: BattleMode; label: string; desc: string }[] = [
+  { id: 'last_standing', label: 'Last Robot Standing', desc: 'Reduce rival hull to 0% before sudden death' },
+  { id: 'sumo', label: 'Robot Sumo', desc: 'Push rival out of the shrinking 215px dohyo' },
+  { id: 'king_of_arena', label: 'King of the Arena', desc: 'Control center zone while dodging EMP tiles' },
+  { id: 'capture_flag', label: 'Capture the Flag', desc: 'Carry the energy core to your base (+250)' },
+];
+
+const AI_OPPONENTS: AiOpponentProfile[] = [
+  { name: 'Scout Drone AI', speed: 58, durability: 42, stability: 45, weight: 11, color: 0x60a5fa },
+  { name: 'Ironclad Sumo AI', speed: 48, durability: 82, stability: 86, weight: 28, color: 0xf87171 },
+  { name: 'Valkyrie Apex AI', speed: 84, durability: 65, stability: 70, weight: 15, color: 0xfbbf24 },
+  { name: 'Omega Overlord AI', speed: 88, durability: 88, stability: 85, weight: 26, color: 0xc084fc },
+];
+
+type MatchFormat = 'single' | 'bo3' | 'gauntlet';
+
+interface OutcomeModalState {
+  winner: 'player' | 'opponent' | 'draw';
+  title: string;
+  xp: number;
+  eloDelta?: number;
+  playerScore: number;
+  opponentScore: number;
+  telemetry?: Partial<BattleTelemetry>;
+  replayFrames?: BattleReplayFrame[];
+  isMultiplayer?: boolean;
+}
+
+const SlowMoReplayViewer: React.FC<{ frames: BattleReplayFrame[]; p1Name: string; p2Name: string }> = ({
+  frames,
+  p1Name,
+  p2Name,
+}) => {
+  const [idx, setIdx] = useState(0);
+  const clip = useMemo(() => (frames.length > 45 ? frames.slice(-45) : frames), [frames]);
+
+  useEffect(() => {
+    if (clip.length === 0) return;
+    setIdx(0);
+    const timer = setInterval(() => {
+      setIdx((cur) => (cur + 1 >= clip.length ? 0 : cur + 1));
+    }, 180);
+    return () => clearInterval(timer);
+  }, [clip]);
+
+  const f = clip[idx] || clip[0];
+  if (!f) return null;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex justify-between text-[10px] font-mono-tech text-[var(--text-secondary)]">
+        <span className="text-[#A3E635]">
+          {p1Name}: {f.p1hp}%
+        </span>
+        <span>SLOW-MO KO REPLAY ({f.t.toFixed(1)}s)</span>
+        <span className="text-[#F87171]">
+          {p2Name}: {f.p2hp}%
+        </span>
+      </div>
+      <svg viewBox="0 0 900 520" className="w-full h-36 rounded border border-[var(--border-subtle)] bg-[#0B0E14]">
+        <rect x="8" y="8" width="884" height="504" fill="none" stroke="#334155" strokeWidth="4" />
+        <g transform={`translate(${f.p1x},${f.p1y}) rotate(${f.p1a})`}>
+          <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#242A35" stroke="#A3E635" strokeWidth="3" />
+          <rect x="12" y="-9" width="6" height="18" fill="#A3E635" />
+        </g>
+        <g transform={`translate(${f.p2x},${f.p2y}) rotate(${f.p2a})`}>
+          <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#27272A" stroke="#F87171" strokeWidth="3" />
+          <rect x="12" y="-9" width="6" height="18" fill="#F87171" />
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+export const BattleArenaPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { robots, activeRobot, fetchMyRobots, selectRobot, createNewDraft } = useRobotStore();
+  const { user, setUser, fetchMe } = useAuthStore();
+  const { addToast, pushNotification } = useUiStore();
+
+  const [tab, setTab] = useState<'ai' | 'multiplayer'>('ai');
+  const [mode, setMode] = useState<BattleMode>('last_standing');
+  const [matchFormat, setMatchFormat] = useState<MatchFormat>('single');
+  const [seriesScore, setSeriesScore] = useState({ player: 0, opponent: 0 });
+  const [gauntletStage, setGauntletStage] = useState(0);
+
+  const [opponentSource, setOpponentSource] = useState<'boss' | 'community'>('boss');
+  const [opponentIdx, setOpponentIdx] = useState(0);
+  const [communityBots, setCommunityBots] = useState<RobotDesign[]>([]);
+  const [communityIdx, setCommunityIdx] = useState(0);
+  const [controlMode, setControlMode] = useState<'autonomous' | 'manual'>('manual');
+  const [autoAimAssist, setAutoAimAssist] = useState(false);
+  const [debugSensors, setDebugSensors] = useState(false);
+  const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('pit');
+  const [arenaTheme, setArenaTheme] = useState<ArenaTheme>('battlebox');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [exitFullscreenHold, setExitFullscreenHold] = useState(false);
+  const [fightCallout, setFightCallout] = useState<'FIGHT!' | 'K.O.!' | null>(null);
+  const [outcome, setOutcome] = useState<OutcomeModalState | null>(null);
+  const [showReplay, setShowReplay] = useState(false);
+
+  const activeAbility = useMemo(
+    () => resolveRobotAbility(activeRobot?.chassisType, activeRobot?.components),
+    [activeRobot?.chassisType, activeRobot?.components]
+  );
+  const activeLoadout = useMemo(
+    () => resolveRobotLoadout(activeRobot?.chassisType, activeRobot?.components),
+    [activeRobot?.chassisType, activeRobot?.components]
+  );
+  const activeWeapon = activeLoadout.primary;
+  const activeSecondaryWeapon = activeLoadout.secondary;
+  void resolveRobotWeapon;
+
+  const [hud, setHud] = useState<BattleHudState>({
+    running: false,
+    elapsedSec: 0,
+    timeLimitSec: 45,
+    playerHp: 100,
+    opponentHp: 100,
+    playerEnergy: 100,
+    opponentEnergy: 100,
+    playerScore: 0,
+    opponentScore: 0,
+    playerAbilityLabel: activeAbility.label,
+    playerAbilityType: activeAbility.type,
+    playerAbilityCooldownSec: 0,
+    playerAbilityMaxCooldownSec: activeAbility.cooldownSec,
+    playerAbilityActive: false,
+    playerWeaponLabel: activeWeapon.label,
+    playerWeaponType: activeWeapon.type,
+    playerStrikeCooldownSec: 0,
+    playerStrikeMaxCooldownSec: activeWeapon.cooldownSec,
+    playerSecondaryWeaponLabel: activeSecondaryWeapon?.label,
+    playerSecondaryWeaponType: activeSecondaryWeapon?.type,
+    playerSecondaryStrikeCooldownSec: 0,
+    playerSecondaryMaxCooldownSec: activeSecondaryWeapon?.cooldownSec ?? 0,
+    playerBoosting: false,
+    playerBrownout: false,
+    suddenDeath: false,
+  });
+
+  const arenaRef = useRef<ThreeBattleArenaHandle | null>(null);
+  const mpArenaRef = useRef<ThreeBattleArenaHandle | null>(null);
+
+  const matchFormatRef = useRef(matchFormat);
+  matchFormatRef.current = matchFormat;
+  const seriesScoreRef = useRef(seriesScore);
+  seriesScoreRef.current = seriesScore;
+  const gauntletStageRef = useRef(gauntletStage);
+  gauntletStageRef.current = gauntletStage;
+
+  // Multiplayer refs & state
+  const socketRef = useRef<Socket | null>(null);
+  const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [roomState, setRoomState] = useState<(MpRoomSnapshot & { logs?: string[]; players: any[] }) | null>(null);
+  const [isSpectating, setIsSpectating] = useState(false);
+  const [searchingQueue, setSearchingQueue] = useState(false);
+  const [mpControlMode, setMpControlMode] = useState<'manual' | 'autonomous'>('manual');
+  const [copied, setCopied] = useState(false);
+
+  const isFightActive =
+    (tab === 'ai' && hud.running) ||
+    (tab === 'multiplayer' && (roomState?.status === 'running' || roomState?.status === 'countdown'));
+
+  useEffect(() => {
+    if (!isFightActive) {
+      setExitFullscreenHold(false);
+      return;
+    }
+    setFightCallout('FIGHT!');
+    const t = window.setTimeout(() => setFightCallout(null), 950);
+    return () => window.clearTimeout(t);
+  }, [isFightActive]);
+
+  useEffect(() => {
+    if (hud.running && (hud.playerHp <= 0 || hud.opponentHp <= 0)) {
+      setFightCallout('K.O.!');
+      const t = window.setTimeout(() => setFightCallout(null), 650);
+      return () => window.clearTimeout(t);
+    }
+  }, [hud.running, hud.playerHp, hud.opponentHp]);
+
+  const inCombatFullscreen = isFightActive && !exitFullscreenHold;
+
+  const effectiveBossIdx = matchFormat === 'gauntlet' ? gauntletStage : opponentIdx;
+
+  const activeOpponent: AiOpponentProfile = useMemo(() => {
+    if (matchFormat !== 'gauntlet' && opponentSource === 'community' && communityBots[communityIdx]) {
+      const bot = communityBots[communityIdx];
+      return {
+        id: bot.id,
+        name: `${bot.name} (${bot.ownerUsername || 'Community'})`,
+        speed: bot.stats.speed,
+        durability: bot.stats.durability,
+        stability: bot.stats.stability,
+        weight: bot.stats.weight,
+        batteryCapacity: bot.stats.batteryCapacity,
+        sensorRange: bot.stats.sensorRange,
+        color: 0x60a5fa,
+        design: bot,
+      };
+    }
+    return AI_OPPONENTS[effectiveBossIdx] || AI_OPPONENTS[0];
+  }, [matchFormat, opponentSource, effectiveBossIdx, communityBots, communityIdx]);
+
+  useEffect(() => {
+    fetchMyRobots().then((list) => {
+      if (list.length === 0) createNewDraft('Arena Bot Mk-I');
+    });
+    api
+      .get('/robots/explore')
+      .then(({ data }) => {
+        if (Array.isArray(data.robots)) {
+          setCommunityBots(data.robots);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Multiplayer Socket.IO connection
+  useEffect(() => {
+    if (tab !== 'multiplayer') return;
+    const socketOrigin = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+    const socket = io(socketOrigin || undefined, { path: '/socket.io', transports: ['websocket', 'polling'] });
+    socketRef.current = socket;
+
+    socket.on('matchmaking:searching', () => setSearchingQueue(true));
+    socket.on('matchmaking:cancelled', () => setSearchingQueue(false));
+    socket.on('room:updated', (room) => {
+      setSearchingQueue(false);
+      setRoomState(room);
+    });
+    socket.on('match:event', (ev) => {
+      mpArenaRef.current?.pushMpEvent(ev);
+    });
+    socket.on('room:error', (err) => addToast({ title: err.message, variant: 'error' }));
+    socket.on('match:finished', ({ room, winnerIndex, winnerName, rewards, eloDeltas }) => {
+      setRoomState(room);
+      const myIdx = room.players.findIndex((p: any) => p.userId === user?.id);
+      if (myIdx === -1) {
+        addToast({ title: `Match finished! Winner: ${winnerName}`, variant: 'default' });
+        return;
+      }
+      const me = room.players[myIdx];
+      const opp = room.players[1 - myIdx];
+      const winner: 'player' | 'opponent' | 'draw' =
+        winnerIndex === -1 ? 'draw' : winnerIndex === myIdx ? 'player' : 'opponent';
+
+      if (winner === 'player') soundEngine.playSuccess();
+      else soundEngine.playCollision();
+
+      fetchMe();
+      if (winner === 'player') {
+        pushNotification(`Multiplayer win vs ${winnerName}!`);
+      }
+      addToast({ title: `Match finished! Winner: ${winnerName}`, variant: winner === 'player' ? 'success' : 'default' });
+      setShowReplay(false);
+      setOutcome({
+        winner,
+        title:
+          winner === 'player'
+            ? 'Multiplayer Victory!'
+            : winner === 'draw'
+              ? 'Multiplayer Draw'
+              : `Defeated by ${winnerName}`,
+        xp: (user?.id && rewards?.[user.id]) || 0,
+        eloDelta: user?.id && eloDeltas ? eloDeltas[user.id] : undefined,
+        playerScore: me?.score ?? 0,
+        opponentScore: opp?.score ?? 0,
+        telemetry: me
+          ? {
+              damageDealt: me.damageDealt,
+              damageTaken: me.damageTaken,
+              collisions: me.collisions,
+              abilitiesUsed: me.abilitiesUsed,
+            }
+          : undefined,
+        isMultiplayer: true,
+      });
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setSearchingQueue(false);
+      setIsSpectating(false);
+      setRoomState(null);
+    };
+  }, [tab, user?.id]);
+
+  // Keyboard listener for multiplayer authoritative inputs
+  useEffect(() => {
+    if (tab !== 'multiplayer' || roomState?.status !== 'running' || isSpectating) return;
+    const keys = new Set<string>();
+    const sendInput = () => {
+      const throttle = keys.has('ArrowUp') || keys.has('KeyW') ? 1 : keys.has('ArrowDown') || keys.has('KeyS') ? -0.75 : 0;
+      const turn = keys.has('ArrowRight') || keys.has('KeyD') ? 1 : keys.has('ArrowLeft') || keys.has('KeyA') ? -1 : 0;
+      const strafe = keys.has('KeyE') ? 0.75 : keys.has('KeyQ') ? -0.75 : 0;
+      const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      socketRef.current?.emit('match:input', { roomId: roomState.roomId, throttle, turn, strafe, boost });
+    };
+    const onDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'Space') {
+        socketRef.current?.emit('match:ability', { roomId: roomState.roomId });
+        return;
+      }
+      if (e.code === 'KeyF' || e.code === 'KeyJ' || e.code === 'KeyK') {
+        socketRef.current?.emit('match:attack', { roomId: roomState.roomId });
+        return;
+      }
+      if (e.code === 'KeyG') {
+        socketRef.current?.emit('match:attack', { roomId: roomState.roomId, secondary: true });
+        return;
+      }
+      if (!keys.has(e.code)) {
+        keys.add(e.code);
+        sendInput();
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      keys.delete(e.code);
+      sendInput();
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [tab, roomState?.status, roomState?.roomId, isSpectating]);
+
+  // Global Arena Shortcuts (Fight, Reset, Mode, Sensors, Sidebar, Camera presets, Shortcuts Help)
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+
+      if (e.code === 'KeyH' || e.key === '?') {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+        return;
+      }
+      if (e.code === 'Escape') {
+        if (inCombatFullscreen) setExitFullscreenHold(true);
+        else if (showShortcuts) setShowShortcuts(false);
+        else if (outcome) setOutcome(null);
+        else if (sidebarOpen) setSidebarOpen(false);
+        return;
+      }
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
+        setCameraMode(e.code === 'Digit1' ? 'pit' : e.code === 'Digit2' ? 'chase' : 'top');
+        return;
+      }
+      if (e.code === 'KeyT') {
+        setArenaTheme((cur) => (cur === 'battlebox' ? 'cyber' : cur === 'cyber' ? 'scrapyard' : 'battlebox'));
+        return;
+      }
+      if (e.code === 'KeyM') {
+        if (tab === 'ai') setControlMode((m) => (m === 'autonomous' ? 'manual' : 'autonomous'));
+        else if (!roomState) setMpControlMode((m) => (m === 'autonomous' ? 'manual' : 'autonomous'));
+        return;
+      }
+      if (tab === 'ai') {
+        if (e.code === 'KeyB' || e.code === 'Tab') {
+          e.preventDefault();
+          setSidebarOpen((s) => !s);
+          return;
+        }
+        if (e.code === 'KeyV') {
+          setDebugSensors((d) => !d);
+          return;
+        }
+        if (e.code === 'KeyP' && controlMode === 'autonomous') {
+          setAutoAimAssist((a) => !a);
+          return;
+        }
+        if (e.code === 'KeyR') {
+          setOutcome(null);
+          setSeriesScore({ player: 0, opponent: 0 });
+          setGauntletStage(0);
+          arenaRef.current?.resetBattle();
+          return;
+        }
+        if (e.code === 'Enter') {
+          e.preventDefault();
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          if (outcome) {
+            setOutcome(null);
+            arenaRef.current?.resetBattle();
+          } else {
+            setOutcome(null);
+            setSidebarOpen(false);
+            setExitFullscreenHold(false);
+            setShowShortcuts(false);
+            arenaRef.current?.startBattle();
+          }
+          return;
+        }
+      } else if (tab === 'multiplayer' && outcome?.isMultiplayer && roomState?.roomId && e.code === 'Enter') {
+        e.preventDefault();
+        setOutcome(null);
+        socketRef.current?.emit('room:rematch', { roomId: roomState.roomId });
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, [tab, controlMode, outcome, sidebarOpen, showShortcuts, roomState, inCombatFullscreen]);
+
+  const createMpRoom = () => {
+    if (!user || !activeRobot || !socketRef.current) return;
+    setOutcome(null);
+    setIsSpectating(false);
+    socketRef.current.emit('room:create', {
+      userId: user.id,
+      username: user.username,
+      robotId: activeRobot.id,
+      robotName: activeRobot.name,
+      controlMode: mpControlMode,
+      mode,
+    });
+  };
+
+  const joinMpRoom = () => {
+    if (!user || !activeRobot || !socketRef.current || !roomCodeInput.trim()) return;
+    setOutcome(null);
+    setIsSpectating(false);
+    socketRef.current.emit('room:join', {
+      roomId: roomCodeInput.trim(),
+      userId: user.id,
+      username: user.username,
+      robotId: activeRobot.id,
+      robotName: activeRobot.name,
+      controlMode: mpControlMode,
+    });
+  };
+
+  const spectateMpRoom = () => {
+    if (!user || !socketRef.current || !roomCodeInput.trim()) return;
+    setOutcome(null);
+    setIsSpectating(true);
+    socketRef.current.emit('room:spectate', {
+      roomId: roomCodeInput.trim(),
+      username: user.username,
+    });
+  };
+
+  const toggleQuickMatch = () => {
+    if (!user || !activeRobot || !socketRef.current) return;
+    setOutcome(null);
+    setIsSpectating(false);
+    if (searchingQueue) {
+      socketRef.current.emit('matchmaking:leave');
+    } else {
+      socketRef.current.emit('matchmaking:join', {
+        userId: user.id,
+        username: user.username,
+        robotId: activeRobot.id,
+        robotName: activeRobot.name,
+        mode,
+        controlMode: mpControlMode,
+      });
+    }
+  };
+
+  const handleAiFinish = async (res: BattleResultPayload) => {
+    if (!activeRobot) return;
+    if (res.winner === 'player') soundEngine.playSuccess();
+    else soundEngine.playCollision();
+
+    const fmt = matchFormatRef.current;
+
+    if (fmt === 'bo3') {
+      const nextScore = {
+        player: seriesScoreRef.current.player + (res.winner === 'player' ? 1 : 0),
+        opponent: seriesScoreRef.current.opponent + (res.winner === 'opponent' ? 1 : 0),
+      };
+      setSeriesScore(nextScore);
+      if (nextScore.player < 2 && nextScore.opponent < 2) {
+        addToast({
+          title: `Round complete! Series: ${nextScore.player} - ${nextScore.opponent}. Press Fight for next round!`,
+          variant: res.winner === 'player' ? 'success' : 'warning',
+        });
+        setTimeout(() => arenaRef.current?.resetBattle(), 700);
+        return;
+      }
+      setSeriesScore({ player: 0, opponent: 0 });
+    }
+
+    if (fmt === 'gauntlet' && res.winner === 'player' && gauntletStageRef.current < AI_OPPONENTS.length - 1) {
+      const nextStage = gauntletStageRef.current + 1;
+      addToast({
+        title: `Stage ${gauntletStageRef.current + 1} Cleared! Advancing to ${AI_OPPONENTS[nextStage].name}!`,
+        variant: 'success',
+      });
+      setGauntletStage(nextStage);
+      return;
+    }
+    if (fmt === 'gauntlet') {
+      setGauntletStage(0);
+    }
+
+    try {
+      const { data } = await api.post('/battles/submit', {
+        mode,
+        playerRobotId: activeRobot.id,
+        opponentName: activeOpponent.name,
+        isMultiplayer: false,
+        ...res,
+      });
+      if (data.gamification?.user) {
+        const prevLevel = user?.level || 1;
+        setUser(data.gamification.user);
+        if (data.gamification.user.level > prevLevel) {
+          const msg = `Level Up! Reached LV.${data.gamification.user.level} (${data.gamification.user.rank})`;
+          pushNotification(msg);
+          addToast({ title: msg, variant: 'success' });
+        }
+      }
+      if (res.winner === 'player') {
+        pushNotification(`Won ${mode.replace(/_/g, ' ')} battle with ${activeRobot.name} (+${data.battle.xpEarned} XP)`);
+      }
+      setShowReplay(false);
+      setOutcome({
+        winner: res.winner,
+        title:
+          fmt === 'gauntlet' && res.winner === 'player'
+            ? 'GAUNTLET CHAMPION!'
+            : fmt === 'bo3'
+              ? res.winner === 'player'
+                ? 'Best-of-3 Series Victory!'
+                : 'Best-of-3 Series Defeat'
+              : res.winner === 'player'
+                ? 'Victory in the 3D Arena!'
+                : res.winner === 'draw'
+                  ? 'Match Draw'
+                  : 'Defeat — Tune & Rematch',
+        xp: data.battle.xpEarned,
+        playerScore: res.playerScore,
+        opponentScore: res.opponentScore,
+        telemetry: res.telemetry,
+        replayFrames: res.replayFrames,
+      });
+    } catch {
+      setShowReplay(false);
+      setOutcome({
+        winner: res.winner,
+        title: res.winner === 'player' ? 'Victory!' : res.winner === 'draw' ? 'Draw' : 'Defeat',
+        xp: 0,
+        playerScore: res.playerScore,
+        opponentScore: res.opponentScore,
+        telemetry: res.telemetry,
+        replayFrames: res.replayFrames,
+      });
+    }
+  };
+
+  const myMpPlayer = roomState?.players?.find((p: any) => p.userId === user?.id);
+  const oppMpPlayer = roomState?.players?.find((p: any) => p.userId !== user?.id);
+
+  return (
+    <div
+      className={
+        inCombatFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-[#05080F] overflow-hidden'
+          : 'flex flex-col h-full overflow-hidden px-3 pb-3 gap-2.5'
+      }
+    >
+      {/* TOP BAR (hidden automatically during full-screen combat) */}
+      {!inCombatFullscreen && (
+      <div className="h-12 px-3 rounded-[22px] glass-pill flex items-center justify-between gap-3 shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-2 shrink-0">
+          <AnimatedTabs
+            layoutId="battle-mode-tabs"
+            activeId={tab}
+            onChange={(id) => {
+              setOutcome(null);
+              setTab(id as 'ai' | 'multiplayer');
+            }}
+            tabs={[
+              { id: 'ai', label: '3D Combat Arena', icon: <Swords className="h-3.5 w-3.5" /> },
+              { id: 'multiplayer', label: '3D Multiplayer PvP', icon: <Users className="h-3.5 w-3.5" /> },
+            ]}
+          />
+
+          <select
+            value={activeRobot?.id || ''}
+            onChange={(e) => {
+              const b = robots.find((r) => r.id === e.target.value);
+              if (b) selectRobot(b);
+            }}
+            className="h-8 px-3 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs font-medium ml-1 max-w-[150px] cursor-pointer focus:outline-none"
+          >
+            {robots.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {tab === 'ai' && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setControlMode((m) => (m === 'autonomous' ? 'manual' : 'autonomous'));
+              }}
+              className="h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+              title="Switch between WASD/Mouse Pilot or Blockly Autonomous [M]"
+            >
+              {controlMode === 'autonomous' ? <Cpu className="h-3.5 w-3.5 text-[#16A34A] dark:text-[#A3E635]" /> : <Gamepad2 className="h-3.5 w-3.5 text-[#3B82F6]" />}
+              <span className="hidden sm:inline">{controlMode === 'autonomous' ? 'Blockly Auto' : '3D Pilot'}</span>
+            </button>
+
+            {controlMode === 'autonomous' && (
+              <button
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setAutoAimAssist((a) => !a);
+                }}
+                className={`h-8 px-3 rounded-full border text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                  autoAimAssist
+                    ? 'border-[#60A5FA] bg-[#60A5FA]/15 text-[#2563EB] dark:text-[#60A5FA]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                }`}
+                title="Optional steering assist [P]"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">{autoAimAssist ? 'Assist' : 'Pure'}</span>
+              </button>
+            )}
+
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setDebugSensors((d) => !d);
+              }}
+              className={`h-8 w-8 rounded-full border text-xs flex items-center justify-center cursor-pointer ${
+                debugSensors
+                  ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              }`}
+              title="Toggle 3D Sensor Range Ring [V]"
+            >
+              <Radar className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                const next = arenaRef.current?.cycleCameraMode();
+                if (next) setCameraMode(next);
+              }}
+              className="h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1 cursor-pointer"
+              title="Cycle 3D Camera (Pit / 3rd-Person Chase / Top) [C]"
+            >
+              <Camera className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              <span className="hidden md:inline uppercase font-mono-tech text-[10px]">{cameraMode}</span>
+            </button>
+
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                arenaRef.current?.triggerPlayerStrike();
+              }}
+              disabled={!hud.running || hud.playerStrikeCooldownSec > 0}
+              className="h-8 px-3 rounded-full border border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#B45309] dark:text-[#FBBF24] text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              title={`${activeWeapon.label}: ${activeWeapon.shortDesc} [F or Left-Click]`}
+            >
+              <Swords className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {hud.playerStrikeCooldownSec > 0 ? `${hud.playerStrikeCooldownSec}s` : `${activeWeapon.label} [Click/F]`}
+              </span>
+            </button>
+
+            {activeSecondaryWeapon && (
+              <button
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  arenaRef.current?.triggerSecondaryStrike();
+                }}
+                disabled={!hud.running || (hud.playerSecondaryStrikeCooldownSec ?? 0) > 0}
+                className="h-8 px-3 rounded-full border border-[#FB7185]/50 bg-[#FB7185]/15 text-[#BE123C] dark:text-[#FB7185] text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title={`${activeSecondaryWeapon.label}: ${activeSecondaryWeapon.shortDesc} [G or Middle-Click]`}
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {(hud.playerSecondaryStrikeCooldownSec ?? 0) > 0
+                    ? `${hud.playerSecondaryStrikeCooldownSec}s`
+                    : `${activeSecondaryWeapon.label} [G]`}
+                </span>
+              </button>
+            )}
+
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                arenaRef.current?.triggerPlayerAbility();
+              }}
+              disabled={!hud.running || hud.playerAbilityCooldownSec > 0}
+              className={`h-8 px-3 rounded-full border text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                hud.playerAbilityActive
+                  ? 'border-[#FBBF24] bg-[#FBBF24]/20 text-[#B45309] dark:text-[#FBBF24]'
+                  : 'border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#0369A1] dark:text-[#38BDF8]'
+              }`}
+              title={`${activeAbility.shortDesc} [Space or Right-Click]`}
+            >
+              {activeAbility.type === 'kinetic_brace' ? <Shield className="h-3.5 w-3.5" /> : <Zap className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">
+                {hud.playerAbilityCooldownSec > 0 ? `${hud.playerAbilityCooldownSec}s` : hud.playerAbilityLabel}
+              </span>
+            </button>
+
+            <Button
+              variant="primary"
+              size="sm"
+              title="Start Fight [Enter]"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setOutcome(null);
+                setSidebarOpen(false);
+                setExitFullscreenHold(false);
+                setShowShortcuts(false);
+                arenaRef.current?.startBattle();
+              }}
+            >
+              <Play className="h-3.5 w-3.5" /> Fight
+            </Button>
+            {isFightActive && exitFullscreenHold && (
+              <button
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setExitFullscreenHold(false);
+                }}
+                className="h-8 w-8 rounded-full border border-[#A3E635]/50 bg-[#A3E635]/10 text-[#16A34A] dark:text-[#A3E635] text-xs flex items-center justify-center cursor-pointer"
+                title="Re-enter Full-Screen Fight View"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              title="Reset Arena [R]"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setOutcome(null);
+                setSeriesScore({ player: 0, opponent: 0 });
+                setGauntletStage(0);
+                arenaRef.current?.resetBattle();
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setSidebarOpen((s) => !s);
+              }}
+              className={`h-8 px-3 rounded-full border text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                sidebarOpen
+                  ? 'border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              }`}
+              title="Toggle Arena Setup Drawer [B or Tab]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Setup</span>
+            </button>
+          </div>
+        )}
+      </div>
+      )}
+
+      {tab === 'ai' ? (
+        <div
+          className={`flex-1 flex relative min-h-0 overflow-hidden ${
+            inCombatFullscreen ? '' : 'rounded-[22px] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]'
+          }`}
+        >
+          <div className="flex-1 flex flex-col bg-[#06080D] min-w-0">
+            {/* Compact Battle HUD Strip (floating translucent overlay during fullscreen combat) */}
+            <div
+              className={
+                inCombatFullscreen
+                  ? 'absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[min(780px,calc(100%-24px))] px-4 py-2 rounded-xl bg-[#070B14]/75 border border-white/10 backdrop-blur-md grid grid-cols-3 gap-4 items-center text-xs shadow-2xl pointer-events-none'
+                  : 'px-4 py-2 bg-[var(--bg-secondary)]/95 border-b border-[var(--border-subtle)] grid grid-cols-3 gap-4 items-center text-xs shrink-0'
+              }
+            >
+              <div className="space-y-1">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="font-semibold text-[#A3E635] truncate">{activeRobot?.name}</span>
+                  <div className="flex items-center gap-1.5 font-mono-tech">
+                    {hud.playerBoosting && <span className="text-[10px] text-[#F97316]">BOOST</span>}
+                    {hud.playerBrownout && <span className="text-[10px] text-[#F59E0B]">LOW PWR</span>}
+                    <span>{hud.playerHp}%</span>
+                  </div>
+                </div>
+                <div className="h-2.5 rounded-sm bg-[var(--bg-main)] overflow-hidden relative clip-slant-left">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-white/75 transition-all duration-700"
+                    style={{ width: `${hud.playerHp}%` }}
+                  />
+                  <div
+                    className="relative h-full bg-gradient-to-r from-[#65A30D] to-[#A3E635] transition-all duration-150"
+                    style={{ width: `${hud.playerHp}%` }}
+                  />
+                </div>
+                <div className="h-1 rounded-full bg-[var(--bg-main)] overflow-hidden">
+                  <div
+                    className="h-full transition-all"
+                    style={{
+                      width: `${hud.playerEnergy}%`,
+                      backgroundColor: hud.playerBrownout ? '#F59E0B' : '#38BDF8',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="text-center font-mono-tech">
+                <div className="flex items-center justify-center gap-1.5">
+                  <span className={`text-sm font-bold ${hud.suddenDeath ? 'text-[#F87171]' : ''}`}>
+                    {Math.max(0, Math.ceil(hud.timeLimitSec - hud.elapsedSec))}s
+                  </span>
+                  {hud.suddenDeath && (
+                    <Badge tone="danger">
+                      <AlertTriangle className="h-2.5 w-2.5 mr-0.5 inline" /> SUDDEN DEATH
+                    </Badge>
+                  )}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {matchFormat === 'bo3'
+                    ? `Bo3 (${seriesScore.player} - ${seriesScore.opponent}) • ${hud.playerScore} — ${hud.opponentScore}`
+                    : matchFormat === 'gauntlet'
+                      ? `Gauntlet ${gauntletStage + 1}/4 • ${hud.playerScore} — ${hud.opponentScore}`
+                      : `${hud.playerScore} — ${hud.opponentScore}`}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span className="font-semibold text-[#F87171] truncate">{activeOpponent.name}</span>
+                  <span className="font-mono-tech">{hud.opponentHp}%</span>
+                </div>
+                <div className="h-2.5 rounded-sm bg-[var(--bg-main)] overflow-hidden relative clip-slant-right">
+                  <div
+                    className="absolute inset-y-0 right-0 bg-white/75 transition-all duration-700"
+                    style={{ width: `${hud.opponentHp}%` }}
+                  />
+                  <div
+                    className="relative ml-auto h-full bg-gradient-to-l from-[#DC2626] to-[#F87171] transition-all duration-150"
+                    style={{ width: `${hud.opponentHp}%` }}
+                  />
+                </div>
+                <div className="h-1 rounded-full bg-[var(--bg-main)] overflow-hidden">
+                  <div className="h-full bg-[#FBBF24] transition-all" style={{ width: `${hud.opponentEnergy}%` }} />
+                </div>
+              </div>
+            </div>
+
+            {/* FULL-WIDTH 3D FIGHTING GROUND */}
+            <div className="flex-1 min-h-0 relative overflow-hidden">
+              {activeRobot && (
+                <ThreeBattleArena
+                  ref={arenaRef}
+                  mode={mode}
+                  arenaTheme={arenaTheme}
+                  playerRobot={activeRobot}
+                  opponent={activeOpponent}
+                  controlMode={controlMode}
+                  autoAimAssist={autoAimAssist}
+                  debugSensors={debugSensors}
+                  cameraMode={cameraMode}
+                  onCameraModeChange={setCameraMode}
+                  onHud={setHud}
+                  onFinish={handleAiFinish}
+                />
+              )}
+
+              {/* Animated Broadcast Fight / K.O. Callout */}
+              <AnimatePresence>
+                {fightCallout && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 1.15 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                    className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center"
+                  >
+                    <div
+                      className={`px-8 py-3 rounded-2xl border backdrop-blur-md font-display text-4xl sm:text-5xl font-black tracking-widest shadow-2xl ${
+                        fightCallout === 'K.O.!'
+                          ? 'bg-[#EF4444]/25 border-[#F87171]/60 text-[#F87171]'
+                          : 'bg-[#A3E635]/20 border-[#A3E635]/60 text-[#A3E635]'
+                      }`}
+                    >
+                      {fightCallout}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Bottom Controls: Slim Combat Action Bar in Fullscreen vs Camera Quick Pill in Setup */}
+              {inCombatFullscreen ? (
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#070B14]/78 border border-white/10 backdrop-blur-md shadow-2xl">
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      arenaRef.current?.triggerPlayerStrike();
+                    }}
+                    disabled={hud.playerStrikeCooldownSec > 0}
+                    className="h-7 px-2.5 rounded-lg border border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#FBBF24] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    title={`${activeWeapon.label} [Click/F]`}
+                  >
+                    <Swords className="h-3.5 w-3.5" />
+                    <span>{hud.playerStrikeCooldownSec > 0 ? `${hud.playerStrikeCooldownSec}s` : `${activeWeapon.label} [F]`}</span>
+                  </button>
+                  {activeSecondaryWeapon && (
+                    <button
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        arenaRef.current?.triggerSecondaryStrike();
+                      }}
+                      disabled={(hud.playerSecondaryStrikeCooldownSec ?? 0) > 0}
+                      className="h-7 px-2.5 rounded-lg border border-[#FB7185]/50 bg-[#FB7185]/15 text-[#FB7185] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      title={`${activeSecondaryWeapon.label} [G / Middle-Click]`}
+                    >
+                      <Crosshair className="h-3.5 w-3.5" />
+                      <span>
+                        {(hud.playerSecondaryStrikeCooldownSec ?? 0) > 0
+                          ? `${hud.playerSecondaryStrikeCooldownSec}s`
+                          : `${activeSecondaryWeapon.label} [G]`}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      arenaRef.current?.triggerPlayerAbility();
+                    }}
+                    disabled={hud.playerAbilityCooldownSec > 0}
+                    className="h-7 px-2.5 rounded-lg border border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    title={`${hud.playerAbilityLabel} [Space]`}
+                  >
+                    {activeAbility.type === 'kinetic_brace' ? <Shield className="h-3.5 w-3.5" /> : <Zap className="h-3.5 w-3.5" />}
+                    <span>{hud.playerAbilityCooldownSec > 0 ? `${hud.playerAbilityCooldownSec}s` : `${hud.playerAbilityLabel} [Space]`}</span>
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      const next = arenaRef.current?.cycleCameraMode();
+                      if (next) setCameraMode(next);
+                    }}
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech uppercase flex items-center gap-1 cursor-pointer"
+                    title="Cycle Camera [C]"
+                  >
+                    <Camera className="h-3 w-3" /> {cameraMode}
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setSeriesScore({ player: 0, opponent: 0 });
+                      setGauntletStage(0);
+                      arenaRef.current?.resetBattle();
+                    }}
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-[#F87171] text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
+                    title="Stop & Reset Match [R]"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Stop
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setExitFullscreenHold(true);
+                    }}
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
+                    title="Exit Fullscreen View [Esc]"
+                  >
+                    <Minimize2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : (
+              <div className="absolute bottom-3 left-3 z-10 flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-secondary)]/85 border border-[var(--border-subtle)] backdrop-blur-xs">
+                {(['pit', 'chase', 'top'] as const).map((cam, idx) => (
+                  <button
+                    key={cam}
+                    title={`${cam.toUpperCase()} Camera [${idx + 1}]`}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setCameraMode(cam);
+                    }}
+                    className={`px-2 py-0.5 rounded font-mono-tech text-[10px] uppercase cursor-pointer ${
+                      cameraMode === cam
+                        ? 'bg-[var(--bg-elevated)] text-[#A3E635]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {cam}
+                  </button>
+                ))}
+                <div className="w-px h-3.5 bg-[var(--border-subtle)] mx-0.5" />
+                <button
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setShowShortcuts((s) => !s);
+                  }}
+                  title="Keyboard Shortcuts [H or ?]"
+                  className={`px-1.5 py-0.5 rounded font-mono-tech text-[10px] flex items-center gap-1 cursor-pointer ${
+                    showShortcuts
+                      ? 'bg-[#60A5FA]/20 text-[#60A5FA]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Keyboard className="h-3 w-3" />
+                  <span>?</span>
+                </button>
+              </div>
+              )}
+
+              {/* Floating Keyboard Shortcuts Cheat Sheet Popover */}
+              {!inCombatFullscreen && showShortcuts && (
+                <div className="absolute bottom-14 left-3 z-30 w-72 rounded-lg bg-[var(--bg-secondary)]/95 border border-[var(--border-subtle)] backdrop-blur-md p-3 shadow-2xl text-xs">
+                  <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[var(--border-subtle)]">
+                    <span className="font-semibold flex items-center gap-1.5 text-[var(--text-primary)]">
+                      <Keyboard className="h-3.5 w-3.5 text-[#60A5FA]" /> Arena Shortcuts
+                    </span>
+                    <button
+                      onClick={() => setShowShortcuts(false)}
+                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="space-y-1.5 font-mono-tech text-[11px]">
+                    {[
+                      ['WASD / Arrows', 'Drive & Steer'],
+                      ['Q / E', 'Strafe Left / Right'],
+                      ['Shift', 'Overdrive Boost'],
+                      ['F / J / K / Click', 'Primary Weapon'],
+                      ['G / M-Click', 'Secondary Weapon'],
+                      ['Space / R-Click', 'Special Ability'],
+                      ['1 / 2 / 3 / C', 'Camera Pit / Chase / Top'],
+                      ['Enter', 'Start Fight / Rematch'],
+                      ['R', 'Reset Arena'],
+                      ['B / Tab', 'Slide Setup Drawer'],
+                      ['T', 'Cycle Arena Environment'],
+                      ['M / V / P', 'Mode / Sensors / Assist'],
+                      ['H / ?', 'Toggle Shortcuts'],
+                    ].map(([k, desc]) => (
+                      <div key={k} className="flex items-center justify-between gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[#A3E635] text-[10px]">
+                          {k}
+                        </span>
+                        <span className="text-[var(--text-secondary)] text-right">{desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* SLIDABLE RIGHT SIDEBAR DRAWER + EDGE TAB HANDLE (hidden during fullscreen fight) */}
+          {!inCombatFullscreen && (
+          <div
+            className={`absolute top-0 right-0 bottom-0 z-20 flex transition-transform duration-300 ease-out ${
+              sidebarOpen ? 'translate-x-0' : 'translate-x-80'
+            }`}
+          >
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setSidebarOpen((s) => !s);
+              }}
+              className="self-center -ml-7 h-16 w-7 rounded-l-lg bg-[var(--bg-secondary)]/95 border border-r-0 border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[#A3E635] shadow-lg cursor-pointer"
+              title={sidebarOpen ? 'Slide Setup Closed' : 'Slide Setup Open'}
+              aria-label="Toggle Arena Setup Sidebar"
+            >
+              {sidebarOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            </button>
+
+            <aside className="w-80 h-full border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)]/95 backdrop-blur-md p-4 space-y-4 overflow-y-auto shadow-2xl">
+            <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 p-3 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--tone-amber)]">
+                <span className="flex items-center gap-1.5">
+                  <Swords className="h-3.5 w-3.5" /> Equipped Weapon
+                </span>
+                <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-panel)] border border-[var(--border-subtle)]">
+                  F / J / K
+                </span>
+              </div>
+              <div className="text-xs font-bold text-[var(--text-primary)]">{activeWeapon.label}</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">
+                {activeWeapon.shortDesc} • {activeWeapon.baseDamage} DMG • {activeWeapon.cooldownSec}s CD
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Match Format
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-[11px]">
+                {(
+                  [
+                    { id: 'single', label: '1v1 Bout' },
+                    { id: 'bo3', label: 'Best of 3' },
+                    { id: 'gauntlet', label: 'Gauntlet' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => {
+                      setMatchFormat(f.id);
+                      setSeriesScore({ player: 0, opponent: 0 });
+                      setGauntletStage(0);
+                    }}
+                    className={`py-1.5 px-1.5 rounded-xl border font-medium cursor-pointer transition-colors ${
+                      matchFormat === f.id
+                        ? 'border-[#A3E635]/60 bg-[#A3E635]/15 text-[var(--tone-lime)] font-semibold'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {f.id === 'gauntlet' && <Crown className="h-3 w-3 inline mr-0.5" />}
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Arena Environment
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-[11px]">
+                {(
+                  [
+                    { id: 'battlebox', label: 'BattleBox' },
+                    { id: 'cyber', label: 'Cyber Pit' },
+                    { id: 'scrapyard', label: 'Scrapyard' },
+                  ] as const
+                ).map((th) => (
+                  <button
+                    key={th.id}
+                    onClick={() => setArenaTheme(th.id)}
+                    className={`py-1.5 px-1.5 rounded-xl border font-medium cursor-pointer transition-colors ${
+                      arenaTheme === th.id
+                        ? 'border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[var(--tone-cyan)] font-semibold'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {th.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Battle Mode
+              </div>
+              <div className="space-y-1.5">
+                {BATTLE_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => setMode(m.id)}
+                    className={`w-full text-left p-2 rounded border cursor-pointer transition-colors ${
+                      mode === m.id
+                        ? 'border-[#A3E635] bg-[#A3E635]/10'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[#60A5FA]/50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{m.label}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">{m.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Opponent
+                </span>
+                {matchFormat !== 'gauntlet' && (
+                  <div className="flex rounded border border-[var(--border-subtle)] overflow-hidden text-[10px]">
+                    <button
+                      onClick={() => setOpponentSource('boss')}
+                      className={`px-2 py-0.5 flex items-center gap-1 cursor-pointer ${
+                        opponentSource === 'boss' ? 'bg-[#3B82F6]/15 text-[var(--tone-blue)] font-medium' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Bot className="h-3 w-3" /> Bosses
+                    </button>
+                    <button
+                      onClick={() => setOpponentSource('community')}
+                      className={`px-2 py-0.5 flex items-center gap-1 cursor-pointer ${
+                        opponentSource === 'community' ? 'bg-[#A3E635]/15 text-[var(--tone-lime)] font-medium' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Globe className="h-3 w-3" /> Community
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {matchFormat === 'gauntlet' || opponentSource === 'boss' ? (
+                <div className="space-y-1.5">
+                  {AI_OPPONENTS.map((opp, idx) => (
+                    <button
+                      key={opp.name}
+                      disabled={matchFormat === 'gauntlet'}
+                      onClick={() => setOpponentIdx(idx)}
+                      className={`w-full text-left p-2 rounded border cursor-pointer disabled:cursor-default ${
+                        effectiveBossIdx === idx
+                          ? 'border-[#60A5FA] bg-[#60A5FA]/10'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] opacity-75'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">
+                        {matchFormat === 'gauntlet' ? `Stage ${idx + 1}: ` : ''}
+                        {opp.name}
+                      </div>
+                      <div className="font-mono-tech text-[10px] text-[var(--text-secondary)] mt-0.5">
+                        SPD {opp.speed} • DUR {opp.durability} • STB {opp.stability}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {communityBots.length === 0 ? (
+                    <div className="text-xs text-[var(--text-secondary)] p-2 rounded border border-[var(--border-subtle)]">
+                      No published community bots loaded yet.
+                    </div>
+                  ) : (
+                    communityBots.map((bot, idx) => (
+                      <button
+                        key={bot.id}
+                        onClick={() => setCommunityIdx(idx)}
+                        className={`w-full text-left p-2 rounded border cursor-pointer ${
+                          communityIdx === idx
+                            ? 'border-[#A3E635] bg-[#A3E635]/10'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-panel)]'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold truncate">{bot.name}</div>
+                        <div className="font-mono-tech text-[10px] text-[var(--text-secondary)] mt-0.5">
+                          by {bot.ownerUsername || 'Engineer'} • PWR {bot.stats.performanceScore}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <StatBar label="Your Energy" value={hud.playerEnergy} unit="%" accent={hud.playerBrownout ? '#F59E0B' : '#A3E635'} />
+
+            {activeRobot && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Matchup Comparison
+                </div>
+                <RobotRadarChart
+                  stats={activeRobot.stats}
+                  compareStats={
+                    activeOpponent.design?.stats || {
+                      speed: activeOpponent.speed,
+                      acceleration: activeOpponent.speed,
+                      durability: activeOpponent.durability,
+                      stability: activeOpponent.stability,
+                      sensorRange: 180,
+                      batteryCapacity: 220,
+                      weight: activeOpponent.weight || 20,
+                      performanceScore: 500,
+                    }
+                  }
+                  primaryLabel={activeRobot.name}
+                  compareLabel={activeOpponent.name}
+                  compareColor="#F87171"
+                  size={165}
+                />
+              </div>
+            )}
+            </aside>
+          </div>
+          )}
+        </div>
+      ) : (
+        /* 3D MULTIPLAYER SOCKET.IO ARENA */
+        <div className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 relative' : 'flex-1 p-4 max-w-6xl mx-auto w-full flex flex-col gap-3 min-h-0 overflow-y-auto'}>
+          {!roomState ? (
+            <div className="space-y-4">
+              <Panel className="p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Mode
+                  </span>
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as BattleMode)}
+                    className="h-8 px-2.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs"
+                  >
+                    {BATTLE_MODES.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Badge tone="lime">RANKED ELO: {user?.elo ?? 1000}</Badge>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[var(--text-secondary)]">Pilot Style:</span>
+                  <button
+                    onClick={() => setMpControlMode((m) => (m === 'manual' ? 'autonomous' : 'manual'))}
+                    className="h-8 px-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {mpControlMode === 'autonomous' ? (
+                      <>
+                        <Cpu className="h-3.5 w-3.5 text-[#A3E635]" /> Autonomous Blockly
+                      </>
+                    ) : (
+                      <>
+                        <Gamepad2 className="h-3.5 w-3.5 text-[#60A5FA]" /> 3D Pilot (WASD + Mouse)
+                      </>
+                    )}
+                  </button>
+                </div>
+              </Panel>
+
+              <div className="grid md:grid-cols-3 gap-4">
+                <Panel className="p-5 space-y-3 border-[#A3E635]/40">
+                  <div className="flex items-center gap-2 text-[#A3E635]">
+                    <Search className="h-4 w-4" />
+                    <h3 className="font-display font-semibold text-base">Quick Match (Ranked)</h3>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Auto-pair with a rival in <span className="font-semibold">{mode.replace('_', ' ')}</span> for ELO & XP.
+                  </p>
+                  <Button
+                    variant={searchingQueue ? 'secondary' : 'primary'}
+                    size="md"
+                    onClick={toggleQuickMatch}
+                    className="w-full"
+                  >
+                    {searchingQueue ? 'Searching... (Cancel)' : 'Find Opponent'}
+                  </Button>
+                </Panel>
+
+                <Panel className="p-5 space-y-3">
+                  <h3 className="font-display font-semibold text-base">Host Private Match</h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Create an authoritative 3D room and share the 6-character invite code.
+                  </p>
+                  <Button variant="primary" size="md" onClick={createMpRoom} className="w-full">
+                    Create Battle Room
+                  </Button>
+                </Panel>
+
+                <Panel className="p-5 space-y-3">
+                  <h3 className="font-display font-semibold text-base">Join or Spectate</h3>
+                  <input
+                    value={roomCodeInput}
+                    onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. A4F92C"
+                    className="w-full h-9 px-3 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-tech uppercase"
+                  />
+                  <div className="flex gap-2">
+                    <Button variant="secondary" size="md" onClick={joinMpRoom} className="flex-1">
+                      Join
+                    </Button>
+                    <Button variant="secondary" size="md" onClick={spectateMpRoom}>
+                      <Eye className="h-3.5 w-3.5" /> Watch
+                    </Button>
+                  </div>
+                </Panel>
+              </div>
+            </div>
+          ) : (
+            <Panel className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 p-0 border-0 rounded-none bg-[#05080F] relative' : 'p-3.5 flex-1 flex flex-col gap-3 min-h-0'}>
+              {/* Room Header (hidden in fullscreen combat) */}
+              {!inCombatFullscreen && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2.5 shrink-0">
+                <div className="flex items-center gap-3">
+                  <span className="font-display font-bold text-base">ROOM {roomState.roomId}</span>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(roomState.roomId);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                    className="px-2 py-1 rounded border border-[var(--border-subtle)] text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    {copied ? <Check className="h-3 w-3 text-[#4ADE80]" /> : <Copy className="h-3 w-3" />}
+                    Copy
+                  </button>
+                  <Badge tone={roomState.status === 'running' ? 'lime' : roomState.status === 'countdown' ? 'warning' : 'blue'}>
+                    {roomState.status.toUpperCase()}
+                  </Badge>
+                  {isSpectating && <Badge tone="neutral">SPECTATING</Badge>}
+                  {(roomState.spectatorCount ?? 0) > 0 && (
+                    <span className="text-xs font-mono-tech text-[var(--text-secondary)] flex items-center gap-1">
+                      <Eye className="h-3 w-3" /> {roomState.spectatorCount}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      const next = mpArenaRef.current?.cycleCameraMode();
+                      if (next) setCameraMode(next);
+                    }}
+                    className="h-8 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-[#94A3B8]" />
+                    <span className="uppercase font-mono-tech text-[10px]">{cameraMode}</span>
+                  </button>
+
+                  {roomState.status === 'lobby' && !isSpectating && (
+                    <>
+                      <button
+                        onClick={() => {
+                          const next = myMpPlayer?.controlMode === 'autonomous' ? 'manual' : 'autonomous';
+                          socketRef.current?.emit('room:control_mode', { roomId: roomState.roomId, controlMode: next });
+                        }}
+                        className="h-8 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {myMpPlayer?.controlMode === 'autonomous' ? (
+                          <Cpu className="h-3.5 w-3.5 text-[#A3E635]" />
+                        ) : (
+                          <Gamepad2 className="h-3.5 w-3.5 text-[#60A5FA]" />
+                        )}
+                        {myMpPlayer?.controlMode === 'autonomous' ? 'Auto Blockly' : '3D Pilot'}
+                      </button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          socketRef.current?.emit('room:ready', {
+                            roomId: roomState.roomId,
+                            ready: !myMpPlayer?.ready,
+                          });
+                        }}
+                      >
+                        Toggle Ready ({roomState.players.filter((p: any) => p.ready).length}/2)
+                      </Button>
+                    </>
+                  )}
+                  {roomState.status === 'running' && !isSpectating && (
+                    <>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={(myMpPlayer?.strikeCooldownSec ?? 0) > 0}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          socketRef.current?.emit('match:attack', { roomId: roomState.roomId });
+                        }}
+                      >
+                        <Swords className="h-3.5 w-3.5 text-[#FBBF24]" />
+                        {(myMpPlayer?.strikeCooldownSec ?? 0) > 0
+                          ? `${myMpPlayer?.strikeCooldownSec}s`
+                          : `${myMpPlayer?.weaponLabel || 'Strike'} [Click/F]`}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={(myMpPlayer?.abilityCooldownSec ?? 0) > 0}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          socketRef.current?.emit('match:ability', { roomId: roomState.roomId });
+                        }}
+                      >
+                        <Zap className="h-3.5 w-3.5 text-[#38BDF8]" />
+                        {(myMpPlayer?.abilityCooldownSec ?? 0) > 0
+                          ? `${myMpPlayer?.abilityCooldownSec}s`
+                          : `${myMpPlayer?.abilityLabel || 'Ability'} [Space]`}
+                      </Button>
+                    </>
+                  )}
+                  {roomState.status === 'finished' && !isSpectating && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setOutcome(null);
+                        socketRef.current?.emit('room:rematch', { roomId: roomState.roomId });
+                      }}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Rematch
+                    </Button>
+                  )}
+                </div>
+              </div>
+              )}
+
+              {/* 2-Player HUD Strip (floating overlay during fullscreen combat) */}
+              <div
+                className={
+                  inCombatFullscreen
+                    ? 'absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[min(780px,calc(100%-24px))] grid grid-cols-3 gap-3 items-center text-xs bg-[#070B14]/75 border border-white/10 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl pointer-events-none'
+                    : 'grid grid-cols-3 gap-3 items-center text-xs bg-[var(--bg-secondary)] p-2.5 rounded border border-[var(--border-subtle)] shrink-0'
+                }
+              >
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-[#A3E635] truncate">
+                      {roomState.players[0]?.username} ({roomState.players[0]?.robotName})
+                    </span>
+                    <span className="font-mono-tech">{roomState.players[0]?.hp ?? 100}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--bg-main)] overflow-hidden">
+                    <div className="h-full bg-[#A3E635] transition-all" style={{ width: `${roomState.players[0]?.hp ?? 100}%` }} />
+                  </div>
+                  <div className="text-[10px] font-mono-tech text-[var(--text-secondary)]">
+                    ENR {roomState.players[0]?.energy ?? 100}% • {roomState.players[0]?.weaponLabel || 'Disc'} • {roomState.players[0]?.ready ? 'READY' : 'WAIT'}
+                  </div>
+                </div>
+
+                <div className="text-center font-mono-tech">
+                  <div className={`text-sm font-bold ${roomState.suddenDeath ? 'text-[#F87171]' : ''}`}>
+                    {Math.max(0, Math.ceil((roomState.timeLimitSec || 45) - (roomState.elapsedSec || 0)))}s
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {roomState.players[0]?.score ?? 0} — {roomState.players[1]?.score ?? 0}
+                  </div>
+                  {roomState.suddenDeath && <Badge tone="danger">SUDDEN DEATH</Badge>}
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-[#F87171] truncate">
+                      {oppMpPlayer ? `${roomState.players[1]?.username} (${roomState.players[1]?.robotName})` : 'Waiting for rival...'}
+                    </span>
+                    <span className="font-mono-tech">{roomState.players[1]?.hp ?? 100}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--bg-main)] overflow-hidden">
+                    <div className="h-full bg-[#F87171] transition-all" style={{ width: `${roomState.players[1]?.hp ?? 100}%` }} />
+                  </div>
+                  <div className="text-[10px] font-mono-tech text-[var(--text-secondary)]">
+                    {roomState.players[1]
+                      ? `ENR ${roomState.players[1].energy ?? 100}% • ${roomState.players[1].weaponLabel || 'Disc'} • ${roomState.players[1].ready ? 'READY' : 'WAIT'}`
+                      : 'Share room code to begin'}
+                  </div>
+                </div>
+              </div>
+
+              {/* 3D Authoritative Multiplayer Arena */}
+              <div className={inCombatFullscreen ? 'flex-1 min-h-0 bg-[#05080F] relative overflow-hidden' : 'flex-1 min-h-[380px] rounded-md bg-[#07090E] border border-[var(--border-subtle)] relative overflow-hidden'}>
+                {activeRobot && (
+                  <ThreeBattleArena
+                    ref={mpArenaRef}
+                    isMultiplayer
+                    mpRoomState={roomState}
+                    myUserId={user?.id}
+                    mode={roomState.mode}
+                    arenaTheme={arenaTheme}
+                    playerRobot={activeRobot}
+                    cameraMode={cameraMode}
+                    controlMode="manual"
+                    onCameraModeChange={setCameraMode}
+                    onMpAimAttack={(aimAngle) => {
+                      if (!isSpectating && roomState.status === 'running') {
+                        socketRef.current?.emit('match:attack', { roomId: roomState.roomId, aimAngle });
+                      }
+                    }}
+                    onMpAimAbility={() => {
+                      if (!isSpectating && roomState.status === 'running') {
+                        socketRef.current?.emit('match:ability', { roomId: roomState.roomId });
+                      }
+                    }}
+                  />
+                )}
+                {inCombatFullscreen && roomState.status === 'running' && !isSpectating && (
+                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#070B14]/78 border border-white/10 backdrop-blur-md shadow-2xl">
+                    <button
+                      disabled={(myMpPlayer?.strikeCooldownSec ?? 0) > 0}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        socketRef.current?.emit('match:attack', { roomId: roomState.roomId });
+                      }}
+                      className="h-7 px-2.5 rounded-lg border border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#FBBF24] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    >
+                      <Swords className="h-3.5 w-3.5" />
+                      {(myMpPlayer?.strikeCooldownSec ?? 0) > 0
+                        ? `${myMpPlayer?.strikeCooldownSec}s`
+                        : `${myMpPlayer?.weaponLabel || 'Strike'} [F]`}
+                    </button>
+                    <button
+                      disabled={(myMpPlayer?.abilityCooldownSec ?? 0) > 0}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        socketRef.current?.emit('match:ability', { roomId: roomState.roomId });
+                      }}
+                      className="h-7 px-2.5 rounded-lg border border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    >
+                      <Zap className="h-3.5 w-3.5" />
+                      {(myMpPlayer?.abilityCooldownSec ?? 0) > 0
+                        ? `${myMpPlayer?.abilityCooldownSec}s`
+                        : `${myMpPlayer?.abilityLabel || 'Ability'} [Space]`}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        const next = mpArenaRef.current?.cycleCameraMode();
+                        if (next) setCameraMode(next);
+                      }}
+                      className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech uppercase flex items-center gap-1 cursor-pointer"
+                    >
+                      <Camera className="h-3 w-3" /> {cameraMode}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        setExitFullscreenHold(true);
+                      }}
+                      className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
+                      title="Exit Fullscreen View [Esc]"
+                    >
+                      <Minimize2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+                {roomState.status === 'countdown' && (roomState.countdownSec ?? 0) > 0 && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
+                    <span className="font-mono-tech text-6xl font-bold text-[#A3E635] drop-shadow-lg">
+                      {roomState.countdownSec}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {/* Battle Outcome, Analytics & Slow-Mo Replay Modal */}
+      <ModalShell open={Boolean(outcome)} onClose={() => setOutcome(null)} maxWidth="max-w-lg">
+        {outcome && (
+          <Panel className="w-full bg-[var(--bg-secondary)] p-6 text-center space-y-4">
+            <Trophy
+              className={`h-10 w-10 mx-auto ${
+                outcome.winner === 'player' ? 'text-[#A3E635]' : outcome.winner === 'draw' ? 'text-[#FBBF24]' : 'text-[#F87171]'
+              }`}
+            />
+            <h3 className="font-display text-xl font-bold">{outcome.title}</h3>
+            <div className="font-mono-tech text-xs text-[var(--text-secondary)]">
+              Final Score: {outcome.playerScore} vs {outcome.opponentScore} • +{outcome.xp} XP Earned
+              {typeof outcome.eloDelta === 'number' && (
+                <span className={`ml-2 font-bold ${outcome.eloDelta >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`}>
+                  ({outcome.eloDelta >= 0 ? `+${outcome.eloDelta}` : outcome.eloDelta} ELO)
+                </span>
+              )}
+            </div>
+
+            {showReplay && outcome.replayFrames && outcome.replayFrames.length > 0 ? (
+              <SlowMoReplayViewer
+                frames={outcome.replayFrames}
+                p1Name={activeRobot?.name || 'Player'}
+                p2Name={activeOpponent.name}
+              />
+            ) : (
+              outcome.telemetry && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-left bg-[var(--bg-main)] p-3 rounded border border-[var(--border-subtle)] font-mono-tech text-[11px]">
+                  <div>
+                    <div className="text-[var(--text-secondary)] text-[10px]">DAMAGE DEALT</div>
+                    <div className="text-[#A3E635] font-bold">{outcome.telemetry.damageDealt ?? 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--text-secondary)] text-[10px]">DAMAGE TAKEN</div>
+                    <div className="text-[#F87171] font-bold">{outcome.telemetry.damageTaken ?? 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--text-secondary)] text-[10px]">COLLISIONS</div>
+                    <div className="font-bold">{outcome.telemetry.collisions ?? 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--text-secondary)] text-[10px]">ABILITIES USED</div>
+                    <div className="text-[#38BDF8] font-bold">{outcome.telemetry.abilitiesUsed ?? 0}</div>
+                  </div>
+                  {outcome.telemetry.peakSpeed !== undefined && (
+                    <div>
+                      <div className="text-[var(--text-secondary)] text-[10px]">PEAK SPEED</div>
+                      <div className="font-bold">{outcome.telemetry.peakSpeed} px/s</div>
+                    </div>
+                  )}
+                  {outcome.telemetry.energyEfficiency !== undefined && (
+                    <div>
+                      <div className="text-[var(--text-secondary)] text-[10px]">EFFICIENCY</div>
+                      <div className="font-bold">{outcome.telemetry.energyEfficiency}%</div>
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  setOutcome(null);
+                  if (outcome.isMultiplayer && roomState?.roomId) {
+                    socketRef.current?.emit('room:rematch', { roomId: roomState.roomId });
+                  } else {
+                    arenaRef.current?.resetBattle();
+                  }
+                }}
+                className="flex-1"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Rematch
+              </Button>
+              {outcome.replayFrames && outcome.replayFrames.length > 0 && (
+                <Button variant="secondary" size="md" onClick={() => setShowReplay((r) => !r)}>
+                  <Film className="h-3.5 w-3.5" /> {showReplay ? 'Stats' : 'Replay'}
+                </Button>
+              )}
+              <Button variant="secondary" size="md" onClick={() => navigate('/app/workshop')}>
+                <Wrench className="h-3.5 w-3.5" /> Workshop
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => navigate('/app/studio')}>
+                <Code2 className="h-3.5 w-3.5" /> Blockly
+              </Button>
+            </div>
+          </Panel>
+        )}
+      </ModalShell>
+    </div>
+  );
+};

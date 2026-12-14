@@ -1,0 +1,391 @@
+export type RankTitle =
+  | 'Rookie Engineer'
+  | 'Junior Engineer'
+  | 'Engineer'
+  | 'Senior Engineer'
+  | 'Robotics Expert'
+  | 'Robotics Master'
+  | 'Legendary Engineer';
+
+export type ComponentCategory = 'body' | 'movement' | 'sensor' | 'weapon' | 'additional';
+
+export type AttachmentSlotType =
+  | 'core'
+  | 'wheel_left'
+  | 'wheel_right'
+  | 'front'
+  | 'rear'
+  | 'top'
+  | 'side_left'
+  | 'side_right';
+
+export interface AttachmentPoint {
+  id: string;
+  label: string;
+  slotType: AttachmentSlotType;
+  x: number; // relative to chassis center (-100 to 100)
+  y: number; // relative to chassis center (-100 to 100)
+  acceptedCategories: ComponentCategory[];
+  maxCount?: number;
+}
+
+export interface ComponentDefinition {
+  id: string;
+  name: string;
+  category: ComponentCategory;
+  subType: string;
+  description: string;
+  weight: number;
+  durability: number;
+  speedBonus: number;
+  accelerationBonus: number;
+  batteryBonus: number;
+  sensorRangeBonus: number;
+  stabilityBonus: number;
+  energyDrainPerSec: number;
+  unlockLevel: number;
+  acceptedSlots: AttachmentSlotType[];
+  shape: 'rect' | 'hex' | 'wedge' | 'circle' | 'track' | 'sensor' | 'dome' | 'blade';
+  width: number;
+  height: number;
+  defaultColor: string;
+  statsSummary: string;
+}
+
+export interface PlacedComponent {
+  instanceId: string;
+  componentId: string;
+  slotId: string;
+  x: number;
+  y: number;
+  rotation: number; // degrees
+  scale?: number;
+  colorOverride?: string;
+  config?: {
+    sensitivity?: number;
+    powerOutput?: number;
+    label?: string;
+  };
+}
+
+export type RobotEyeStyle = 'visor' | 'dual_optics' | 'cyclops' | 'tactical' | 'matrix';
+export type RobotSkinStyle = 'matte_carbon' | 'brushed_titanium' | 'stealth_alloy' | 'hazard_stripe' | 'cyber_grid';
+export type RobotEffectStyle = 'none' | 'thruster_trail' | 'scan_pulse' | 'overdrive_glow';
+
+export interface RobotAppearance {
+  primaryColor: string;
+  secondaryColor: string;
+  ledColor: string;
+  eyeStyle: RobotEyeStyle;
+  skin: RobotSkinStyle;
+  accessory: 'none' | 'antenna' | 'spoiler' | 'roll_cage' | 'beacon';
+  visualEffect: RobotEffectStyle;
+}
+
+export interface RobotStats {
+  speed: number; // 0-100
+  acceleration: number; // 0-100
+  weight: number; // kg
+  durability: number; // 0-100
+  batteryCapacity: number; // mAh / energy units
+  sensorRange: number; // px
+  stability: number; // 0-100
+  performanceScore: number; // 0-1000
+}
+
+export interface MpPlayerSnapshot {
+  userId: string;
+  username: string;
+  robotId: string;
+  robotName: string;
+  chassisType?: string;
+  components?: PlacedComponent[];
+  appearance?: Partial<RobotAppearance>;
+  abilityType?: string;
+  abilityLabel?: string;
+  weaponType?: string;
+  weaponLabel?: string;
+  abilityCooldownSec?: number;
+  abilityMaxCooldownSec?: number;
+  abilityActive?: boolean;
+  strikeCooldownSec?: number;
+  strikeMaxCooldownSec?: number;
+  boosting?: boolean;
+  throttle?: number;
+  controlMode?: 'manual' | 'autonomous';
+  ready?: boolean;
+  empSlowed?: boolean;
+  brownout?: boolean;
+  hasFlag?: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  hp: number;
+  energy?: number;
+  score: number;
+  damageDealt?: number;
+  damageTaken?: number;
+  collisions?: number;
+  abilitiesUsed?: number;
+}
+
+export interface MpRoomSnapshot {
+  roomId: string;
+  mode: BattleMode;
+  status: 'lobby' | 'countdown' | 'running' | 'finished';
+  countdownSec?: number;
+  elapsedSec: number;
+  timeLimitSec?: number;
+  sumoRadius?: number;
+  flagPos?: { x: number; y: number };
+  suddenDeath?: boolean;
+  spectatorCount?: number;
+  repairCrate?: { x: number; y: number } | null;
+  projectiles?: { x: number; y: number; angle: number }[];
+  players: MpPlayerSnapshot[];
+}
+
+export type RobotInstruction =
+  | { id: string; blockId?: string; type: 'MOVE_FORWARD'; speed?: number }
+  | { id: string; blockId?: string; type: 'MOVE_BACKWARD'; speed?: number }
+  | { id: string; blockId?: string; type: 'TURN_LEFT'; angle?: number }
+  | { id: string; blockId?: string; type: 'TURN_RIGHT'; angle?: number }
+  | { id: string; blockId?: string; type: 'STOP' }
+  | { id: string; blockId?: string; type: 'SET_MOTOR_SPEED'; speed: number }
+  | { id: string; blockId?: string; type: 'WAIT'; seconds: number }
+  | { id: string; blockId?: string; type: 'SET_VAR'; name: string; value: RobotExpression }
+  | { id: string; blockId?: string; type: 'CHANGE_VAR'; name: string; delta: RobotExpression }
+  | { id: string; blockId?: string; type: 'IF'; condition: RobotCondition; thenBranch: RobotInstruction[]; elseBranch?: RobotInstruction[] }
+  | { id: string; blockId?: string; type: 'REPEAT'; count: number; body: RobotInstruction[] }
+  | { id: string; blockId?: string; type: 'FOREVER'; body: RobotInstruction[] }
+  | { id: string; blockId?: string; type: 'ACTIVATE_ABILITY' }
+  | { id: string; blockId?: string; type: 'STRIKE' }
+  | { id: string; blockId?: string; type: 'STRAFE_LEFT' }
+  | { id: string; blockId?: string; type: 'STRAFE_RIGHT' }
+  | { id: string; blockId?: string; type: 'FACE_ENEMY' }
+  | { id: string; blockId?: string; type: 'CHASE_ENEMY'; speed?: number }
+  | { id: string; blockId?: string; type: 'ORBIT_ENEMY'; direction: 'LEFT' | 'RIGHT' }
+  | { id: string; blockId?: string; type: 'HOLD_CENTER' }
+  | { id: string; blockId?: string; type: 'RETREAT_FROM_ENEMY' };
+
+export type RobotCondition =
+  | { kind: 'OBSTACLE_DETECTED' }
+  | { kind: 'TOUCH_ACTIVATED' }
+  | { kind: 'ABILITY_READY' }
+  | { kind: 'ENEMY_WITHIN'; distancePx: number }
+  | { kind: 'HP_BELOW'; pct: number }
+  | { kind: 'COMPARE'; left: RobotExpression; op: 'EQ' | 'NEQ' | 'LT' | 'LTE' | 'GT' | 'GTE'; right: RobotExpression }
+  | { kind: 'LOGIC'; op: 'AND' | 'OR'; left: RobotCondition; right: RobotCondition }
+  | { kind: 'NOT'; operand: RobotCondition };
+
+export type RobotExpression =
+  | { kind: 'NUMBER'; value: number }
+  | { kind: 'VAR'; name: string }
+  | { kind: 'SENSOR_DISTANCE' }
+  | { kind: 'SENSOR_DISTANCE_LEFT' }
+  | { kind: 'SENSOR_DISTANCE_RIGHT' }
+  | { kind: 'SENSOR_BATTERY' }
+  | { kind: 'SENSOR_LIGHT' }
+  | { kind: 'ENEMY_DISTANCE' }
+  | { kind: 'ENEMY_ANGLE' }
+  | { kind: 'SELF_HP' }
+  | { kind: 'ARENA_CENTER_DIST' }
+  | { kind: 'ZONE_DISTANCE' };
+
+export interface CompiledRobotProgram {
+  version: number;
+  onStart: RobotInstruction[];
+  onObstacle: RobotInstruction[];
+  onLowBattery: RobotInstruction[];
+  variables: string[];
+  blockCount: number;
+}
+
+export interface RobotProgramData {
+  workspaceJson: Record<string, unknown>;
+  compiled: CompiledRobotProgram;
+  updatedAt: string;
+}
+
+export interface RobotDesign {
+  id: string;
+  ownerId: string;
+  ownerUsername?: string;
+  name: string;
+  description: string;
+  chassisType: string;
+  components: PlacedComponent[];
+  appearance: RobotAppearance;
+  stats: RobotStats;
+  program: RobotProgramData;
+  isPublished: boolean;
+  likes: number;
+  likedBy?: string[];
+  clonesCount: number;
+  remixedFromId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  email: string;
+  avatarColor: string;
+  bio: string;
+  xp: number;
+  level: number;
+  rank: RankTitle;
+  elo?: number;
+  unlockedComponents: string[];
+  achievements: string[];
+  stats: {
+    totalRobots: number;
+    challengesCompleted: number;
+    battleVictories: number;
+    simulationMinutes: number;
+    bestEfficiency: number;
+  };
+  createdAt: string;
+}
+
+export interface ChallengeObstacle {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  type: 'wall' | 'crate' | 'hazard' | 'moving';
+  vx?: number;
+  vy?: number;
+}
+
+export interface ChallengeCollectible {
+  id: string;
+  x: number;
+  y: number;
+  points: number;
+}
+
+export interface ChallengeDefinition {
+  id: string;
+  slug: string;
+  order: number;
+  title: string;
+  description: string;
+  difficulty: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
+  objectives: string[];
+  arenaWidth: number;
+  arenaHeight: number;
+  startX: number;
+  startY: number;
+  startAngle: number;
+  goalZone?: { x: number; y: number; radius: number; label?: string };
+  obstacles: ChallengeObstacle[];
+  collectibles: ChallengeCollectible[];
+  completionType:
+    | 'reach_goal'
+    | 'collect_all'
+    | 'survive_time'
+    | 'efficiency_goal'
+    | 'speed_goal'
+    | 'precision_park';
+  timeLimitSec: number;
+  targetSurviveSec?: number;
+  maxCollisions?: number;
+  minBatteryRemaining?: number;
+  xpReward: number;
+  recommendedProgramHint: string;
+}
+
+export interface ChallengeResultRecord {
+  id: string;
+  userId: string;
+  username?: string;
+  robotId: string;
+  robotName?: string;
+  challengeId: string;
+  completed: boolean;
+  timeSec: number;
+  distancePx: number;
+  collisions: number;
+  batteryUsedPct: number;
+  efficiencyScore: number;
+  xpEarned: number;
+  suggestions: string[];
+  createdAt: string;
+}
+
+export type BattleMode = 'last_standing' | 'sumo' | 'king_of_arena' | 'capture_flag';
+
+export type BattleAbilityType = 'overdrive_dash' | 'emp_pulse' | 'kinetic_brace';
+
+export type BattleWeaponType =
+  | 'kinetic_spinner'
+  | 'piston_ram'
+  | 'plasma_laser'
+  | 'flame_sweep'
+  | 'railgun_slug'
+  | 'missile_salvo'
+  | 'seismic_hammer'
+  | 'arc_emitter';
+
+export interface BattleReplayFrame {
+  t: number;
+  p1x: number;
+  p1y: number;
+  p1a: number;
+  p1hp: number;
+  p2x: number;
+  p2y: number;
+  p2a: number;
+  p2hp: number;
+}
+
+export interface BattleTelemetry {
+  damageDealt: number;
+  damageTaken: number;
+  collisions: number;
+  abilitiesUsed: number;
+  peakSpeed: number;
+  zoneControlSec: number;
+  energyEfficiency: number;
+}
+
+export interface BattleRecord {
+  id: string;
+  mode: BattleMode;
+  playerUserId: string;
+  playerUsername?: string;
+  playerRobotId: string;
+  playerRobotName?: string;
+  opponentName: string;
+  isMultiplayer: boolean;
+  roomId?: string;
+  winner: 'player' | 'opponent' | 'draw';
+  playerScore: number;
+  opponentScore: number;
+  playerHealthRemaining: number;
+  durationSec: number;
+  xpEarned: number;
+  logs: string[];
+  createdAt: string;
+}
+
+export interface AchievementDefinition {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  xpBonus: number;
+  category: 'builder' | 'programmer' | 'challenger' | 'battler' | 'community';
+}
+
+export interface ActivityItem {
+  id: string;
+  type: 'robot_created' | 'challenge_completed' | 'battle_won' | 'achievement_unlocked' | 'robot_published';
+  title: string;
+  subtitle: string;
+  xp?: number;
+  createdAt: string;
+}

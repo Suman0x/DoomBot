@@ -1,0 +1,51 @@
+import mongoose, { Schema, Document } from 'mongoose';
+import { RankTitle } from '@doombot/shared';
+
+export interface IUserDoc extends Document {
+  username: string;
+  email: string;
+  passwordHash: string;
+  avatarColor: string;
+  bio: string;
+  xp: number;
+  level: number;
+  rank: RankTitle;
+  elo: number;
+  unlockedComponents: string[];
+  achievements: string[];
+  stats: {
+    totalRobots: number;
+    challengesCompleted: number;
+    battleVictories: number;
+    simulationMinutes: number;
+    bestEfficiency: number;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UserSchema = new Schema<IUserDoc>(
+  {
+    username: { type: String, required: true, unique: true, trim: true, index: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    passwordHash: { type: String, required: true },
+    avatarColor: { type: String, default: '#A3E635' },
+    bio: { type: String, default: 'Robotics engineer building autonomous machines.' },
+    xp: { type: Number, default: 0, index: true },
+    level: { type: Number, default: 1 },
+    rank: { type: String, default: 'Rookie Engineer' },
+    elo: { type: Number, default: 1000 },
+    unlockedComponents: { type: [String], default: [] },
+    achievements: { type: [String], default: [] },
+    stats: {
+      totalRobots: { type: Number, default: 0 },
+      challengesCompleted: { type: Number, default: 0 },
+      battleVictories: { type: Number, default: 0 },
+      simulationMinutes: { type: Number, default: 0 },
+      bestEfficiency: { type: Number, default: 0 },
+    },
+  },
+  { timestamps: true }
+);
+
+export const UserModel = mongoose.model<IUserDoc>('User', UserSchema);

@@ -1,0 +1,160 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Trophy, Swords, Crown, Medal } from 'lucide-react';
+import { api } from '../services/api';
+import { AnimatedTabs, Badge, Button, Panel, Skeleton } from '../components/ui/Primitives';
+
+type BoardKey = 'global' | 'battle';
+
+export const LeaderboardPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<BoardKey>('global');
+  const [boards, setBoards] = useState<Record<BoardKey, any[]>>({
+    global: [],
+    battle: [],
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api
+      .get('/leaderboards')
+      .then((res) => setBoards(res.data))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const tabs: { key: BoardKey; label: string; icon: any }[] = [
+    { key: 'global', label: 'Global XP', icon: Trophy },
+    { key: 'battle', label: 'Battle Arena', icon: Swords },
+  ];
+
+  const rows = boards[tab] || [];
+
+  return (
+    <div className="p-6 lg:px-8 max-w-[1320px] mx-auto space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">Leaderboards</h1>
+
+        <AnimatedTabs
+          layoutId="leaderboard-tabs"
+          activeId={tab}
+          onChange={(id) => setTab(id as BoardKey)}
+          tabs={tabs.map((t) => {
+            const Icon = t.icon;
+            return { id: t.key, label: t.label, icon: <Icon className="h-3.5 w-3.5" /> };
+          })}
+        />
+      </div>
+
+      {/* Champion Top-3 Podium */}
+      {!loading && rows.length >= 3 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end pt-1">
+          {[rows[1], rows[0], rows[2]].map((podiumRow, idx) => {
+            const isFirst = idx === 1;
+            const ringStyle = isFirst
+              ? 'border-[#FBBF24]/50 bg-gradient-to-b from-[#FBBF24]/12 to-[var(--bg-panel)] sm:-mt-2'
+              : idx === 0
+                ? 'border-[#94A3B8]/40 bg-[var(--bg-panel)]'
+                : 'border-[#D97706]/35 bg-[var(--bg-panel)]';
+            const placeLabel = isFirst ? '#1 CHAMPION' : idx === 0 ? '#2 RUNNER-UP' : '#3 PODIUM';
+            return (
+              <Panel key={`pod-${podiumRow.userId}`} className={`p-4 text-center space-y-2 ${ringStyle}`}>
+                <div className="flex items-center justify-center gap-1 font-mono-tech text-[10px] font-bold tracking-wider">
+                  {isFirst ? <Crown className="h-3.5 w-3.5 text-[#D97706] dark:text-[#FBBF24]" /> : <Medal className="h-3.5 w-3.5 text-[var(--text-secondary)]" />}
+                  <span className={isFirst ? 'text-[#D97706] dark:text-[#FBBF24]' : 'text-[var(--text-secondary)]'}>{placeLabel}</span>
+                </div>
+                <div
+                  className="h-11 w-11 mx-auto rounded-full flex items-center justify-center text-xs font-bold text-[#0A0A0B]"
+                  style={{ backgroundColor: podiumRow.avatarColor || '#60A5FA' }}
+                >
+                  {podiumRow.username.slice(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <div className="text-xs font-semibold truncate">@{podiumRow.username}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">{podiumRow.rank}</div>
+                </div>
+                <div className="font-mono-tech text-xs font-bold text-[#16A34A] dark:text-[#A3E635]">
+                  {tab === 'global'
+                    ? `${podiumRow.xp} XP`
+                    : `${podiumRow.elo ?? 1000} ELO • ${podiumRow.battleVictories}W`}
+                </div>
+              </Panel>
+            );
+          })}
+        </div>
+      )}
+
+      <Panel className="overflow-hidden">
+        {loading ? (
+          <div className="p-4 space-y-2.5">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-4 py-1.5">
+                <div className="flex items-center gap-3 flex-1">
+                  <Skeleton className="h-5 w-8" />
+                  <Skeleton className="h-6 w-6 rounded-full" />
+                  <Skeleton className="h-4 w-32" />
+                </div>
+                <Skeleton className="h-5 w-20" />
+                <Skeleton className="h-4 w-24" />
+              </div>
+            ))}
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-10 text-center space-y-3">
+            <Trophy className="h-8 w-8 text-[var(--text-secondary)] mx-auto opacity-60" />
+            <div className="text-sm font-semibold">No leaderboard records yet</div>
+            <p className="text-xs text-[var(--text-secondary)]">Win battles in the 3D Arena to claim top rank.</p>
+            <Button variant="primary" size="sm" onClick={() => navigate('/app/arena')}>
+              <Swords className="h-3.5 w-3.5" /> Enter Battle Arena
+            </Button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[var(--bg-secondary)] border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                <tr>
+                  <th className="px-4 py-3 w-16">Rank</th>
+                  <th className="px-4 py-3">Engineer</th>
+                  <th className="px-4 py-3">Tier</th>
+                  <th className="px-4 py-3 text-right">
+                    {tab === 'global' ? 'Total XP' : 'Victories'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {rows.map((row) => (
+                  <tr key={`${tab}-${row.userId}-${row.position}`} className="hover:bg-[var(--bg-elevated)]/60 transition-colors">
+                    <td className="px-4 py-3 font-mono-tech font-bold">
+                      <span className={row.position <= 3 ? 'text-[#16A34A] dark:text-[#A3E635]' : 'text-[var(--text-secondary)]'}>
+                        #{row.position}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-medium">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className="h-7 w-7 rounded-full flex items-center justify-center text-[10px] font-bold text-[#111318]"
+                          style={{ backgroundColor: row.avatarColor || '#60A5FA' }}
+                        >
+                          {row.username.slice(0, 2).toUpperCase()}
+                        </div>
+                        <span>@{row.username}</span>
+                        {row.level && <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">LV.{row.level}</span>}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge tone="neutral">{row.rank}</Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-tech font-semibold text-[#16A34A] dark:text-[#A3E635]">
+                      {tab === 'global'
+                        ? `${row.xp} XP`
+                        : `${row.elo ?? 1000} ELO • ${row.battleVictories} Wins`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+};
