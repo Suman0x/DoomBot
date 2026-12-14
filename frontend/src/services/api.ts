@@ -4,7 +4,7 @@ import { handleLocalDemoRequest } from './localDemoApi';
 const rawApiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
 const baseURL = rawApiOrigin ? `${rawApiOrigin}/api` : '/api';
 
-// Standalone local browser store activates only on static deployments (e.g. Cloudflare Pages) without VITE_API_URL configured
+// Standalone local browser store activates on static deployments (e.g. Cloudflare Pages/Workers) without VITE_API_URL configured
 const isStaticWithoutBackend =
   typeof window !== 'undefined' &&
   !rawApiOrigin &&
@@ -14,35 +14,45 @@ const isStaticWithoutBackend =
 export const api = axios.create({
   baseURL,
   timeout: 15000,
+  adapter: isStaticWithoutBackend ? (config) => handleLocalDemoRequest(config) : undefined,
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('doombot_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  try {
+    const token = localStorage.getItem('doombot_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // ignore storage read restrictions
   }
   return config;
 });
 
 api.interceptors.response.use(
   (res) => {
-    if (isStaticWithoutBackend && typeof res.data === 'string' && res.config) {
+    if (!rawApiOrigin && typeof res.data === 'string' && res.config) {
       return handleLocalDemoRequest(res.config);
     }
     return res;
   },
   (err) => {
+    const status = err?.response?.status;
     if (
-      isStaticWithoutBackend &&
+      !rawApiOrigin &&
       err?.config &&
-      (!err.response || err.response.status === 404 || err.response.status === 405 || typeof err.response.data === 'string')
+      (!err.response || status === 404 || status === 405 || status === 502 || status === 504 || typeof err.response.data === 'string')
     ) {
       return handleLocalDemoRequest(err.config);
     }
-    if (err.response?.status === 401) {
-      const currentPath = window.location.pathname;
+    if (status === 401) {
+      const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
       if (currentPath.startsWith('/app')) {
-        localStorage.removeItem('doombot_token');
+        try {
+          localStorage.removeItem('doombot_token');
+        } catch {
+          // ignore
+        }
       }
     }
     return Promise.reject(err);

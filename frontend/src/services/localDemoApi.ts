@@ -26,6 +26,16 @@ interface StandaloneDb {
 }
 
 const STORAGE_KEY = 'doombot_standalone_db_v1';
+let memoryDbFallback: StandaloneDb | null = null;
+const memoryStorageFallback = new Map<string, string>();
+
+function safeGetStorage(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : memoryStorageFallback.get(key) ?? null;
+  } catch {
+    return memoryStorageFallback.get(key) ?? null;
+  }
+}
 
 function makeDefaultProgram() {
   return {
@@ -102,21 +112,25 @@ function buildInitialDb(): StandaloneDb {
 
 function loadDb(): StandaloneDb {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeGetStorage(STORAGE_KEY);
     if (raw) return JSON.parse(raw) as StandaloneDb;
   } catch {
     // ignore corrupt storage
   }
+  if (memoryDbFallback) return memoryDbFallback;
   const initial = buildInitialDb();
   saveDb(initial);
   return initial;
 }
 
 function saveDb(db: StandaloneDb) {
+  memoryDbFallback = db;
+  const serialized = JSON.stringify(db);
+  memoryStorageFallback.set(STORAGE_KEY, serialized);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, serialized);
   } catch {
-    // ignore storage quota errors
+    // ignore storage quota / privacy errors
   }
 }
 
@@ -150,7 +164,7 @@ function makeOk<T>(data: T, config: AxiosRequestConfig, status = 200): AxiosResp
 
 function getCurrentUser(db: StandaloneDb, config: AxiosRequestConfig): StandaloneUser | null {
   const authHeader = (config.headers?.Authorization || config.headers?.authorization || '') as string;
-  const localToken = localStorage.getItem('doombot_token') || '';
+  const localToken = safeGetStorage('doombot_token') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim() || localToken;
   if (!token.startsWith('local_tok_')) return null;
   const userId = token.slice('local_tok_'.length);
