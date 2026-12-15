@@ -19,18 +19,18 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const base =
-    'inline-flex items-center justify-center gap-1.5 font-medium rounded-full transition-all duration-200 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-secondary)]/50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer select-none';
+    'inline-flex items-center justify-center gap-1.5 font-medium rounded-full transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer select-none';
 
   const variants: Record<string, string> = {
     primary:
-      'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:brightness-110 active:scale-[0.97] font-semibold shadow-sm',
+      'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:brightness-95 active:scale-[0.97] font-semibold shadow-sm',
     secondary:
       'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] active:scale-[0.98]',
     outline:
-      'bg-transparent text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] active:scale-[0.98]',
+      'bg-transparent text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] active:scale-[0.98]',
     ghost:
-      'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/80 active:scale-[0.98]',
-    danger: 'bg-[#EF4444]/15 text-[#EF4444] border border-[#EF4444]/35 hover:bg-[#EF4444]/25 active:scale-[0.98]',
+      'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] active:scale-[0.98]',
+    danger: 'bg-[#261414] text-[#F08078] border border-[#ED6A60]/45 hover:bg-[#321818] active:scale-[0.98] light:bg-[#FEE2E2] light:text-[#991B1B] light:border-[#FCA5A5]',
   };
 
   const sizes: Record<string, string> = {
@@ -61,7 +61,7 @@ interface PanelProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export const Panel: React.FC<PanelProps> = ({ children, className = '', elevated = false, ...rest }) => (
   <div
-    className={`rounded-[22px] border border-[var(--border-subtle)] surface-elevated ${
+    className={`rounded-2xl border border-[var(--border-subtle)] surface-elevated ${
       elevated ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--bg-panel)]'
     } ${className}`}
     {...rest}
@@ -70,8 +70,51 @@ export const Panel: React.FC<PanelProps> = ({ children, className = '', elevated
   </div>
 );
 
+const CONTROL_BASE =
+  'w-full rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 focus:outline-none focus:border-[var(--accent-primary)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/25 transition-colors';
+
+export const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = ({ className = '', ...rest }) => (
+  <input className={`h-9 px-3 ${CONTROL_BASE} ${className}`} {...rest} />
+);
+
+export const Textarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({ className = '', ...rest }) => (
+  <textarea className={`p-2.5 ${CONTROL_BASE} ${className}`} {...rest} />
+);
+
+export const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({ className = '', children, ...rest }) => (
+  <select className={`h-9 px-3 cursor-pointer ${CONTROL_BASE} ${className}`} {...rest}>
+    {children}
+  </select>
+);
+
+export const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
+  <kbd
+    className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-[6px] bg-[var(--bg-main)] border border-[var(--border-strong)] font-mono-tech text-[10px] font-semibold text-[var(--text-primary)] leading-none ${className}`}
+  >
+    {children}
+  </kbd>
+);
+
+export const EmptyState: React.FC<{
+  icon?: React.ReactNode;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}> = ({ icon, title, description, action }) => (
+  <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] p-6 text-center space-y-2.5">
+    {icon && (
+      <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--bg-panel)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]">
+        {icon}
+      </div>
+    )}
+    <div className="text-xs font-semibold text-[var(--text-primary)]">{title}</div>
+    <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto">{description}</p>
+    {action && <div className="pt-1">{action}</div>}
+  </div>
+);
+
 export const Skeleton: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`animate-pulse rounded-2xl bg-[var(--bg-elevated)]/75 ${className}`} />
+  <div className={`skeleton-shimmer rounded-2xl ${className}`} />
 );
 
 export const ModalShell: React.FC<{
@@ -86,17 +129,17 @@ export const ModalShell: React.FC<{
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.16 }}
+        transition={{ duration: 0.14 }}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}
-        className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
+          initial={{ opacity: 0, scale: 0.96, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 6 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+          exit={{ opacity: 0, scale: 0.97, y: 4 }}
+          transition={{ type: 'spring', stiffness: 440, damping: 34 }}
           className={`w-full ${maxWidth}`}
         >
           {children}
@@ -147,12 +190,12 @@ export const Badge: React.FC<{
   className?: string;
 }> = ({ children, tone = 'neutral', className = '' }) => {
   const tones: Record<string, string> = {
-    neutral: 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
-    lime: 'bg-[#A3E635]/15 text-[#4D7C0F] dark:text-[#A3E635] border-[#A3E635]/35',
-    blue: 'bg-[#2563EB]/18 text-[#2563EB] dark:text-[#60A5FA] border-[#2563EB]/35',
-    success: 'bg-[#16A34A]/18 text-[#16A34A] dark:text-[#4ADE80] border-[#16A34A]/35',
-    warning: 'bg-[#D97706]/18 text-[#D97706] dark:text-[#FBBF24] border-[#D97706]/35',
-    danger: 'bg-[#EF4444]/18 text-[#DC2626] dark:text-[#F87171] border-[#EF4444]/35',
+    neutral: 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]',
+    lime: 'bg-[#12261B] text-[#6CE99E] border-[#6CE99E]/35 light:bg-[#DCFCE7] light:text-[#166534] light:border-[#86EFAC]',
+    blue: 'bg-[#13192C] text-[#8FAFFF] border-[#648CFF]/40 light:bg-[#DBEAFE] light:text-[#1E40AF] light:border-[#93C5FD]',
+    success: 'bg-[#6CE99E] text-[#09090B] border-transparent font-semibold light:bg-[#DCFCE7] light:text-[#166534] light:border-[#86EFAC]',
+    warning: 'bg-[#262010] text-[#FBE178] border-[#FBE178]/40 light:bg-[#FEF3C7] light:text-[#92400E] light:border-[#FCD34D]',
+    danger: 'bg-[#281313] text-[#F08078] border-[#ED6A60]/45 light:bg-[#FEE2E2] light:text-[#991B1B] light:border-[#FCA5A5]',
   };
   return (
     <span
@@ -169,7 +212,7 @@ export const StatBar: React.FC<{
   max?: number;
   unit?: string;
   accent?: string;
-}> = ({ label, value, max = 100, unit = '', accent = '#60A5FA' }) => {
+}> = ({ label, value, max = 100, unit = '', accent = 'var(--accent-primary)' }) => {
   const pct = Math.min(100, Math.max(0, (value / max) * 100));
   return (
     <div className="space-y-1">
@@ -180,7 +223,7 @@ export const StatBar: React.FC<{
           {unit}
         </span>
       </div>
-      <div className="h-1.5 w-full rounded-full bg-[var(--bg-main)] overflow-hidden">
+      <div className="h-1.5 w-full rounded-full bg-[var(--bg-main)] overflow-hidden border border-[var(--border-subtle)]">
         <div
           className="h-full rounded-full transition-all duration-300"
           style={{ width: `${pct}%`, backgroundColor: accent }}
@@ -192,10 +235,11 @@ export const StatBar: React.FC<{
 
 export const ToastContainer: React.FC = () => {
   const { toasts, removeToast } = useUiStore();
+  const visibleToasts = toasts.slice(-3);
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+    <div className="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
       <AnimatePresence>
-        {toasts.map((t) => {
+        {visibleToasts.map((t) => {
           const Icon =
             t.variant === 'success'
               ? CheckCircle2
@@ -206,19 +250,19 @@ export const ToastContainer: React.FC = () => {
                   : Info;
           const color =
             t.variant === 'success'
-              ? 'text-[#4ADE80]'
+              ? 'text-[var(--tone-green)]'
               : t.variant === 'warning'
-                ? 'text-[#FBBF24]'
+                ? 'text-[var(--tone-amber)]'
                 : t.variant === 'error'
-                  ? 'text-[#F87171]'
-                  : 'text-[#60A5FA]';
+                  ? 'text-[var(--tone-red)]'
+                  : 'text-[var(--tone-blue)]';
           return (
             <motion.div
               key={t.id}
-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              initial={{ opacity: 0, y: -10, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.97 }}
-              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 py-3 shadow-xl backdrop-blur-xl"
+              exit={{ opacity: 0, y: -8, scale: 0.97 }}
+              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 py-3 shadow-xl"
             >
               <Icon className={`h-4 w-4 mt-0.5 shrink-0 ${color}`} />
               <div className="flex-1 min-w-0">

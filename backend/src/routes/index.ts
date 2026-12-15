@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { getMe, getPublicProfile, login, register, updateProfile } from '../controllers/authController';
+import { changePassword, getAuthProviders, getMe, getPublicProfile, googleAuth, login, register, updateProfile } from '../controllers/authController';
 import {
   cloneRobot,
   createRobot,
@@ -40,10 +40,13 @@ router.get('/health', (_req, res) =>
 );
 
 // Auth & Profiles
+router.get('/auth/providers', getAuthProviders);
 router.post('/auth/register', authLimiter, register);
 router.post('/auth/login', authLimiter, login);
+router.post('/auth/google', authLimiter, googleAuth);
 router.get('/auth/me', requireAuth, getMe);
 router.patch('/auth/profile', requireAuth, updateProfile);
+router.post('/auth/change-password', requireAuth, changePassword);
 router.get('/users/:username', getPublicProfile);
 
 // Dashboard & AI Assistant / Studio Synthesis

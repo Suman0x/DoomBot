@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { io, Socket } from 'socket.io-client';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Swords,
@@ -33,6 +32,9 @@ import {
   X,
   Maximize2,
   Minimize2,
+  LogOut,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import {
   BattleMode,
@@ -57,7 +59,8 @@ import { useRobotStore } from '../store/robotStore';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
-import { AnimatedTabs, Badge, Button, ModalShell, Panel, StatBar } from '../components/ui/Primitives';
+import { createMultiplayerClient, MpClient, MpConnectionStatus } from '../services/multiplayerClient';
+import { AnimatedTabs, Badge, Button, Kbd, ModalShell, Panel, StatBar } from '../components/ui/Primitives';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { soundEngine } from '../utils/sound';
 
@@ -112,19 +115,19 @@ const SlowMoReplayViewer: React.FC<{ frames: BattleReplayFrame[]; p1Name: string
   return (
     <div className="space-y-1.5">
       <div className="flex justify-between text-[10px] font-mono-tech text-[var(--text-secondary)]">
-        <span className="text-[#A3E635]">
+        <span className="text-[#6CE99E]">
           {p1Name}: {f.p1hp}%
         </span>
         <span>SLOW-MO KO REPLAY ({f.t.toFixed(1)}s)</span>
-        <span className="text-[#F87171]">
+        <span className="text-[#ED6A60]">
           {p2Name}: {f.p2hp}%
         </span>
       </div>
-      <svg viewBox="0 0 900 520" className="w-full h-36 rounded border border-[var(--border-subtle)] bg-[#0B0E14]">
-        <rect x="8" y="8" width="884" height="504" fill="none" stroke="#334155" strokeWidth="4" />
+      <svg viewBox="0 0 900 520" className="w-full h-36 rounded border border-[var(--border-subtle)] bg-[#08080A]">
+        <rect x="8" y="8" width="884" height="504" fill="none" stroke="#24242B" strokeWidth="4" />
         <g transform={`translate(${f.p1x},${f.p1y}) rotate(${f.p1a})`}>
-          <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#242A35" stroke="#A3E635" strokeWidth="3" />
-          <rect x="12" y="-9" width="6" height="18" fill="#A3E635" />
+          <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#131317" stroke="#648CFF" strokeWidth="3" />
+          <rect x="12" y="-9" width="6" height="18" fill="#6CE99E" />
         </g>
         <g transform={`translate(${f.p2x},${f.p2y}) rotate(${f.p2a})`}>
           <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#27272A" stroke="#F87171" strokeWidth="3" />
@@ -214,7 +217,11 @@ export const BattleArenaPage: React.FC = () => {
   gauntletStageRef.current = gauntletStage;
 
   // Multiplayer refs & state
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<MpClient | null>(null);
+  const activeRoomIdRef = useRef<string | null>(null);
+  const [mpStatus, setMpStatus] = useState<MpConnectionStatus>('disconnected');
+  const [mpStatusDetail, setMpStatusDetail] = useState('');
+  const [mpLatencyMs, setMpLatencyMs] = useState<number | null>(null);
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [roomState, setRoomState] = useState<(MpRoomSnapshot & { logs?: string[]; players: any[] }) | null>(null);
   const [isSpectating, setIsSpectating] = useState(false);
@@ -281,25 +288,58 @@ export const BattleArenaPage: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  // Multiplayer Socket.IO connection
+  // Multiplayer Connection (Socket.IO or Cloudflare Durable Objects WebSocket)
   useEffect(() => {
     if (tab !== 'multiplayer') return;
-    const socketOrigin = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
-    const socket = io(socketOrigin || undefined, { path: '/socket.io', transports: ['websocket', 'polling'] });
-    socketRef.current = socket;
-
-    socket.on('matchmaking:searching', () => setSearchingQueue(true));
-    socket.on('matchmaking:cancelled', () => setSearchingQueue(false));
-    socket.on('room:updated', (room) => {
-      setSearchingQueue(false);
-      setRoomState(room);
+    const token = localStorage.getItem('doombot_token') || '';
+    const client = createMultiplayerClient({
+      token,
+      onStatus: (status, detail) => {
+        setMpStatus(status);
+        setMpStatusDetail(detail || '');
+        if (status === 'error' && detail) {
+          addToast({ title: detail, variant: 'error' });
+        }
+        if (status === 'connected' && activeRoomIdRef.current) {
+          socketRef.current?.emit('room:rejoin', { roomId: activeRoomIdRef.current });
+        }
+      },
+      onLatency: (rtt) => setMpLatencyMs(rtt),
     });
-    socket.on('match:event', (ev) => {
+    socketRef.current = client;
+    if (!client) return;
+
+    client.on('matchmaking:searching', () => setSearchingQueue(true));
+    client.on('matchmaking:cancelled', () => setSearchingQueue(false));
+    client.on('room:updated', (nextRoom: MpRoomSnapshot & { logs?: string[]; players: any[] }) => {
+      setSearchingQueue(false);
+      activeRoomIdRef.current = nextRoom.roomId;
+      setRoomState((prev) => {
+        if (!prev || prev.roomId !== nextRoom.roomId) return nextRoom;
+        return {
+          ...nextRoom,
+          players: nextRoom.players.map((pl) => {
+            const old = prev.players.find((op) => op.userId === pl.userId);
+            return old ? { ...old, ...pl } : pl;
+          }),
+        };
+      });
+    });
+    client.on('match:event', (ev) => {
       mpArenaRef.current?.pushMpEvent(ev);
     });
-    socket.on('room:error', (err) => addToast({ title: err.message, variant: 'error' }));
-    socket.on('match:finished', ({ room, winnerIndex, winnerName, rewards, eloDeltas }) => {
-      setRoomState(room);
+    client.on('room:error', (err) => addToast({ title: err.message, variant: 'error' }));
+    client.on('match:finished', ({ room, winnerIndex, winnerName, rewards, eloDeltas }) => {
+      setRoomState((prev) => {
+        if (!prev || prev.roomId !== room.roomId) return room;
+        return {
+          ...room,
+          players: room.players.map((pl: any) => {
+            const old = prev.players.find((op) => op.userId === pl.userId);
+            return old ? { ...old, ...pl } : pl;
+          }),
+        };
+      });
       const myIdx = room.players.findIndex((p: any) => p.userId === user?.id);
       if (myIdx === -1) {
         addToast({ title: `Match finished! Winner: ${winnerName}`, variant: 'default' });
@@ -323,7 +363,9 @@ export const BattleArenaPage: React.FC = () => {
         winner,
         title:
           winner === 'player'
-            ? 'Multiplayer Victory!'
+            ? room.forfeitReason
+              ? 'Victory by Forfeit!'
+              : 'Multiplayer Victory!'
             : winner === 'draw'
               ? 'Multiplayer Draw'
               : `Defeated by ${winnerName}`,
@@ -344,11 +386,14 @@ export const BattleArenaPage: React.FC = () => {
     });
 
     return () => {
-      socket.disconnect();
+      client.disconnect();
       socketRef.current = null;
+      activeRoomIdRef.current = null;
       setSearchingQueue(false);
       setIsSpectating(false);
       setRoomState(null);
+      setMpStatus('disconnected');
+      setMpLatencyMs(null);
     };
   }, [tab, user?.id]);
 
@@ -362,6 +407,12 @@ export const BattleArenaPage: React.FC = () => {
       const strafe = keys.has('KeyE') ? 0.75 : keys.has('KeyQ') ? -0.75 : 0;
       const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
       socketRef.current?.emit('match:input', { roomId: roomState.roomId, throttle, turn, strafe, boost });
+    };
+    const clearKeys = () => {
+      if (keys.size > 0) {
+        keys.clear();
+        sendInput();
+      }
     };
     const onDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -390,9 +441,12 @@ export const BattleArenaPage: React.FC = () => {
     };
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', clearKeys);
     return () => {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', clearKeys);
+      clearKeys();
     };
   }, [tab, roomState?.status, roomState?.roomId, isSpectating]);
 
@@ -474,13 +528,22 @@ export const BattleArenaPage: React.FC = () => {
     return () => window.removeEventListener('keydown', onGlobalKey);
   }, [tab, controlMode, outcome, sidebarOpen, showShortcuts, roomState, inCombatFullscreen]);
 
+  const ensureMpConnected = (): boolean => {
+    if (!socketRef.current || mpStatus === 'error') {
+      addToast({
+        title: mpStatusDetail || 'Multiplayer server is unavailable.',
+        variant: 'error',
+      });
+      return false;
+    }
+    return true;
+  };
+
   const createMpRoom = () => {
-    if (!user || !activeRobot || !socketRef.current) return;
+    if (!user || !activeRobot || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(false);
-    socketRef.current.emit('room:create', {
-      userId: user.id,
-      username: user.username,
+    socketRef.current!.emit('room:create', {
       robotId: activeRobot.id,
       robotName: activeRobot.name,
       controlMode: mpControlMode,
@@ -489,13 +552,11 @@ export const BattleArenaPage: React.FC = () => {
   };
 
   const joinMpRoom = () => {
-    if (!user || !activeRobot || !socketRef.current || !roomCodeInput.trim()) return;
+    if (!user || !activeRobot || !roomCodeInput.trim() || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(false);
-    socketRef.current.emit('room:join', {
+    socketRef.current!.emit('room:join', {
       roomId: roomCodeInput.trim(),
-      userId: user.id,
-      username: user.username,
       robotId: activeRobot.id,
       robotName: activeRobot.name,
       controlMode: mpControlMode,
@@ -503,25 +564,32 @@ export const BattleArenaPage: React.FC = () => {
   };
 
   const spectateMpRoom = () => {
-    if (!user || !socketRef.current || !roomCodeInput.trim()) return;
+    if (!user || !roomCodeInput.trim() || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(true);
-    socketRef.current.emit('room:spectate', {
+    socketRef.current!.emit('room:spectate', {
       roomId: roomCodeInput.trim(),
-      username: user.username,
     });
   };
 
+  const leaveMpRoom = () => {
+    if (roomState?.roomId) {
+      socketRef.current?.emit('room:leave', { roomId: roomState.roomId });
+    }
+    activeRoomIdRef.current = null;
+    setIsSpectating(false);
+    setOutcome(null);
+    setRoomState(null);
+  };
+
   const toggleQuickMatch = () => {
-    if (!user || !activeRobot || !socketRef.current) return;
+    if (!user || !activeRobot || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(false);
     if (searchingQueue) {
-      socketRef.current.emit('matchmaking:leave');
+      socketRef.current!.emit('matchmaking:leave');
     } else {
-      socketRef.current.emit('matchmaking:join', {
-        userId: user.id,
-        username: user.username,
+      socketRef.current!.emit('matchmaking:join', {
         robotId: activeRobot.id,
         robotName: activeRobot.name,
         mode,
@@ -629,7 +697,7 @@ export const BattleArenaPage: React.FC = () => {
     <div
       className={
         inCombatFullscreen
-          ? 'fixed inset-0 z-50 flex flex-col bg-[#05080F] overflow-hidden'
+          ? 'fixed inset-0 z-50 flex flex-col bg-[#08080A] overflow-hidden'
           : 'flex flex-col h-full overflow-hidden px-3 pb-3 gap-2.5'
       }
     >
@@ -676,7 +744,7 @@ export const BattleArenaPage: React.FC = () => {
               className="h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               title="Switch between WASD/Mouse Pilot or Blockly Autonomous [M]"
             >
-              {controlMode === 'autonomous' ? <Cpu className="h-3.5 w-3.5 text-[#16A34A] dark:text-[#A3E635]" /> : <Gamepad2 className="h-3.5 w-3.5 text-[#3B82F6]" />}
+              {controlMode === 'autonomous' ? <Cpu className="h-3.5 w-3.5 text-[#1D4ED8] dark:text-[#648CFF]" /> : <Gamepad2 className="h-3.5 w-3.5 text-[#648CFF]" />}
               <span className="hidden sm:inline">{controlMode === 'autonomous' ? 'Blockly Auto' : '3D Pilot'}</span>
             </button>
 
@@ -800,7 +868,7 @@ export const BattleArenaPage: React.FC = () => {
                   e.currentTarget.blur();
                   setExitFullscreenHold(false);
                 }}
-                className="h-8 w-8 rounded-full border border-[#A3E635]/50 bg-[#A3E635]/10 text-[#16A34A] dark:text-[#A3E635] text-xs flex items-center justify-center cursor-pointer"
+                className="h-8 w-8 rounded-full border border-[#648CFF]/50 bg-[#648CFF]/12 text-[#1D4ED8] dark:text-[#648CFF] text-xs flex items-center justify-center cursor-pointer"
                 title="Re-enter Full-Screen Fight View"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
@@ -846,18 +914,18 @@ export const BattleArenaPage: React.FC = () => {
             inCombatFullscreen ? '' : 'rounded-[22px] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]'
           }`}
         >
-          <div className="flex-1 flex flex-col bg-[#06080D] min-w-0">
+          <div className="flex-1 flex flex-col bg-[#08080A] min-w-0">
             {/* Compact Battle HUD Strip (floating translucent overlay during fullscreen combat) */}
             <div
               className={
                 inCombatFullscreen
-                  ? 'absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[min(780px,calc(100%-24px))] px-4 py-2 rounded-xl bg-[#070B14]/75 border border-white/10 backdrop-blur-md grid grid-cols-3 gap-4 items-center text-xs shadow-2xl pointer-events-none'
-                  : 'px-4 py-2 bg-[var(--bg-secondary)]/95 border-b border-[var(--border-subtle)] grid grid-cols-3 gap-4 items-center text-xs shrink-0'
+                  ? 'absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[min(780px,calc(100%-24px))] px-4 py-2 rounded-xl bg-[#131317] border border-[#24242B] grid grid-cols-3 gap-4 items-center text-xs shadow-2xl pointer-events-none'
+                  : 'px-4 py-2 bg-[var(--bg-secondary)] border-b border-[var(--border-subtle)] grid grid-cols-3 gap-4 items-center text-xs shrink-0'
               }
             >
               <div className="space-y-1">
                 <div className="flex justify-between items-center gap-2">
-                  <span className="font-semibold text-[#A3E635] truncate">{activeRobot?.name}</span>
+                  <span className="font-semibold text-[#6CE99E] truncate">{activeRobot?.name}</span>
                   <div className="flex items-center gap-1.5 font-mono-tech">
                     {hud.playerBoosting && <span className="text-[10px] text-[#F97316]">BOOST</span>}
                     {hud.playerBrownout && <span className="text-[10px] text-[#F59E0B]">LOW PWR</span>}
@@ -870,7 +938,7 @@ export const BattleArenaPage: React.FC = () => {
                     style={{ width: `${hud.playerHp}%` }}
                   />
                   <div
-                    className="relative h-full bg-gradient-to-r from-[#65A30D] to-[#A3E635] transition-all duration-150"
+                    className="relative h-full bg-gradient-to-r from-[#648CFF] to-[#6CE99E] transition-all duration-150"
                     style={{ width: `${hud.playerHp}%` }}
                   />
                 </div>
@@ -956,10 +1024,10 @@ export const BattleArenaPage: React.FC = () => {
                     className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center"
                   >
                     <div
-                      className={`px-8 py-3 rounded-2xl border backdrop-blur-md font-display text-4xl sm:text-5xl font-black tracking-widest shadow-2xl ${
+                      className={`px-8 py-3 rounded-2xl border font-display text-4xl sm:text-5xl font-black tracking-widest shadow-2xl ${
                         fightCallout === 'K.O.!'
-                          ? 'bg-[#EF4444]/25 border-[#F87171]/60 text-[#F87171]'
-                          : 'bg-[#A3E635]/20 border-[#A3E635]/60 text-[#A3E635]'
+                          ? 'bg-[#261414] border-[#ED6A60] text-[#F08078]'
+                          : 'bg-[#13192C] border-[#648CFF] text-[#FFFFFF]'
                       }`}
                     >
                       {fightCallout}
@@ -970,18 +1038,19 @@ export const BattleArenaPage: React.FC = () => {
 
               {/* Bottom Controls: Slim Combat Action Bar in Fullscreen vs Camera Quick Pill in Setup */}
               {inCombatFullscreen ? (
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#070B14]/78 border border-white/10 backdrop-blur-md shadow-2xl">
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#131317] border border-[#24242B] shadow-2xl">
                   <button
                     onClick={(e) => {
                       e.currentTarget.blur();
                       arenaRef.current?.triggerPlayerStrike();
                     }}
                     disabled={hud.playerStrikeCooldownSec > 0}
-                    className="h-7 px-2.5 rounded-lg border border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#FBBF24] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    className="h-7 px-2.5 rounded-lg border border-[#D97706] bg-[#451A03] text-[#FCD34D] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                     title={`${activeWeapon.label} [Click/F]`}
                   >
                     <Swords className="h-3.5 w-3.5" />
-                    <span>{hud.playerStrikeCooldownSec > 0 ? `${hud.playerStrikeCooldownSec}s` : `${activeWeapon.label} [F]`}</span>
+                    <span>{hud.playerStrikeCooldownSec > 0 ? `${hud.playerStrikeCooldownSec}s` : activeWeapon.label}</span>
+                    {hud.playerStrikeCooldownSec <= 0 && <Kbd>F</Kbd>}
                   </button>
                   {activeSecondaryWeapon && (
                     <button
@@ -990,15 +1059,16 @@ export const BattleArenaPage: React.FC = () => {
                         arenaRef.current?.triggerSecondaryStrike();
                       }}
                       disabled={(hud.playerSecondaryStrikeCooldownSec ?? 0) > 0}
-                      className="h-7 px-2.5 rounded-lg border border-[#FB7185]/50 bg-[#FB7185]/15 text-[#FB7185] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      className="h-7 px-2.5 rounded-lg border border-[#BE123C] bg-[#4C0519] text-[#FDA4AF] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                       title={`${activeSecondaryWeapon.label} [G / Middle-Click]`}
                     >
                       <Crosshair className="h-3.5 w-3.5" />
                       <span>
                         {(hud.playerSecondaryStrikeCooldownSec ?? 0) > 0
                           ? `${hud.playerSecondaryStrikeCooldownSec}s`
-                          : `${activeSecondaryWeapon.label} [G]`}
+                          : activeSecondaryWeapon.label}
                       </span>
+                      {(hud.playerSecondaryStrikeCooldownSec ?? 0) <= 0 && <Kbd>G</Kbd>}
                     </button>
                   )}
                   <button
@@ -1007,11 +1077,12 @@ export const BattleArenaPage: React.FC = () => {
                       arenaRef.current?.triggerPlayerAbility();
                     }}
                     disabled={hud.playerAbilityCooldownSec > 0}
-                    className="h-7 px-2.5 rounded-lg border border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    className="h-7 px-2.5 rounded-lg border border-[#0284C7] bg-[#082F49] text-[#7DD3FC] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                     title={`${hud.playerAbilityLabel} [Space]`}
                   >
                     {activeAbility.type === 'kinetic_brace' ? <Shield className="h-3.5 w-3.5" /> : <Zap className="h-3.5 w-3.5" />}
-                    <span>{hud.playerAbilityCooldownSec > 0 ? `${hud.playerAbilityCooldownSec}s` : `${hud.playerAbilityLabel} [Space]`}</span>
+                    <span>{hud.playerAbilityCooldownSec > 0 ? `${hud.playerAbilityCooldownSec}s` : hud.playerAbilityLabel}</span>
+                    {hud.playerAbilityCooldownSec <= 0 && <Kbd>Space</Kbd>}
                   </button>
                   <button
                     onClick={(e) => {
@@ -1019,7 +1090,7 @@ export const BattleArenaPage: React.FC = () => {
                       const next = arenaRef.current?.cycleCameraMode();
                       if (next) setCameraMode(next);
                     }}
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech uppercase flex items-center gap-1 cursor-pointer"
+                    className="h-7 px-2 rounded-lg border border-[#24242B] bg-[#1B1B20] text-[#8A8A94] hover:text-white text-[10px] font-mono-tech uppercase flex items-center gap-1 cursor-pointer"
                     title="Cycle Camera [C]"
                   >
                     <Camera className="h-3 w-3" /> {cameraMode}
@@ -1031,7 +1102,7 @@ export const BattleArenaPage: React.FC = () => {
                       setGauntletStage(0);
                       arenaRef.current?.resetBattle();
                     }}
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-[#F87171] text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
+                    className="h-7 px-2 rounded-lg border border-[#24242B] bg-[#1B1B20] text-[#8A8A94] hover:text-[#ED6A60] text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
                     title="Stop & Reset Match [R]"
                   >
                     <RotateCcw className="h-3 w-3" /> Stop
@@ -1041,14 +1112,14 @@ export const BattleArenaPage: React.FC = () => {
                       e.currentTarget.blur();
                       setExitFullscreenHold(true);
                     }}
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
+                    className="h-7 px-2 rounded-lg border border-[#24242B] bg-[#1B1B20] text-[#8A8A94] hover:text-white text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
                     title="Exit Fullscreen View [Esc]"
                   >
                     <Minimize2 className="h-3 w-3" />
                   </button>
                 </div>
               ) : (
-              <div className="absolute bottom-3 left-3 z-10 flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-secondary)]/85 border border-[var(--border-subtle)] backdrop-blur-xs">
+              <div className="absolute bottom-3 left-3 z-10 flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-panel)] border border-[var(--border-strong)] shadow-lg">
                 {(['pit', 'chase', 'top'] as const).map((cam, idx) => (
                   <button
                     key={cam}
@@ -1059,7 +1130,7 @@ export const BattleArenaPage: React.FC = () => {
                     }}
                     className={`px-2 py-0.5 rounded font-mono-tech text-[10px] uppercase cursor-pointer ${
                       cameraMode === cam
-                        ? 'bg-[var(--bg-elevated)] text-[#A3E635]'
+                        ? 'bg-[#FFFFFF] text-[#09090B] font-semibold'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -1087,7 +1158,7 @@ export const BattleArenaPage: React.FC = () => {
 
               {/* Floating Keyboard Shortcuts Cheat Sheet Popover */}
               {!inCombatFullscreen && showShortcuts && (
-                <div className="absolute bottom-14 left-3 z-30 w-72 rounded-lg bg-[var(--bg-secondary)]/95 border border-[var(--border-subtle)] backdrop-blur-md p-3 shadow-2xl text-xs">
+                <div className="absolute bottom-14 left-3 z-30 w-72 rounded-xl bg-[var(--bg-panel)] border border-[var(--border-strong)] p-3 shadow-2xl text-xs">
                   <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[var(--border-subtle)]">
                     <span className="font-semibold flex items-center gap-1.5 text-[var(--text-primary)]">
                       <Keyboard className="h-3.5 w-3.5 text-[#60A5FA]" /> Arena Shortcuts
@@ -1116,7 +1187,7 @@ export const BattleArenaPage: React.FC = () => {
                       ['H / ?', 'Toggle Shortcuts'],
                     ].map(([k, desc]) => (
                       <div key={k} className="flex items-center justify-between gap-2">
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[#A3E635] text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[#648CFF] text-[10px]">
                           {k}
                         </span>
                         <span className="text-[var(--text-secondary)] text-right">{desc}</span>
@@ -1140,14 +1211,14 @@ export const BattleArenaPage: React.FC = () => {
                 e.currentTarget.blur();
                 setSidebarOpen((s) => !s);
               }}
-              className="self-center -ml-7 h-16 w-7 rounded-l-lg bg-[var(--bg-secondary)]/95 border border-r-0 border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[#A3E635] shadow-lg cursor-pointer"
+              className="self-center -ml-7 h-16 w-7 rounded-l-lg bg-[var(--bg-panel)] border border-r-0 border-[var(--border-strong)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[#FFFFFF] shadow-lg cursor-pointer"
               title={sidebarOpen ? 'Slide Setup Closed' : 'Slide Setup Open'}
               aria-label="Toggle Arena Setup Sidebar"
             >
               {sidebarOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </button>
 
-            <aside className="w-80 h-full border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)]/95 backdrop-blur-md p-4 space-y-4 overflow-y-auto shadow-2xl">
+            <aside className="w-80 h-full border-l border-[var(--border-strong)] bg-[var(--bg-secondary)] p-4 space-y-4 overflow-y-auto shadow-2xl">
             <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 p-3 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--tone-amber)]">
                 <span className="flex items-center gap-1.5">
@@ -1184,7 +1255,7 @@ export const BattleArenaPage: React.FC = () => {
                     }}
                     className={`py-1.5 px-1.5 rounded-xl border font-medium cursor-pointer transition-colors ${
                       matchFormat === f.id
-                        ? 'border-[#A3E635]/60 bg-[#A3E635]/15 text-[var(--tone-lime)] font-semibold'
+                        ? 'border-[#648CFF] bg-[#648CFF]/15 text-[var(--tone-blue)] font-semibold'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -1233,7 +1304,7 @@ export const BattleArenaPage: React.FC = () => {
                     onClick={() => setMode(m.id)}
                     className={`w-full text-left p-2 rounded border cursor-pointer transition-colors ${
                       mode === m.id
-                        ? 'border-[#A3E635] bg-[#A3E635]/10'
+                        ? 'border-[#648CFF] bg-[#648CFF]/12'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[#60A5FA]/50'
                     }`}
                   >
@@ -1262,7 +1333,7 @@ export const BattleArenaPage: React.FC = () => {
                     <button
                       onClick={() => setOpponentSource('community')}
                       className={`px-2 py-0.5 flex items-center gap-1 cursor-pointer ${
-                        opponentSource === 'community' ? 'bg-[#A3E635]/15 text-[var(--tone-lime)] font-medium' : 'text-[var(--text-secondary)]'
+                        opponentSource === 'community' ? 'bg-[#6CE99E]/15 text-[var(--tone-lime)] font-medium' : 'text-[var(--text-secondary)]'
                       }`}
                     >
                       <Globe className="h-3 w-3" /> Community
@@ -1307,7 +1378,7 @@ export const BattleArenaPage: React.FC = () => {
                         onClick={() => setCommunityIdx(idx)}
                         className={`w-full text-left p-2 rounded border cursor-pointer ${
                           communityIdx === idx
-                            ? 'border-[#A3E635] bg-[#A3E635]/10'
+                            ? 'border-[#648CFF] bg-[#648CFF]/12'
                             : 'border-[var(--border-subtle)] bg-[var(--bg-panel)]'
                         }`}
                       >
@@ -1378,7 +1449,28 @@ export const BattleArenaPage: React.FC = () => {
                   <Badge tone="lime">RANKED ELO: {user?.elo ?? 1000}</Badge>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge
+                    tone={
+                      mpStatus === 'connected'
+                        ? 'lime'
+                        : mpStatus === 'connecting'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                  >
+                    {mpStatus === 'connected' ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Wifi className="h-3 w-3" /> ONLINE{mpLatencyMs !== null ? ` • ${mpLatencyMs}ms` : ''}
+                      </span>
+                    ) : mpStatus === 'connecting' ? (
+                      'CONNECTING...'
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <WifiOff className="h-3 w-3" /> OFFLINE
+                      </span>
+                    )}
+                  </Badge>
                   <span className="text-xs text-[var(--text-secondary)]">Pilot Style:</span>
                   <button
                     onClick={() => setMpControlMode((m) => (m === 'manual' ? 'autonomous' : 'manual'))}
@@ -1386,7 +1478,7 @@ export const BattleArenaPage: React.FC = () => {
                   >
                     {mpControlMode === 'autonomous' ? (
                       <>
-                        <Cpu className="h-3.5 w-3.5 text-[#A3E635]" /> Autonomous Blockly
+                        <Cpu className="h-3.5 w-3.5 text-[#648CFF]" /> Autonomous Blockly
                       </>
                     ) : (
                       <>
@@ -1397,9 +1489,16 @@ export const BattleArenaPage: React.FC = () => {
                 </div>
               </Panel>
 
+              {mpStatus === 'error' && mpStatusDetail && (
+                <Panel className="p-3 border-[#EF4444]/40 bg-[#EF4444]/10 text-xs text-[#F87171] flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{mpStatusDetail}</span>
+                </Panel>
+              )}
+
               <div className="grid md:grid-cols-3 gap-4">
-                <Panel className="p-5 space-y-3 border-[#A3E635]/40">
-                  <div className="flex items-center gap-2 text-[#A3E635]">
+                <Panel className="p-5 space-y-3 border-[#648CFF]/45">
+                  <div className="flex items-center gap-2 text-[#648CFF]">
                     <Search className="h-4 w-4" />
                     <h3 className="font-display font-semibold text-base">Quick Match (Ranked)</h3>
                   </div>
@@ -1446,7 +1545,7 @@ export const BattleArenaPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <Panel className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 p-0 border-0 rounded-none bg-[#05080F] relative' : 'p-3.5 flex-1 flex flex-col gap-3 min-h-0'}>
+            <Panel className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 p-0 border-0 rounded-none bg-[#08080A] relative' : 'p-3.5 flex-1 flex flex-col gap-3 min-h-0'}>
               {/* Room Header (hidden in fullscreen combat) */}
               {!inCombatFullscreen && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2.5 shrink-0">
@@ -1497,7 +1596,7 @@ export const BattleArenaPage: React.FC = () => {
                         className="h-8 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer"
                       >
                         {myMpPlayer?.controlMode === 'autonomous' ? (
-                          <Cpu className="h-3.5 w-3.5 text-[#A3E635]" />
+                          <Cpu className="h-3.5 w-3.5 text-[#648CFF]" />
                         ) : (
                           <Gamepad2 className="h-3.5 w-3.5 text-[#60A5FA]" />
                         )}
@@ -1553,14 +1652,21 @@ export const BattleArenaPage: React.FC = () => {
                     <Button
                       variant="primary"
                       size="sm"
+                      disabled={Boolean(myMpPlayer?.rematchRequested)}
                       onClick={() => {
                         setOutcome(null);
                         socketRef.current?.emit('room:rematch', { roomId: roomState.roomId });
                       }}
                     >
-                      <RotateCcw className="h-3.5 w-3.5" /> Rematch
+                      <RotateCcw className="h-3.5 w-3.5" />{' '}
+                      {myMpPlayer?.rematchRequested
+                        ? `Waiting (${roomState.players.filter((p: any) => p.rematchRequested).length}/2)`
+                        : `Rematch (${roomState.players.filter((p: any) => p.rematchRequested).length}/2)`}
                     </Button>
                   )}
+                  <Button variant="secondary" size="sm" onClick={leaveMpRoom} title="Leave multiplayer room">
+                    <LogOut className="h-3.5 w-3.5" /> Leave
+                  </Button>
                 </div>
               </div>
               )}
@@ -1569,27 +1675,34 @@ export const BattleArenaPage: React.FC = () => {
               <div
                 className={
                   inCombatFullscreen
-                    ? 'absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[min(780px,calc(100%-24px))] grid grid-cols-3 gap-3 items-center text-xs bg-[#070B14]/75 border border-white/10 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl pointer-events-none'
-                    : 'grid grid-cols-3 gap-3 items-center text-xs bg-[var(--bg-secondary)] p-2.5 rounded border border-[var(--border-subtle)] shrink-0'
+                    ? 'absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[min(780px,calc(100%-24px))] grid grid-cols-3 gap-3 items-center text-xs bg-[#131317] border border-[#24242B] px-4 py-2 rounded-xl shadow-2xl pointer-events-none'
+                    : 'grid grid-cols-3 gap-3 items-center text-xs bg-[var(--bg-secondary)] p-2.5 rounded-xl border border-[var(--border-subtle)] shrink-0'
                 }
               >
                 <div className="space-y-1">
                   <div className="flex justify-between">
-                    <span className="font-semibold text-[#A3E635] truncate">
+                    <span className="font-semibold text-[#6CE99E] truncate">
                       {roomState.players[0]?.username} ({roomState.players[0]?.robotName})
                     </span>
-                    <span className="font-mono-tech">{roomState.players[0]?.hp ?? 100}%</span>
+                    <span className="font-mono-tech text-white">{roomState.players[0]?.hp ?? 100}%</span>
                   </div>
-                  <div className="h-2 rounded-full bg-[var(--bg-main)] overflow-hidden">
-                    <div className="h-full bg-[#A3E635] transition-all" style={{ width: `${roomState.players[0]?.hp ?? 100}%` }} />
+                  <div className="h-2.5 rounded-sm bg-[#08080A] overflow-hidden relative clip-slant-left">
+                    <div
+                      className="absolute inset-y-0 left-0 bg-white/75 transition-all duration-700"
+                      style={{ width: `${roomState.players[0]?.hp ?? 100}%` }}
+                    />
+                    <div
+                      className="relative h-full bg-gradient-to-r from-[#648CFF] to-[#6CE99E] transition-all duration-150"
+                      style={{ width: `${roomState.players[0]?.hp ?? 100}%` }}
+                    />
                   </div>
-                  <div className="text-[10px] font-mono-tech text-[var(--text-secondary)]">
+                  <div className="text-[10px] font-mono-tech text-[#CBD5E1]">
                     ENR {roomState.players[0]?.energy ?? 100}% • {roomState.players[0]?.weaponLabel || 'Disc'} • {roomState.players[0]?.ready ? 'READY' : 'WAIT'}
                   </div>
                 </div>
 
                 <div className="text-center font-mono-tech">
-                  <div className={`text-sm font-bold ${roomState.suddenDeath ? 'text-[#F87171]' : ''}`}>
+                  <div className={`text-sm font-bold ${roomState.suddenDeath ? 'text-[#FCA5A5]' : 'text-[var(--text-primary)]'}`}>
                     {Math.max(0, Math.ceil((roomState.timeLimitSec || 45) - (roomState.elapsedSec || 0)))}s
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)]">
@@ -1601,14 +1714,23 @@ export const BattleArenaPage: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex justify-between">
                     <span className="font-semibold text-[#F87171] truncate">
-                      {oppMpPlayer ? `${roomState.players[1]?.username} (${roomState.players[1]?.robotName})` : 'Waiting for rival...'}
+                      {oppMpPlayer
+                        ? `${roomState.players[1]?.username} (${roomState.players[1]?.robotName})${oppMpPlayer.disconnected ? ' [RECONNECTING]' : ''}`
+                        : 'Waiting for rival...'}
                     </span>
-                    <span className="font-mono-tech">{roomState.players[1]?.hp ?? 100}%</span>
+                    <span className="font-mono-tech text-white">{roomState.players[1]?.hp ?? 100}%</span>
                   </div>
-                  <div className="h-2 rounded-full bg-[var(--bg-main)] overflow-hidden">
-                    <div className="h-full bg-[#F87171] transition-all" style={{ width: `${roomState.players[1]?.hp ?? 100}%` }} />
+                  <div className="h-2.5 rounded-sm bg-[#08080A] overflow-hidden relative clip-slant-right">
+                    <div
+                      className="absolute inset-y-0 right-0 bg-white/75 transition-all duration-700"
+                      style={{ width: `${roomState.players[1]?.hp ?? 100}%` }}
+                    />
+                    <div
+                      className="relative ml-auto h-full bg-gradient-to-l from-[#DC2626] to-[#F87171] transition-all duration-150"
+                      style={{ width: `${roomState.players[1]?.hp ?? 100}%` }}
+                    />
                   </div>
-                  <div className="text-[10px] font-mono-tech text-[var(--text-secondary)]">
+                  <div className="text-[10px] font-mono-tech text-[#CBD5E1]">
                     {roomState.players[1]
                       ? `ENR ${roomState.players[1].energy ?? 100}% • ${roomState.players[1].weaponLabel || 'Disc'} • ${roomState.players[1].ready ? 'READY' : 'WAIT'}`
                       : 'Share room code to begin'}
@@ -1617,7 +1739,7 @@ export const BattleArenaPage: React.FC = () => {
               </div>
 
               {/* 3D Authoritative Multiplayer Arena */}
-              <div className={inCombatFullscreen ? 'flex-1 min-h-0 bg-[#05080F] relative overflow-hidden' : 'flex-1 min-h-[380px] rounded-md bg-[#07090E] border border-[var(--border-subtle)] relative overflow-hidden'}>
+              <div className={inCombatFullscreen ? 'flex-1 min-h-0 bg-[#08080A] relative overflow-hidden' : 'flex-1 min-h-[380px] rounded-md bg-[#08080A] border border-[var(--border-subtle)] relative overflow-hidden'}>
                 {activeRobot && (
                   <ThreeBattleArena
                     ref={mpArenaRef}
@@ -1643,32 +1765,56 @@ export const BattleArenaPage: React.FC = () => {
                   />
                 )}
                 {inCombatFullscreen && roomState.status === 'running' && !isSpectating && (
-                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#070B14]/78 border border-white/10 backdrop-blur-md shadow-2xl">
+                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#131317] border border-[#24242B] shadow-2xl">
                     <button
                       disabled={(myMpPlayer?.strikeCooldownSec ?? 0) > 0}
                       onClick={(e) => {
                         e.currentTarget.blur();
                         socketRef.current?.emit('match:attack', { roomId: roomState.roomId });
                       }}
-                      className="h-7 px-2.5 rounded-lg border border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#FBBF24] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      className="h-7 px-2.5 rounded-lg border border-[#D97706] bg-[#451A03] text-[#FCD34D] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                     >
                       <Swords className="h-3.5 w-3.5" />
-                      {(myMpPlayer?.strikeCooldownSec ?? 0) > 0
-                        ? `${myMpPlayer?.strikeCooldownSec}s`
-                        : `${myMpPlayer?.weaponLabel || 'Strike'} [F]`}
+                      <span>
+                        {(myMpPlayer?.strikeCooldownSec ?? 0) > 0
+                          ? `${myMpPlayer?.strikeCooldownSec}s`
+                          : myMpPlayer?.weaponLabel || 'Strike'}
+                      </span>
+                      {(myMpPlayer?.strikeCooldownSec ?? 0) <= 0 && <Kbd>F</Kbd>}
                     </button>
+                    {myMpPlayer?.secondaryWeaponLabel && (
+                      <button
+                        disabled={(myMpPlayer?.secondaryStrikeCooldownSec ?? 0) > 0}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          socketRef.current?.emit('match:attack', { roomId: roomState.roomId, secondary: true });
+                        }}
+                        className="h-7 px-2.5 rounded-lg border border-[#9333EA] bg-[#3B0764] text-[#E9D5FF] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      >
+                        <Crosshair className="h-3.5 w-3.5" />
+                        <span>
+                          {(myMpPlayer?.secondaryStrikeCooldownSec ?? 0) > 0
+                            ? `${myMpPlayer?.secondaryStrikeCooldownSec}s`
+                            : myMpPlayer?.secondaryWeaponLabel}
+                        </span>
+                        {(myMpPlayer?.secondaryStrikeCooldownSec ?? 0) <= 0 && <Kbd>G</Kbd>}
+                      </button>
+                    )}
                     <button
                       disabled={(myMpPlayer?.abilityCooldownSec ?? 0) > 0}
                       onClick={(e) => {
                         e.currentTarget.blur();
                         socketRef.current?.emit('match:ability', { roomId: roomState.roomId });
                       }}
-                      className="h-7 px-2.5 rounded-lg border border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      className="h-7 px-2.5 rounded-lg border border-[#0284C7] bg-[#082F49] text-[#7DD3FC] text-xs font-mono-tech flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                     >
                       <Zap className="h-3.5 w-3.5" />
-                      {(myMpPlayer?.abilityCooldownSec ?? 0) > 0
-                        ? `${myMpPlayer?.abilityCooldownSec}s`
-                        : `${myMpPlayer?.abilityLabel || 'Ability'} [Space]`}
+                      <span>
+                        {(myMpPlayer?.abilityCooldownSec ?? 0) > 0
+                          ? `${myMpPlayer?.abilityCooldownSec}s`
+                          : myMpPlayer?.abilityLabel || 'Ability'}
+                      </span>
+                      {(myMpPlayer?.abilityCooldownSec ?? 0) <= 0 && <Kbd>Space</Kbd>}
                     </button>
                     <button
                       onClick={(e) => {
@@ -1676,7 +1822,7 @@ export const BattleArenaPage: React.FC = () => {
                         const next = mpArenaRef.current?.cycleCameraMode();
                         if (next) setCameraMode(next);
                       }}
-                      className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[var(--text-secondary)] hover:text-white text-[10px] font-mono-tech uppercase flex items-center gap-1 cursor-pointer"
+                      className="h-7 px-2 rounded-lg border border-[#24242B] bg-[#1B1B20] text-[#8A8A94] hover:text-white text-[10px] font-mono-tech uppercase flex items-center gap-1 cursor-pointer"
                     >
                       <Camera className="h-3 w-3" /> {cameraMode}
                     </button>
@@ -1694,7 +1840,7 @@ export const BattleArenaPage: React.FC = () => {
                 )}
                 {roomState.status === 'countdown' && (roomState.countdownSec ?? 0) > 0 && (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
-                    <span className="font-mono-tech text-6xl font-bold text-[#A3E635] drop-shadow-lg">
+                    <span className="font-mono-tech text-6xl font-bold text-[#FFFFFF] drop-shadow-lg">
                       {roomState.countdownSec}
                     </span>
                   </div>
@@ -1711,7 +1857,7 @@ export const BattleArenaPage: React.FC = () => {
           <Panel className="w-full bg-[var(--bg-secondary)] p-6 text-center space-y-4">
             <Trophy
               className={`h-10 w-10 mx-auto ${
-                outcome.winner === 'player' ? 'text-[#A3E635]' : outcome.winner === 'draw' ? 'text-[#FBBF24]' : 'text-[#F87171]'
+                outcome.winner === 'player' ? 'text-[#6CE99E]' : outcome.winner === 'draw' ? 'text-[#FBE178]' : 'text-[#ED6A60]'
               }`}
             />
             <h3 className="font-display text-xl font-bold">{outcome.title}</h3>
@@ -1735,7 +1881,7 @@ export const BattleArenaPage: React.FC = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-left bg-[var(--bg-main)] p-3 rounded border border-[var(--border-subtle)] font-mono-tech text-[11px]">
                   <div>
                     <div className="text-[var(--text-secondary)] text-[10px]">DAMAGE DEALT</div>
-                    <div className="text-[#A3E635] font-bold">{outcome.telemetry.damageDealt ?? 0}</div>
+                    <div className="text-[#6CE99E] font-bold">{outcome.telemetry.damageDealt ?? 0}</div>
                   </div>
                   <div>
                     <div className="text-[var(--text-secondary)] text-[10px]">DAMAGE TAKEN</div>

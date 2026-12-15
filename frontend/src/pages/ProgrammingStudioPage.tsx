@@ -487,7 +487,7 @@ export const ProgrammingStudioPage: React.FC = () => {
       {nlBarOpen && (
         <form
           onSubmit={handleGenerateFromPrompt}
-          className="px-4 py-2 rounded-[20px] bg-[var(--bg-secondary)] border border-[#38BDF8]/35 backdrop-blur-xl flex flex-wrap items-center gap-2 shrink-0 shadow-sm"
+          className="px-4 py-2 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-strong)] flex flex-wrap items-center gap-2 shrink-0 shadow-sm"
         >
           <Wand2 className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
           <input
@@ -539,7 +539,7 @@ export const ProgrammingStudioPage: React.FC = () => {
       </div>
 
       {/* MAIN STUDIO SPLIT */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-card)] backdrop-blur-xl">
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]">
         {/* MAXIMIZED BLOCKLY WORKSPACE */}
         <div className={`flex-1 relative min-h-[300px] ${mobilePane === 'blocks' ? 'flex' : 'hidden lg:flex'}`}>
           <div ref={blocklyDivRef} className="absolute inset-0" />
@@ -740,7 +740,7 @@ export const ProgrammingStudioPage: React.FC = () => {
                       type="checkbox"
                       checked={simTouch}
                       onChange={(e) => setSimTouch(e.target.checked)}
-                      className="accent-[#A3E635]"
+                      className="accent-[#648CFF]"
                     />
                     <span>Touch Bumper Active</span>
                   </label>

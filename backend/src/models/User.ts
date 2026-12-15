@@ -1,11 +1,14 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { RankTitle } from '@doombot/shared';
+import { AvatarIconStyle, RankTitle } from '@doombot/shared';
 
 export interface IUserDoc extends Document {
   username: string;
   email: string;
+  googleId?: string;
   passwordHash: string;
   avatarColor: string;
+  avatarIcon: AvatarIconStyle;
+  featuredRobotId: string;
   bio: string;
   xp: number;
   level: number;
@@ -28,8 +31,11 @@ const UserSchema = new Schema<IUserDoc>(
   {
     username: { type: String, required: true, unique: true, trim: true, index: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    googleId: { type: String, sparse: true, index: true },
     passwordHash: { type: String, required: true },
     avatarColor: { type: String, default: '#A3E635' },
+    avatarIcon: { type: String, default: 'initials' },
+    featuredRobotId: { type: String, default: '' },
     bio: { type: String, default: 'Robotics engineer building autonomous machines.' },
     xp: { type: Number, default: 0, index: true },
     level: { type: Number, default: 1 },

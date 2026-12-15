@@ -110,10 +110,16 @@ export interface MpPlayerSnapshot {
   abilityActive?: boolean;
   strikeCooldownSec?: number;
   strikeMaxCooldownSec?: number;
+  secondaryWeaponType?: string;
+  secondaryWeaponLabel?: string;
+  secondaryStrikeCooldownSec?: number;
+  secondaryStrikeMaxCooldownSec?: number;
   boosting?: boolean;
   throttle?: number;
   controlMode?: 'manual' | 'autonomous';
   ready?: boolean;
+  rematchRequested?: boolean;
+  disconnected?: boolean;
   empSlowed?: boolean;
   brownout?: boolean;
   hasFlag?: boolean;
@@ -142,6 +148,9 @@ export interface MpRoomSnapshot {
   spectatorCount?: number;
   repairCrate?: { x: number; y: number } | null;
   projectiles?: { x: number; y: number; angle: number }[];
+  logs?: string[];
+  winnerIndex?: number;
+  forfeitReason?: string;
   players: MpPlayerSnapshot[];
 }
 
@@ -227,11 +236,15 @@ export interface RobotDesign {
   updatedAt: string;
 }
 
+export type AvatarIconStyle = 'initials' | 'cpu' | 'bot' | 'swords' | 'zap' | 'shield' | 'crown';
+
 export interface UserProfile {
   id: string;
   username: string;
   email: string;
   avatarColor: string;
+  avatarIcon?: AvatarIconStyle;
+  featuredRobotId?: string;
   bio: string;
   xp: number;
   level: number;

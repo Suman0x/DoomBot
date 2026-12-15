@@ -25,6 +25,7 @@ import { useAuthStore } from '../store/authStore';
 import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { CommandPalette } from '../components/CommandPalette';
+import { EngineerAvatar } from '../components/EngineerAvatar';
 
 const MAIN_NAV = [
   { to: '/app/overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -119,7 +120,7 @@ export const AppShell: React.FC = () => {
                     <motion.span
                       layoutId="topbar-active-nav"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] border border-[var(--border-strong)] shadow-xs"
+                      className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] shadow-xs"
                     />
                   )}
                   <span className="relative z-10">{item.label}</span>
@@ -142,14 +143,14 @@ export const AppShell: React.FC = () => {
               <span
                 className={`h-2 w-2 rounded-full shrink-0 ${
                   saving
-                    ? 'bg-[#38BDF8] animate-pulse'
+                    ? 'bg-[#648CFF] animate-pulse'
                     : dirtyIds.includes(activeRobot.id)
-                      ? 'bg-[#FBBF24]'
-                      : 'bg-[#22C55E]'
+                      ? 'bg-[#FBE178]'
+                      : 'bg-[#6CE99E]'
                 }`}
               />
               <span className="font-medium truncate max-w-[100px]">{activeRobot.name}</span>
-              <span className="font-mono-tech text-[10px] text-[#4D7C0F] dark:text-[#A3E635] font-semibold">
+              <span className="font-mono-tech text-[10px] text-[#1D4ED8] dark:text-[#6CE99E] font-semibold">
                 {activeRobot.stats?.performanceScore || 0}
               </span>
             </button>
@@ -219,15 +220,16 @@ export const AppShell: React.FC = () => {
 
           <NavLink
             to="/app/profile"
-            className="flex items-center gap-2 p-0.5 pr-2.5 rounded-full hover:bg-[var(--bg-elevated)]/60 transition-colors"
+            className="flex items-center gap-2 p-0.5 pr-2.5 rounded-full hover:bg-[var(--bg-elevated)] transition-colors"
             title="Engineer Profile"
           >
-            <div
-              className="h-8 w-8 rounded-full flex items-center justify-center text-[11px] font-bold text-[#0A0A0B] ring-2 ring-white/20"
-              style={{ backgroundColor: user?.avatarColor || '#A3E635' }}
-            >
-              {user?.username?.slice(0, 2).toUpperCase() || 'DB'}
-            </div>
+            <EngineerAvatar
+              username={user?.username || 'DB'}
+              color={user?.avatarColor || '#648CFF'}
+              icon={user?.avatarIcon}
+              size="sm"
+              className="ring-2 ring-[var(--border-strong)]"
+            />
             <span className="hidden md:inline text-xs font-medium">{user?.username}</span>
           </NavLink>
         </div>
@@ -259,7 +261,7 @@ export const AppShell: React.FC = () => {
                         <motion.span
                           layoutId="dock-active-nav"
                           transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] border border-[var(--border-strong)] shadow-xs"
+                          className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] shadow-xs"
                         />
                       )}
                       <Icon className="relative z-10 h-4 w-4" />
@@ -287,7 +289,7 @@ export const AppShell: React.FC = () => {
                   <motion.span
                     layoutId="theme-pill-active"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] border border-[var(--border-strong)] shadow-xs"
+                    className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] shadow-xs"
                   />
                 )}
                 <Sun className="relative z-10 h-3.5 w-3.5" />
@@ -306,7 +308,7 @@ export const AppShell: React.FC = () => {
                   <motion.span
                     layoutId="theme-pill-active"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] border border-[var(--border-strong)] shadow-xs"
+                    className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)] shadow-xs"
                   />
                 )}
                 <Moon className="relative z-10 h-3.5 w-3.5" />
@@ -334,7 +336,7 @@ export const AppShell: React.FC = () => {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 md:hidden bg-black/60 backdrop-blur-xs flex"
+              className="fixed inset-0 z-50 md:hidden bg-black/80 flex"
             >
               <motion.div
                 initial={{ x: -250 }}

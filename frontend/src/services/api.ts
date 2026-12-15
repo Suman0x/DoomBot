@@ -4,17 +4,13 @@ import { handleLocalDemoRequest } from './localDemoApi';
 const rawApiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
 const baseURL = rawApiOrigin ? `${rawApiOrigin}/api` : '/api';
 
-// Standalone local browser store activates on static deployments (e.g. Cloudflare Pages/Workers) without VITE_API_URL configured
-const isStaticWithoutBackend =
-  typeof window !== 'undefined' &&
-  !rawApiOrigin &&
-  window.location.hostname !== 'localhost' &&
-  window.location.hostname !== '127.0.0.1';
+function isHtmlPayload(data: unknown): boolean {
+  return typeof data === 'string' && data.trimStart().startsWith('<');
+}
 
 export const api = axios.create({
   baseURL,
   timeout: 15000,
-  adapter: isStaticWithoutBackend ? (config) => handleLocalDemoRequest(config) : undefined,
 });
 
 api.interceptors.request.use((config) => {
@@ -31,7 +27,7 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (res) => {
-    if (!rawApiOrigin && typeof res.data === 'string' && res.config) {
+    if (!rawApiOrigin && isHtmlPayload(res.data) && res.config) {
       return handleLocalDemoRequest(res.config);
     }
     return res;
@@ -41,7 +37,7 @@ api.interceptors.response.use(
     if (
       !rawApiOrigin &&
       err?.config &&
-      (!err.response || status === 404 || status === 405 || status === 502 || status === 504 || typeof err.response.data === 'string')
+      (!err.response || status === 404 || status === 405 || status === 502 || status === 504 || isHtmlPayload(err.response.data))
     ) {
       return handleLocalDemoRequest(err.config);
     }

@@ -514,6 +514,8 @@ function mapMongoStoredUser(doc: any): StoredUser {
     email: doc.email,
     passwordHash: doc.passwordHash,
     avatarColor: doc.avatarColor,
+    avatarIcon: doc.avatarIcon || 'initials',
+    featuredRobotId: doc.featuredRobotId || '',
     bio: doc.bio,
     xp: doc.xp,
     level: doc.level,
@@ -590,6 +592,8 @@ export const dataStore = {
       email: input.email.toLowerCase(),
       passwordHash: input.passwordHash,
       avatarColor: '#A3E635',
+      avatarIcon: 'initials',
+      featuredRobotId: '',
       bio: 'Robotics engineer building autonomous machines.',
       xp: 0,
       level: 1,
@@ -631,6 +635,18 @@ export const dataStore = {
       return docs.map((doc) => sanitizeUser(mapMongoStoredUser(doc)));
     }
     return localStore.getAll().users.map(sanitizeUser);
+  },
+
+  async updateOwnerUsername(ownerId: string, username: string): Promise<void> {
+    if (getMongoStatus()) {
+      await RobotModel.updateMany({ ownerId }, { $set: { ownerUsername: username } });
+      return;
+    }
+    const db = localStore.getAll();
+    for (const r of db.robots) {
+      if (r.ownerId === ownerId) r.ownerUsername = username;
+    }
+    localStore.commit();
   },
 
   // ROBOTS

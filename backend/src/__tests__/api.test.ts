@@ -120,4 +120,19 @@ describe('DoomBot Backend API', () => {
     const lb = await lbRes.json();
     expect(lb.global.length).toBeGreaterThan(0);
   });
+
+  it('exposes auth provider discovery and rejects empty google auth payload', async () => {
+    const provRes = await fetch(`${baseUrl}/api/auth/providers`);
+    expect(provRes.status).toBe(200);
+    const prov = await provRes.json();
+    expect(typeof prov.googleEnabled).toBe('boolean');
+    expect(typeof prov.googleClientId).toBe('string');
+
+    const badGoogleRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(badGoogleRes.status).toBe(400);
+  });
 });

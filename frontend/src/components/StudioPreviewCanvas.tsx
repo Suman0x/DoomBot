@@ -90,7 +90,7 @@ export const StudioPreviewCanvas: React.FC<StudioPreviewCanvasProps> = ({
     const range = Math.max(120, robot.stats?.sensorRange || 160);
     const maxSpd = 120 + (robot.stats?.speed || 50) * 1.9;
     const bodyCol = robot.appearance?.primaryColor || '#38BDF8';
-    const ledCol = robot.appearance?.ledColor || '#A3E635';
+    const ledCol = robot.appearance?.ledColor || '#648CFF';
 
     const loop = (now: number) => {
       rafId = requestAnimationFrame(loop);
@@ -161,7 +161,7 @@ export const StudioPreviewCanvas: React.FC<StudioPreviewCanvasProps> = ({
       }
 
       // Render 2D Test Arena
-      ctx.fillStyle = '#0B0E14';
+      ctx.fillStyle = '#08080A';
       ctx.fillRect(0, 0, ARENA_W, ARENA_H);
 
       // Subtle Grid
@@ -211,7 +211,7 @@ export const StudioPreviewCanvas: React.FC<StudioPreviewCanvasProps> = ({
 
       // Path Trail
       if (trail.length > 1) {
-        ctx.strokeStyle = 'rgba(163, 230, 53, 0.35)';
+        ctx.strokeStyle = 'rgba(100, 140, 255, 0.45)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(trail[0].x, trail[0].y);
@@ -221,8 +221,8 @@ export const StudioPreviewCanvas: React.FC<StudioPreviewCanvasProps> = ({
 
       // Sensor Rays (Left, Center, Right)
       [
-        { ang: bot.angle - 32, dist: dL, col: 'rgba(56, 189, 248, 0.45)' },
-        { ang: bot.angle, dist: dC, col: dC < range * 0.55 ? 'rgba(248, 113, 113, 0.85)' : 'rgba(163, 230, 53, 0.7)' },
+        { ang: bot.angle - 32, dist: dL, col: 'rgba(100, 140, 255, 0.45)' },
+        { ang: bot.angle, dist: dC, col: dC < range * 0.55 ? 'rgba(237, 106, 96, 0.85)' : 'rgba(108, 233, 158, 0.78)' },
         { ang: bot.angle + 32, dist: dR, col: 'rgba(56, 189, 248, 0.45)' },
       ].forEach((r) => {
         const rr = (r.ang * Math.PI) / 180;
@@ -263,7 +263,7 @@ export const StudioPreviewCanvas: React.FC<StudioPreviewCanvasProps> = ({
       ref={canvasRef}
       width={ARENA_W}
       height={ARENA_H}
-      className="w-full h-full object-contain rounded bg-[#0B0E14]"
+      className="w-full h-full object-contain rounded bg-[#08080A]"
     />
   );
 };

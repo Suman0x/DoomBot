@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from './store/authStore';
 import { AppShell } from './layouts/AppShell';
 import { ToastContainer } from './components/ui/Primitives';
@@ -12,6 +13,9 @@ const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then((m) 
 const ExplorePage = React.lazy(() => import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 const LeaderboardPage = React.lazy(() => import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })));
 const ProfilePage = React.lazy(() => import('./pages/UtilityPages').then((m) => ({ default: m.ProfilePage })));
+const PublicProfilePage = React.lazy(() =>
+  import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
+);
 const SettingsPage = React.lazy(() => import('./pages/UtilityPages').then((m) => ({ default: m.SettingsPage })));
 const WorkshopPage = React.lazy(() =>
   import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage }))
@@ -39,9 +43,64 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     );
   }
   if (!user && !token) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/" replace />;
   }
   return <>{children}</>;
+};
+
+const AnimatedRoutes: React.FC = () => {
+  const location = useLocation();
+  const routeKey = location.pathname.startsWith('/app') ? '/app' : location.pathname;
+
+  return (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={routeKey}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}
+      >
+        <Suspense fallback={<PageLoader />}>
+          <Routes location={location}>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route
+              path="/explore"
+              element={
+                <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
+                  <ExplorePage />
+                </div>
+              }
+            />
+            <Route path="/u/:username" element={<PublicProfilePage />} />
+
+            <Route
+              path="/app"
+              element={
+                <ProtectedRoute>
+                  <AppShell />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="/app/overview" replace />} />
+              <Route path="overview" element={<DashboardPage />} />
+              <Route path="workshop" element={<WorkshopPage />} />
+              <Route path="studio" element={<ProgrammingStudioPage />} />
+              <Route path="arena" element={<BattleArenaPage />} />
+              <Route path="explore" element={<ExplorePage />} />
+              <Route path="leaderboard" element={<LeaderboardPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </motion.div>
+    </AnimatePresence>
+  );
 };
 
 export const App: React.FC = () => {
@@ -53,42 +112,7 @@ export const App: React.FC = () => {
 
   return (
     <BrowserRouter>
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route
-            path="/explore"
-            element={
-              <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
-                <ExplorePage />
-              </div>
-            }
-          />
-
-          <Route
-            path="/app"
-            element={
-              <ProtectedRoute>
-                <AppShell />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<Navigate to="/app/overview" replace />} />
-            <Route path="overview" element={<DashboardPage />} />
-            <Route path="workshop" element={<WorkshopPage />} />
-            <Route path="studio" element={<ProgrammingStudioPage />} />
-            <Route path="arena" element={<BattleArenaPage />} />
-            <Route path="explore" element={<ExplorePage />} />
-            <Route path="leaderboard" element={<LeaderboardPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="profile" element={<ProfilePage />} />
-          </Route>
-
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+      <AnimatedRoutes />
       <ToastContainer />
     </BrowserRouter>
   );

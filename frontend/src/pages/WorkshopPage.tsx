@@ -482,7 +482,7 @@ export const WorkshopPage: React.FC = () => {
       </div>
 
       {/* CLEAN 3-COLUMN WORKBENCH */}
-      <div className="flex-1 flex min-h-0 overflow-hidden rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-card)] backdrop-blur-xl">
+      <div className="flex-1 flex min-h-0 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]">
         {/* LEFT SIDEBAR: PARTS & LAYERS */}
         <aside
           className={`${
@@ -552,7 +552,7 @@ export const WorkshopPage: React.FC = () => {
                       !unlocked
                         ? 'opacity-40 cursor-not-allowed border-transparent'
                         : isActiveBody
-                          ? 'border-[#A3E635]/60 bg-[#A3E635]/12 cursor-pointer shadow-xs'
+                          ? 'border-[#648CFF]/70 bg-[#648CFF]/12 cursor-pointer shadow-xs'
                           : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] cursor-pointer'
                     }`}
                   >
@@ -653,7 +653,7 @@ export const WorkshopPage: React.FC = () => {
         <main
           className={`${
             mobilePane === 'canvas' ? 'flex' : 'hidden'
-          } lg:flex flex-1 relative min-w-0 min-h-0 bg-[#E8EEF7] dark:bg-[#090B0F] transition-colors duration-200 overflow-hidden`}
+          } lg:flex flex-1 relative min-w-0 min-h-0 bg-[#E8EEF7] dark:bg-[#08080A] transition-colors duration-200 overflow-hidden`}
         >
           {viewMode === '3d' ? (
             <Robot3DViewport
@@ -840,7 +840,7 @@ export const WorkshopPage: React.FC = () => {
                   <button
                     onClick={() => setSymmetryMode((s) => !s)}
                     className={`h-8 px-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${
-                      symmetryMode ? 'border-[#A3E635]/60 bg-[#A3E635]/15 text-[var(--tone-lime)] font-medium' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      symmetryMode ? 'border-[#648CFF]/70 bg-[#648CFF]/14 text-[var(--tone-blue)] font-medium' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <span>Mirror L/R</span>

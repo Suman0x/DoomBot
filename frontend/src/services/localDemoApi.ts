@@ -6,11 +6,13 @@ import {
   calculateRobotStats,
   CHALLENGES,
   ChallengeResultRecord,
+  changePasswordSchema,
   COMPONENT_CATALOG,
   computeLevelFromXp,
   loginSchema,
   registerSchema,
   RobotDesign,
+  updateProfileSchema,
   UserProfile,
 } from '@doombot/shared';
 
@@ -66,7 +68,7 @@ function buildInitialDb(): StandaloneDb {
     username: 'kael_robotics',
     email: 'kael@doombot.dev',
     password: 'DoomBot!2026',
-    avatarColor: '#A3E635',
+    avatarColor: '#648CFF',
     bio: 'Autonomous pathfinding & combat robotics engineer.',
     xp: 1250,
     ...computeLevelFromXp(1250),
@@ -179,6 +181,14 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
   const body = typeof config.data === 'string' ? JSON.parse(config.data || '{}') : config.data || {};
   const now = new Date().toISOString();
 
+  if (method === 'GET' && path === '/auth/providers') {
+    return makeOk({ googleEnabled: false, googleClientId: '' }, config);
+  }
+
+  if (method === 'POST' && path === '/auth/google') {
+    throw makeErr(400, 'Google Sign-In requires a live backend with GOOGLE_CLIENT_ID configured.', config);
+  }
+
   if (method === 'POST' && path === '/auth/register') {
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) throw makeErr(400, parsed.error.errors[0]?.message || 'Validation failed', config);
@@ -195,7 +205,7 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
       username: uname,
       email,
       password: parsed.data.password,
-      avatarColor: '#A3E635',
+      avatarColor: '#648CFF',
       bio: 'Robotics engineer building autonomous machines.',
       xp: 0,
       level: 1,
@@ -231,11 +241,45 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
   if (method === 'PATCH' && path === '/auth/profile') {
     const user = getCurrentUser(db, config);
     if (!user) throw makeErr(401, 'Unauthorized', config);
-    if (typeof body.bio === 'string') user.bio = body.bio.slice(0, 240);
-    if (typeof body.avatarColor === 'string') user.avatarColor = body.avatarColor;
-    if (typeof body.username === 'string' && body.username.trim().length >= 3) user.username = body.username.trim();
+    const parsed = updateProfileSchema.safeParse(body);
+    if (!parsed.success) throw makeErr(400, parsed.error.errors[0]?.message || 'Validation failed', config);
+    if (typeof parsed.data.bio === 'string') user.bio = parsed.data.bio;
+    if (typeof parsed.data.avatarColor === 'string') user.avatarColor = parsed.data.avatarColor;
+    if (typeof parsed.data.avatarIcon === 'string') user.avatarIcon = parsed.data.avatarIcon;
+    if (typeof parsed.data.featuredRobotId === 'string') user.featuredRobotId = parsed.data.featuredRobotId;
+    if (typeof parsed.data.username === 'string') {
+      const taken = db.users.find((u) => u.username.toLowerCase() === parsed.data.username!.toLowerCase());
+      if (taken && taken.id !== user.id) throw makeErr(409, 'Username already taken', config);
+      user.username = parsed.data.username;
+      for (const r of db.robots) {
+        if (r.ownerId === user.id) r.ownerUsername = user.username;
+      }
+    }
     saveDb(db);
     return makeOk({ user: sanitize(user) }, config);
+  }
+
+  if (method === 'POST' && path === '/auth/change-password') {
+    const user = getCurrentUser(db, config);
+    if (!user) throw makeErr(401, 'Unauthorized', config);
+    const parsed = changePasswordSchema.safeParse(body);
+    if (!parsed.success) throw makeErr(400, parsed.error.errors[0]?.message || 'Validation failed', config);
+    if (user.password !== parsed.data.currentPassword) throw makeErr(401, 'Current password is incorrect', config);
+    user.password = parsed.data.newPassword;
+    saveDb(db);
+    return makeOk({ updated: true }, config);
+  }
+
+  if (method === 'GET' && path.startsWith('/users/')) {
+    const uname = decodeURIComponent(path.slice('/users/'.length)).toLowerCase();
+    const target = db.users.find((u) => u.username.toLowerCase() === uname);
+    if (!target) throw makeErr(404, 'Engineer not found', config);
+    const robots = db.robots.filter((r) => r.ownerId === target.id && r.isPublished);
+    const featuredRobot =
+      (target.featuredRobotId ? robots.find((r) => r.id === target.featuredRobotId) : null) || robots[0] || null;
+    const recentBattles = db.battles.filter((b) => b.playerUserId === target.id).slice(0, 6);
+    const { email: _email, ...publicUser } = sanitize(target);
+    return makeOk({ profile: publicUser, robots, featuredRobot, recentBattles }, config);
   }
 
   if (method === 'GET' && path === '/components') {

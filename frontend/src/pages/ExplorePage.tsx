@@ -11,6 +11,7 @@ import { Robot3DViewport } from '../components/Robot3DViewport';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
 import { Badge, Button, ModalShell, Panel, Skeleton } from '../components/ui/Primitives';
+import { EngineerAvatar } from '../components/EngineerAvatar';
 
 export const ExplorePage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -290,7 +291,7 @@ export const ExplorePage: React.FC = () => {
             </div>
 
             <div className="grid md:grid-cols-12 gap-5">
-              <div className="md:col-span-7 h-72 sm:h-80 rounded-2xl bg-[#E8EEF7] dark:bg-[#090B0F] border border-[var(--border-subtle)] overflow-hidden">
+              <div className="md:col-span-7 h-72 sm:h-80 rounded-2xl bg-[#E8EEF7] dark:bg-[#08080A] border border-[var(--border-subtle)] overflow-hidden">
                 <Robot3DViewport
                   chassisType={inspectedBot.chassisType}
                   components={inspectedBot.components}
@@ -342,15 +343,17 @@ export const ExplorePage: React.FC = () => {
           <Panel className="w-full bg-[var(--bg-secondary)] p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div className="flex items-center gap-2.5">
-                <div
-                  className="h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold text-[#111318]"
-                  style={{ backgroundColor: publicProfile.profile.avatarColor }}
-                >
-                  {publicProfile.profile.username.slice(0, 2).toUpperCase()}
-                </div>
+                <EngineerAvatar
+                  username={publicProfile.profile.username}
+                  color={publicProfile.profile.avatarColor}
+                  icon={publicProfile.profile.avatarIcon}
+                  size="sm"
+                />
                 <div>
                   <div className="text-sm font-semibold">@{publicProfile.profile.username}</div>
-                  <div className="text-[11px] text-[#A3E635]">{publicProfile.profile.rank} • LV.{publicProfile.profile.level}</div>
+                  <div className="text-[11px] text-[#1D4ED8] dark:text-[#6CE99E]">
+                    {publicProfile.profile.rank} • LV.{publicProfile.profile.level} • ELO {publicProfile.profile.elo ?? 1000}
+                  </div>
                 </div>
               </div>
               <button onClick={() => setPublicProfile(null)} className="text-[var(--text-secondary)] cursor-pointer">
@@ -372,6 +375,18 @@ export const ExplorePage: React.FC = () => {
                 <div>{publicProfile.profile.stats.battleVictories}</div>
               </div>
             </div>
+            <Button
+              variant="primary"
+              size="sm"
+              className="w-full"
+              onClick={() => {
+                const uname = publicProfile.profile.username;
+                setPublicProfile(null);
+                navigate(`/u/${encodeURIComponent(uname)}`);
+              }}
+            >
+              View Full Engineer Dossier
+            </Button>
           </Panel>
         )}
       </ModalShell>

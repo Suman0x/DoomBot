@@ -305,7 +305,7 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
 
   // 6. Anti-static ESD Workbench Mat & Turntable markings
   const [wCanvas, wCtx] = makeCanvas(1024, 1024);
-  wCtx.fillStyle = '#0e1117';
+  wCtx.fillStyle = '#09090b';
   wCtx.fillRect(0, 0, 1024, 1024);
 
   // Subtle surface grain
@@ -331,13 +331,13 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
   // Center turntable rings & degree ticks
   const cx = 512;
   const cy = 512;
-  wCtx.strokeStyle = 'rgba(96, 165, 250, 0.24)';
+  wCtx.strokeStyle = 'rgba(100, 140, 255, 0.28)';
   wCtx.lineWidth = 2;
   wCtx.beginPath();
   wCtx.arc(cx, cy, 310, 0, Math.PI * 2);
   wCtx.stroke();
 
-  wCtx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  wCtx.strokeStyle = 'rgba(138, 138, 148, 0.16)';
   wCtx.lineWidth = 1.5;
   wCtx.beginPath();
   wCtx.arc(cx, cy, 220, 0, Math.PI * 2);
@@ -347,7 +347,7 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
     const rad = (deg * Math.PI) / 180;
     const r1 = deg % 45 === 0 ? 290 : 300;
     const r2 = 310;
-    wCtx.strokeStyle = deg % 90 === 0 ? 'rgba(163, 230, 53, 0.45)' : 'rgba(148, 163, 184, 0.22)';
+    wCtx.strokeStyle = deg % 90 === 0 ? 'rgba(108, 233, 158, 0.55)' : 'rgba(138, 138, 148, 0.20)';
     wCtx.beginPath();
     wCtx.moveTo(cx + Math.cos(rad) * r1, cy + Math.sin(rad) * r1);
     wCtx.lineTo(cx + Math.cos(rad) * r2, cy + Math.sin(rad) * r2);

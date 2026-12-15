@@ -20,10 +20,10 @@ import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { Button, Panel, Skeleton } from '../components/ui/Primitives';
 import { AiAssistantPanel } from '../components/AiAssistantPanel';
 
-const PASTEL_STYLES = [
-  'feature-card-lavender',
-  'feature-card-sky',
-  'feature-card-mint',
+const CARD_ACCENT_BANDS = [
+  { bandBg: '#648CFF', badgeBg: 'bg-[#648CFF]/15 text-[#8FAFFF]' },
+  { bandBg: '#F39A6F', badgeBg: 'bg-[#F39A6F]/15 text-[#F39A6F]' },
+  { bandBg: '#6CE99E', badgeBg: 'bg-[#6CE99E]/15 text-[#6CE99E]' },
 ];
 
 export const DashboardPage: React.FC = () => {
@@ -82,28 +82,28 @@ export const DashboardPage: React.FC = () => {
       label: 'Chassis & Drivetrain Ready',
       pct: hasRobot ? 100 : 25,
       icon: Wrench,
-      accent: 'text-[#38BDF8]',
+      accent: 'text-[#648CFF]',
       action: () => navigate('/app/workshop'),
     },
     {
       label: 'Proximity Sensors Mounted',
       pct: hasSensor ? 100 : 35,
       icon: Radar,
-      accent: 'text-[#818CF8]',
+      accent: 'text-[#F39A6F]',
       action: () => navigate('/app/workshop'),
     },
     {
       label: 'Quick-AI Logic Compiled',
       pct: hasProgram ? 92 : 20,
       icon: Code2,
-      accent: 'text-[#A3E635]',
+      accent: 'text-[#FBE178]',
       action: () => navigate('/app/studio'),
     },
     {
       label: '3D Battle Arena Mastery',
       pct: Math.min(100, 28 + wins * 18),
       icon: Swords,
-      accent: 'text-[#F87171]',
+      accent: 'text-[#6CE99E]',
       action: () => navigate('/app/arena'),
     },
   ];
@@ -158,7 +158,7 @@ export const DashboardPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => setAssistantOpen(true)}>
-            <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" /> AI Coach
+            <Sparkles className="h-3.5 w-3.5 text-[#648CFF]" /> AI Coach
           </Button>
           <Button variant="secondary" size="sm" onClick={handleBuildNew}>
             <Plus className="h-3.5 w-3.5" /> New Robot
@@ -182,7 +182,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <button
               onClick={() => navigate('/app/workshop')}
-              className="h-9 w-9 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--pill-active-bg)] hover:text-[var(--pill-active-fg)] hover:border-[var(--border-strong)] flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0"
+              className="h-9 w-9 rounded-full bg-[#FFFFFF] text-[#09090B] hover:brightness-95 light:bg-[#0F172A] light:text-[#FFFFFF] flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0 shadow-xs"
               title="Open 3D Workshop"
             >
               <ArrowUpRight className="h-4 w-4" />
@@ -217,50 +217,87 @@ export const DashboardPage: React.FC = () => {
               filteredRobots.slice(0, 4).map((bot, idx) => {
                 const weapon = resolveRobotWeapon(bot.chassisType, bot.components);
                 const ability = resolveRobotAbility(bot.chassisType, bot.components);
-                const toneClass = PASTEL_STYLES[idx % PASTEL_STYLES.length];
+                const isHeroCard = idx === 0;
+                const band = CARD_ACCENT_BANDS[(idx - 1 + CARD_ACCENT_BANDS.length) % CARD_ACCENT_BANDS.length];
                 return (
                   <div
                     key={bot.id}
                     onClick={() => openBotIn(bot, '/app/workshop')}
-                    className={`rounded-[20px] p-4 ${toneClass} transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-lg cursor-pointer space-y-3`}
+                    className={`rounded-[20px] overflow-hidden transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-lg cursor-pointer ${
+                      isHeroCard
+                        ? 'bg-[#FFFFFF] text-[#09090B] border border-[#E5E7EB] dark:border-transparent p-4 space-y-3'
+                        : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="font-display text-base font-semibold truncate">{bot.name}</h3>
-                        <p className="text-[11px] text-[var(--pastel-muted)] line-clamp-2 mt-0.5">
-                          {weapon.label} + {ability.label} • {bot.components.length} modules
-                        </p>
-                      </div>
-                      <div className="h-11 w-11 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-                        <RobotPreviewSvg
-                          chassisType={bot.chassisType}
-                          components={bot.components}
-                          appearance={bot.appearance}
-                          size={36}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="h-8 px-2.5 rounded-xl bg-[var(--squircle-bg)] text-[var(--squircle-fg)] border border-[var(--border-subtle)] font-mono-tech text-[11px] font-semibold inline-flex items-center gap-1.5">
-                          <Shield className="h-3 w-3 text-[#38BDF8]" /> {bot.stats?.performanceScore || 0} PWR
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={() => openBotIn(bot, '/app/studio')}
-                          className="h-7 px-3 rounded-full bg-[var(--bg-panel)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[11px] font-medium transition-colors cursor-pointer"
+                    {!isHeroCard && (
+                      <div
+                        className="h-2 w-full"
+                        style={{ backgroundColor: band.bandBg }}
+                      />
+                    )}
+                    <div className={isHeroCard ? 'space-y-3' : 'p-4 space-y-3'}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-base font-semibold truncate">{bot.name}</h3>
+                          <p
+                            className={`text-[11px] line-clamp-2 mt-0.5 ${
+                              isHeroCard ? 'text-[#52525B]' : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {weapon.label} + {ability.label} • {bot.components.length} modules
+                          </p>
+                        </div>
+                        <div
+                          className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                            isHeroCard
+                              ? 'bg-[#F4F4F5] border border-[#E4E4E7]'
+                              : 'bg-[var(--bg-panel)] border border-[var(--border-subtle)]'
+                          }`}
                         >
-                          Code
-                        </button>
-                        <button
-                          onClick={() => openBotIn(bot, '/app/arena')}
-                          className="h-7 px-3.5 rounded-full bg-[var(--cta-bg)] text-[var(--cta-fg)] text-[11px] font-semibold hover:brightness-110 transition-all cursor-pointer"
-                        >
-                          Fight
-                        </button>
+                          <RobotPreviewSvg
+                            chassisType={bot.chassisType}
+                            components={bot.components}
+                            appearance={bot.appearance}
+                            size={36}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`h-7 px-2.5 rounded-full font-mono-tech text-[11px] font-semibold inline-flex items-center gap-1.5 ${
+                              isHeroCard
+                                ? 'bg-[#6CE99E] text-[#09090B]'
+                                : 'bg-[#6CE99E]/15 text-[#6CE99E] light:bg-[#DCFCE7] light:text-[#166534]'
+                            }`}
+                          >
+                            <Shield className="h-3 w-3" /> {bot.stats?.performanceScore || 0} PWR
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={() => openBotIn(bot, '/app/studio')}
+                            className={`h-7 px-3 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                              isHeroCard
+                                ? 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
+                                : 'bg-[var(--bg-panel)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            Code
+                          </button>
+                          <button
+                            onClick={() => openBotIn(bot, '/app/arena')}
+                            className={`h-7 px-3.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                              isHeroCard
+                                ? 'bg-[#0B4EFF] text-[#FFFFFF] hover:brightness-110'
+                                : 'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:brightness-95'
+                            }`}
+                          >
+                            Fight
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -292,7 +329,7 @@ export const DashboardPage: React.FC = () => {
                 </select>
                 <button
                   onClick={() => navigate('/app/arena')}
-                  className="h-8 w-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--pill-active-bg)] hover:text-[var(--pill-active-fg)] hover:border-[var(--border-strong)] flex items-center justify-center transition-all duration-200 cursor-pointer"
+                  className="h-8 w-8 rounded-full bg-[#FFFFFF] text-[#09090B] hover:brightness-95 light:bg-[#0F172A] light:text-[#FFFFFF] flex items-center justify-center transition-all duration-200 cursor-pointer shadow-xs"
                   title="Enter Battle Arena"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -302,13 +339,13 @@ export const DashboardPage: React.FC = () => {
 
             <div className="flex items-center gap-4 text-[11px] text-[var(--text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#38BDF8]" /> Speed
+                <span className="h-2 w-2 rounded-full bg-[#648CFF]" /> Speed
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#818CF8]" /> Power
+                <span className="h-2 w-2 rounded-full bg-[#6CE99E]" /> Power
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#F472B6]" /> Combat XP ({user?.xp || 0})
+                <span className="h-2 w-2 rounded-full bg-[#F39A6F]" /> Combat XP ({user?.xp || 0})
               </span>
             </div>
 
@@ -324,10 +361,10 @@ export const DashboardPage: React.FC = () => {
                     </feMerge>
                   </filter>
                   <pattern id="hatchViolet" width="6" height="10" patternUnits="userSpaceOnUse">
-                    <line x1="0" y1="0" x2="0" y2="10" stroke="#818CF8" strokeWidth="1.5" strokeOpacity="0.30" />
+                    <line x1="0" y1="0" x2="0" y2="10" stroke="#648CFF" strokeWidth="1.5" strokeOpacity="0.28" />
                   </pattern>
                   <pattern id="hatchCyan" width="6" height="10" patternUnits="userSpaceOnUse">
-                    <line x1="3" y1="0" x2="3" y2="10" stroke="#38BDF8" strokeWidth="1.5" strokeOpacity="0.34" />
+                    <line x1="3" y1="0" x2="3" y2="10" stroke="#6CE99E" strokeWidth="1.5" strokeOpacity="0.26" />
                   </pattern>
                 </defs>
 
@@ -345,22 +382,22 @@ export const DashboardPage: React.FC = () => {
                 ))}
 
                 <path d={areaPathA} fill="url(#hatchViolet)" />
-                <polyline fill="none" stroke="#818CF8" strokeWidth="2.4" filter="url(#lineGlow)" points={pointsA.join(' ')} />
+                <polyline fill="none" stroke="#648CFF" strokeWidth="2.4" filter="url(#lineGlow)" points={pointsA.join(' ')} />
 
                 <path d={areaPathB} fill="url(#hatchCyan)" />
-                <polyline fill="none" stroke="#38BDF8" strokeWidth="2.4" filter="url(#lineGlow)" points={pointsB.join(' ')} />
+                <polyline fill="none" stroke="#6CE99E" strokeWidth="2.4" filter="url(#lineGlow)" points={pointsB.join(' ')} />
 
                 {/* Floating Dark Callout Pill matching reference tooltip */}
                 <g transform="translate(270, 26)">
                   <rect width="116" height="36" rx="18" fill="var(--squircle-bg)" stroke="var(--border-strong)" strokeWidth="1" />
-                  <circle cx="18" cy="18" r="10" fill="rgba(163,230,53,0.2)" />
-                  <text x="18" y="22" textAnchor="middle" fill="#A3E635" fontSize="11" fontWeight="bold">
+                  <circle cx="18" cy="18" r="10" fill="rgba(108,233,158,0.22)" />
+                  <text x="18" y="22" textAnchor="middle" fill="#6CE99E" fontSize="11" fontWeight="bold">
                     ↑
                   </text>
                   <text x="36" y="16" fill="var(--squircle-fg)" fontSize="11" fontWeight="700" fontFamily="monospace">
                     +{avgScore} PWR
                   </text>
-                  <text x="36" y="28" fill="var(--squircle-fg)" opacity="0.78" fontSize="9">
+                  <text x="36" y="28" fill="var(--squircle-fg)" opacity="0.72" fontSize="9">
                     Arena Ready
                   </text>
                 </g>
@@ -377,9 +414,9 @@ export const DashboardPage: React.FC = () => {
                     <div
                       className={`h-1.5 rounded-full ${
                         i < 2
-                          ? 'bg-[#A3E635]/80'
+                          ? 'bg-[#648CFF]'
                           : i === 2
-                            ? 'bg-[#38BDF8]/80'
+                            ? 'bg-[#6CE99E]'
                             : 'bg-[var(--bg-elevated)]'
                       }`}
                     />
@@ -422,7 +459,7 @@ export const DashboardPage: React.FC = () => {
                         <div className="text-xs font-medium truncate text-[var(--text-primary)]">{t.label}</div>
                         <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#A3E635] transition-all duration-500"
+                            className="h-full rounded-full bg-gradient-to-r from-[#648CFF] to-[#6CE99E] transition-all duration-500"
                             style={{ width: `${t.pct}%` }}
                           />
                         </div>

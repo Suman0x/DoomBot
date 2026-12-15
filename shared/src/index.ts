@@ -5,4 +5,5 @@ export * from './constants/gamification';
 export * from './utils/robotStats';
 export * from './utils/robotInterpreter';
 export * from './utils/battleHelpers';
+export * from './utils/multiplayerEngine';
 export * from './schemas';

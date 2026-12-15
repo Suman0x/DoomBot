@@ -134,7 +134,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose })
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-start justify-center pt-[14vh] p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-start justify-center pt-[14vh] p-4"
           onClick={onClose}
         >
           <motion.div

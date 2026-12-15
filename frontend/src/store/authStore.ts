@@ -9,6 +9,7 @@ interface AuthState {
   initialized: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
+  loginWithGoogle: (payload: { credential?: string; accessToken?: string }) => Promise<void>;
   logout: () => void;
   fetchMe: () => Promise<void>;
   setUser: (user: UserProfile) => void;
@@ -36,6 +37,18 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true });
     try {
       const { data } = await api.post('/auth/register', { username, email, password });
+      localStorage.setItem('doombot_token', data.token);
+      set({ user: data.user, token: data.token, loading: false, initialized: true });
+    } catch (err) {
+      set({ loading: false });
+      throw err;
+    }
+  },
+
+  loginWithGoogle: async (payload) => {
+    set({ loading: true });
+    try {
+      const { data } = await api.post('/auth/google', payload);
       localStorage.setItem('doombot_token', data.token);
       set({ user: data.user, token: data.token, loading: false, initialized: true });
     } catch (err) {

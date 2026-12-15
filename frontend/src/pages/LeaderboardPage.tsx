@@ -45,37 +45,42 @@ export const LeaderboardPage: React.FC = () => {
         />
       </div>
 
-      {/* Champion Top-3 Podium */}
+      {/* Champion Top-3 Podium (Reference colored header-band cards) */}
       {!loading && rows.length >= 3 && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end pt-1">
           {[rows[1], rows[0], rows[2]].map((podiumRow, idx) => {
             const isFirst = idx === 1;
-            const ringStyle = isFirst
-              ? 'border-[#FBBF24]/50 bg-gradient-to-b from-[#FBBF24]/12 to-[var(--bg-panel)] sm:-mt-2'
+            const headerBand = isFirst
+              ? 'bg-[#FBE178] text-[#09090B]'
               : idx === 0
-                ? 'border-[#94A3B8]/40 bg-[var(--bg-panel)]'
-                : 'border-[#D97706]/35 bg-[var(--bg-panel)]';
+                ? 'bg-[#648CFF] text-[#09090B]'
+                : 'bg-[#F39A6F] text-[#09090B]';
             const placeLabel = isFirst ? '#1 CHAMPION' : idx === 0 ? '#2 RUNNER-UP' : '#3 PODIUM';
             return (
-              <Panel key={`pod-${podiumRow.userId}`} className={`p-4 text-center space-y-2 ${ringStyle}`}>
-                <div className="flex items-center justify-center gap-1 font-mono-tech text-[10px] font-bold tracking-wider">
-                  {isFirst ? <Crown className="h-3.5 w-3.5 text-[#D97706] dark:text-[#FBBF24]" /> : <Medal className="h-3.5 w-3.5 text-[var(--text-secondary)]" />}
-                  <span className={isFirst ? 'text-[#D97706] dark:text-[#FBBF24]' : 'text-[var(--text-secondary)]'}>{placeLabel}</span>
+              <Panel
+                key={`pod-${podiumRow.userId}`}
+                className={`overflow-hidden text-center ${isFirst ? 'sm:-mt-2 border-[var(--border-strong)]' : ''}`}
+              >
+                <div className={`px-4 py-2 flex items-center justify-center gap-1.5 font-mono-tech text-[10px] font-bold tracking-wider ${headerBand}`}>
+                  {isFirst ? <Crown className="h-3.5 w-3.5" /> : <Medal className="h-3.5 w-3.5" />}
+                  <span>{placeLabel}</span>
                 </div>
-                <div
-                  className="h-11 w-11 mx-auto rounded-full flex items-center justify-center text-xs font-bold text-[#0A0A0B]"
-                  style={{ backgroundColor: podiumRow.avatarColor || '#60A5FA' }}
-                >
-                  {podiumRow.username.slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div className="text-xs font-semibold truncate">@{podiumRow.username}</div>
-                  <div className="text-[10px] text-[var(--text-secondary)]">{podiumRow.rank}</div>
-                </div>
-                <div className="font-mono-tech text-xs font-bold text-[#16A34A] dark:text-[#A3E635]">
-                  {tab === 'global'
-                    ? `${podiumRow.xp} XP`
-                    : `${podiumRow.elo ?? 1000} ELO • ${podiumRow.battleVictories}W`}
+                <div className="p-4 space-y-2">
+                  <div
+                    className="h-11 w-11 mx-auto rounded-full flex items-center justify-center text-xs font-bold text-[#09090B]"
+                    style={{ backgroundColor: podiumRow.avatarColor || '#648CFF' }}
+                  >
+                    {podiumRow.username.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold truncate">@{podiumRow.username}</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">{podiumRow.rank}</div>
+                  </div>
+                  <div className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-[#6CE99E] text-[#09090B] font-mono-tech text-[11px] font-bold">
+                    {tab === 'global'
+                      ? `${podiumRow.xp} XP`
+                      : `${podiumRow.elo ?? 1000} ELO • ${podiumRow.battleVictories}W`}
+                  </div>
                 </div>
               </Panel>
             );
@@ -124,7 +129,7 @@ export const LeaderboardPage: React.FC = () => {
                 {rows.map((row) => (
                   <tr key={`${tab}-${row.userId}-${row.position}`} className="hover:bg-[var(--bg-elevated)]/60 transition-colors">
                     <td className="px-4 py-3 font-mono-tech font-bold">
-                      <span className={row.position <= 3 ? 'text-[#16A34A] dark:text-[#A3E635]' : 'text-[var(--text-secondary)]'}>
+                      <span className={row.position <= 3 ? 'text-[#1D4ED8] dark:text-[#648CFF]' : 'text-[var(--text-secondary)]'}>
                         #{row.position}
                       </span>
                     </td>
@@ -143,7 +148,7 @@ export const LeaderboardPage: React.FC = () => {
                     <td className="px-4 py-3">
                       <Badge tone="neutral">{row.rank}</Badge>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-tech font-semibold text-[#16A34A] dark:text-[#A3E635]">
+                    <td className="px-4 py-3 text-right font-mono-tech font-semibold text-[#166534] dark:text-[#6CE99E]">
                       {tab === 'global'
                         ? `${row.xp} XP`
                         : `${row.elo ?? 1000} ELO • ${row.battleVictories} Wins`}

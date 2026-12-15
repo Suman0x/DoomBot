@@ -12,7 +12,8 @@
   "workspaces": [
     "shared",
     "backend",
-    "frontend"
+    "frontend",
+    "workers/multiplayer"
   ],
   "devDependencies": {
     "concurrently": "^9.1.2"

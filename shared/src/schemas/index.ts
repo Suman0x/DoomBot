@@ -1,14 +1,42 @@
 import { z } from 'zod';
 
+export const usernameSchema = z
+  .string()
+  .trim()
+  .min(3, 'Username must be at least 3 characters')
+  .max(24, 'Username must be at most 24 characters')
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, - and _');
+
 export const registerSchema = z.object({
-  username: z
-    .string()
-    .min(3, 'Username must be at least 3 characters')
-    .max(24, 'Username must be at most 24 characters')
-    .regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, - and _'),
+  username: usernameSchema,
   email: z.string().email('Please enter a valid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters').max(100),
 });
+
+export const avatarIconSchema = z.enum(['initials', 'cpu', 'bot', 'swords', 'zap', 'shield', 'crown']);
+
+export const updateProfileSchema = z.object({
+  username: usernameSchema.optional(),
+  bio: z.string().max(240, 'Bio must be at most 240 characters').optional(),
+  avatarColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Avatar color must be a valid 6-digit hex color')
+    .optional(),
+  avatarIcon: avatarIconSchema.optional(),
+  featuredRobotId: z.string().max(64).optional(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: z.string().min(6, 'New password must be at least 6 characters').max(100),
+});
+
+export const googleAuthSchema = z
+  .object({
+    credential: z.string().min(1).optional(),
+    accessToken: z.string().min(1).optional(),
+  })
+  .refine((d) => Boolean(d.credential || d.accessToken), 'Google credential or access token is required');
 
 export const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),

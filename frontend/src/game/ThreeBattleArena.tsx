@@ -135,6 +135,12 @@ function toArenaY(wz: number): number {
 function arenaAngleToThreeY(angleDeg: number): number {
   return -(angleDeg * Math.PI) / 180 - Math.PI / 2;
 }
+function lerpAngleDeg(fromDeg: number, toDeg: number, t: number): number {
+  let diff = (toDeg - fromDeg) % 360;
+  if (diff > 180) diff -= 360;
+  if (diff < -180) diff += 360;
+  return fromDeg + diff * t;
+}
 function relBearing(fromX: number, fromY: number, facingDeg: number, toX: number, toY: number): number {
   const targetDeg = (Math.atan2(toY - fromY, toX - fromX) * 180) / Math.PI;
   let diff = (targetDeg - facingDeg) % 360;
@@ -380,21 +386,21 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         }
       > = {
         battlebox: {
-          bg: 0x05080f,
+          bg: 0x08080a,
           fogDensity: 0.011,
-          hemiSky: 0x93c5fd,
-          hemiGround: 0x090d16,
+          hemiSky: 0x8fafff,
+          hemiGround: 0x101013,
           keyColor: 0xfff7ed,
-          leftSpot: 0x38bdf8,
-          rightSpot: 0xf87171,
+          leftSpot: 0x648cff,
+          rightSpot: 0xed6a60,
           floorTint: 0xffffff,
-          outerFloor: 0x0a0e17,
-          wallColor: 0x162032,
-          trussColor: 0x1e293b,
-          trimHex: 0xf59e0b,
-          trimCss: '#f59e0b',
-          ringHex: 0x38bdf8,
-          beamHex: 0xdbeafe,
+          outerFloor: 0x0c0c0f,
+          wallColor: 0x15151a,
+          trussColor: 0x1e1e24,
+          trimHex: 0x648cff,
+          trimCss: '#648cff',
+          ringHex: 0x6ce99e,
+          beamHex: 0xffffff,
         },
         cyber: {
           bg: 0x04040f,
@@ -1283,7 +1289,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         weaponType: p1Weapon.type,
         textures,
         fallbackPrimary: '#242A35',
-        fallbackLed: '#A3E635',
+        fallbackLed: '#648CFF',
       });
       scene.add(p1Rig.root);
 
@@ -2550,7 +2556,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                   weaponType: wType,
                   textures,
                   fallbackPrimary: idx === 0 ? '#242A35' : '#27272A',
-                  fallbackLed: idx === 0 ? '#A3E635' : '#F87171',
+                  fallbackLed: idx === 0 ? '#6CE99E' : '#ED6A60',
                 });
                 rig.root.position.set(toWorldX(pl.x), 0, toWorldZ(pl.y));
                 rig.root.rotation.y = arenaAngleToThreeY(pl.angle);
@@ -2560,9 +2566,9 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               }
               entry.x = THREE.MathUtils.lerp(entry.x, pl.x, Math.min(1, dt * 16));
               entry.y = THREE.MathUtils.lerp(entry.y, pl.y, Math.min(1, dt * 16));
-              entry.angle = pl.angle;
+              entry.angle = lerpAngleDeg(entry.angle, pl.angle, Math.min(1, dt * 16));
               entry.rig.root.position.set(toWorldX(entry.x), 0, toWorldZ(entry.y));
-              entry.rig.root.rotation.y = arenaAngleToThreeY(pl.angle);
+              entry.rig.root.rotation.y = arenaAngleToThreeY(entry.angle);
 
               if (pl.hp <= 0 && entry.rig.root.visible) {
                 spawn3DExplosion(toWorldX(pl.x), toWorldZ(pl.y));

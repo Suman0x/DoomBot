@@ -137,7 +137,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     const height = container.clientHeight || 420;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x0b0d12, 0.028);
+    scene.fog = new THREE.FogExp2(0x08080a, 0.026);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
@@ -178,7 +178,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     controlsRef.current = controls;
 
     // 3-Point Robotics Lab Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, isLightMode ? 0xcbd5e1 : 0x0f172a, isLightMode ? 0.85 : 0.45);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, isLightMode ? 0xcbd5e1 : 0x08080a, isLightMode ? 0.85 : 0.45);
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
@@ -201,7 +201,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     rimLight.position.set(-6.5, 4.5, -5.5);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xa3e635, 0.35);
+    const fillLight = new THREE.DirectionalLight(0x648cff, 0.42);
     fillLight.position.set(0, 2.5, -7);
     scene.add(fillLight);
 
@@ -222,7 +222,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     workbenchFloorRef.current = matMesh;
 
     // Subtle outer grid lines when mat is toggled off or overlaid (Dark + Light pairs)
-    const grid = new THREE.GridHelper(24, 30, 0x262b36, 0x161922);
+    const grid = new THREE.GridHelper(24, 30, 0x222228, 0x131317);
     grid.position.y = 0.002;
     grid.visible = showGrid && !isLightMode;
     scene.add(grid);
@@ -262,7 +262,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       new THREE.Vector3(0, 0, -1),
       new THREE.Vector3(0, 0.025, -2.7),
       0.85,
-      0xa3e635,
+      0x648cff,
       0.24,
       0.16
     );
@@ -400,7 +400,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     const scene = sceneRef.current;
     const textures = texturesRef.current;
     if (scene) {
-      scene.fog = new THREE.FogExp2(isLightMode ? 0xe8eef7 : 0x090b0f, isLightMode ? 0.022 : 0.028);
+      scene.fog = new THREE.FogExp2(isLightMode ? 0xe8eef7 : 0x08080a, isLightMode ? 0.022 : 0.026);
     }
     if (workbenchFloorRef.current && textures) {
       const mat = workbenchFloorRef.current.material as THREE.MeshStandardMaterial;
@@ -411,7 +411,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     }
     if (hemiLightRef.current) {
       hemiLightRef.current.intensity = isLightMode ? 0.85 : 0.45;
-      hemiLightRef.current.groundColor.setHex(isLightMode ? 0xcbd5e1 : 0x0f172a);
+      hemiLightRef.current.groundColor.setHex(isLightMode ? 0xcbd5e1 : 0x08080a);
     }
     if (shadowFloorRef.current) {
       (shadowFloorRef.current.material as THREE.ShadowMaterial).opacity = isLightMode ? 0.22 : 0.42;

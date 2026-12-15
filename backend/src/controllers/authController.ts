@@ -1,10 +1,23 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { loginSchema, registerSchema } from '@doombot/shared';
+import { changePasswordSchema, googleAuthSchema, loginSchema, registerSchema, updateProfileSchema } from '@doombot/shared';
 import { env } from '../config/env';
 import { dataStore } from '../services/dataStore';
 import { AuthRequest } from '../middleware/authMiddleware';
+
+function verifyPbkdf2Hash(password: string, storedHash: string): boolean {
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isFinite(iterations) || iterations < 1) return false;
+  const salt = Buffer.from(parts[2], 'hex');
+  const expected = Buffer.from(parts[3], 'hex');
+  if (!salt.length || !expected.length) return false;
+  const actual = crypto.pbkdf2Sync(password, salt, iterations, expected.length, 'sha256');
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
 
 function signToken(userId: string, username: string): string {
   return jwt.sign({ userId, username }, env.JWT_SECRET, {
@@ -48,13 +61,86 @@ export async function login(req: Request, res: Response, next: NextFunction) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
-    const valid = await bcrypt.compare(parsed.password, user.passwordHash);
+    const valid = user.passwordHash.startsWith('pbkdf2_sha256$')
+      ? verifyPbkdf2Hash(parsed.password, user.passwordHash)
+      : await bcrypt.compare(parsed.password, user.passwordHash);
     if (!valid) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
     const token = signToken(user.id, user.username);
     res.json({ token, user: dataStore.sanitizeUser(user) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+function deriveGoogleUsername(email: string, name?: string): string {
+  const base = (name || email.split('@')[0] || 'pilot')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18);
+  return base.length >= 3 ? base : `pilot_${base || 'bot'}`;
+}
+
+async function verifyGooglePayload(input: { credential?: string; accessToken?: string }, expectedClientId: string) {
+  if (input.credential) {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(input.credential)}`);
+    if (!res.ok) return null;
+    const info = (await res.json()) as {
+      sub?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      name?: string;
+      aud?: string;
+    };
+    if (!info.email || (info.email_verified !== true && info.email_verified !== 'true')) return null;
+    if (expectedClientId && info.aud && info.aud !== expectedClientId) return null;
+    return { sub: info.sub || '', email: info.email.toLowerCase().trim(), name: info.name };
+  }
+  if (input.accessToken) {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${input.accessToken}` },
+    });
+    if (!res.ok) return null;
+    const info = (await res.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string };
+    if (!info.email || !info.email_verified) return null;
+    return { sub: info.sub || '', email: info.email.toLowerCase().trim(), name: info.name };
+  }
+  return null;
+}
+
+export async function getAuthProviders(_req: Request, res: Response) {
+  const googleClientId = env.GOOGLE_CLIENT_ID.trim();
+  res.json({ googleEnabled: Boolean(googleClientId), googleClientId });
+}
+
+export async function googleAuth(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = googleAuthSchema.parse(req.body);
+    const profile = await verifyGooglePayload(parsed, env.GOOGLE_CLIENT_ID.trim());
+    if (!profile) {
+      return res.status(401).json({ message: 'Invalid or unverified Google credentials' });
+    }
+
+    let existing = await dataStore.findUserByEmail(profile.email);
+    if (!existing) {
+      let candidate = deriveGoogleUsername(profile.email, profile.name);
+      if (await dataStore.findUserByUsername(candidate)) {
+        candidate = `${candidate.slice(0, 17)}_${crypto.randomBytes(2).toString('hex')}`;
+      }
+      const created = await dataStore.createUser({
+        username: candidate,
+        email: profile.email,
+        passwordHash: `google_oauth$${crypto.randomBytes(24).toString('hex')}`,
+      });
+      const token = signToken(created.id, created.username);
+      return res.status(201).json({ token, user: created });
+    }
+
+    const token = signToken(existing.id, existing.username);
+    res.json({ token, user: dataStore.sanitizeUser(existing) });
   } catch (err) {
     next(err);
   }
@@ -74,24 +160,47 @@ export async function getMe(req: AuthRequest, res: Response, next: NextFunction)
 export async function updateProfile(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (!req.userId) return res.status(401).json({ message: 'Unauthorized' });
-    const { bio, avatarColor, username } = req.body as {
-      bio?: string;
-      avatarColor?: string;
-      username?: string;
-    };
+    const parsed = updateProfileSchema.parse(req.body);
     const patch: Record<string, string> = {};
-    if (typeof bio === 'string') patch.bio = bio.slice(0, 240);
-    if (typeof avatarColor === 'string') patch.avatarColor = avatarColor;
-    if (typeof username === 'string' && username.trim().length >= 3) {
-      const taken = await dataStore.findUserByUsername(username.trim());
+    if (typeof parsed.bio === 'string') patch.bio = parsed.bio;
+    if (typeof parsed.avatarColor === 'string') patch.avatarColor = parsed.avatarColor;
+    if (typeof parsed.avatarIcon === 'string') patch.avatarIcon = parsed.avatarIcon;
+    if (typeof parsed.featuredRobotId === 'string') patch.featuredRobotId = parsed.featuredRobotId;
+    if (typeof parsed.username === 'string') {
+      const taken = await dataStore.findUserByUsername(parsed.username);
       if (taken && taken.id !== req.userId) {
         return res.status(409).json({ message: 'Username already taken' });
       }
-      patch.username = username.trim();
+      patch.username = parsed.username;
     }
     const updated = await dataStore.updateUser(req.userId, patch);
     if (!updated) return res.status(404).json({ message: 'User not found' });
+    if (patch.username) {
+      await dataStore.updateOwnerUsername(req.userId, patch.username);
+    }
     res.json({ user: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function changePassword(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.userId) return res.status(401).json({ message: 'Unauthorized' });
+    const parsed = changePasswordSchema.parse(req.body);
+    const user = await dataStore.findUserById(req.userId);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    const valid = user.passwordHash.startsWith('pbkdf2_sha256$')
+      ? verifyPbkdf2Hash(parsed.currentPassword, user.passwordHash)
+      : await bcrypt.compare(parsed.currentPassword, user.passwordHash);
+    if (!valid) {
+      return res.status(401).json({ message: 'Current password is incorrect' });
+    }
+
+    const passwordHash = await bcrypt.hash(parsed.newPassword, 10);
+    await dataStore.updateUser(req.userId, { passwordHash });
+    res.json({ updated: true });
   } catch (err) {
     next(err);
   }
@@ -101,10 +210,20 @@ export async function getPublicProfile(req: Request, res: Response, next: NextFu
   try {
     const user = await dataStore.findUserByUsername(req.params.username);
     if (!user) return res.status(404).json({ message: 'Engineer not found' });
-    const allPublished = await dataStore.listPublishedRobots();
+    const [allPublished, battles] = await Promise.all([
+      dataStore.listPublishedRobots(),
+      dataStore.listBattlesByUser(user.id),
+    ]);
     const robots = allPublished.filter((r) => r.ownerId === user.id);
+    const featuredRobot =
+      (user.featuredRobotId ? robots.find((r) => r.id === user.featuredRobotId) : null) || robots[0] || null;
     const { email: _email, ...publicUser } = dataStore.sanitizeUser(user);
-    res.json({ profile: publicUser, robots });
+    res.json({
+      profile: publicUser,
+      robots,
+      featuredRobot,
+      recentBattles: battles.slice(0, 6),
+    });
   } catch (err) {
     next(err);
   }
