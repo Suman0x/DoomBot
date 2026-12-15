@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import {
   applyMpPlayerInput,
+  ARENA_CENTER_X,
+  ARENA_CENTER_Y,
   BattleMode,
   computeEloDeltas,
   createMpPlayerState,
@@ -14,6 +16,7 @@ import {
   resetRoomForRematch,
   sanitizeMpRoom,
   stepMpSimulation,
+  SUMO_INITIAL_RADIUS,
   triggerMpAbility,
 } from '@doombot/shared';
 import { env } from '../config/env';
@@ -180,8 +183,8 @@ function beginCountdownAndMatch(io: SocketServer, room: ActiveRoom) {
   room.status = 'countdown';
   room.countdownSec = 3;
   room.elapsedSec = 0;
-  room.sumoRadius = 215;
-  room.flagPos = { x: 450, y: 260 };
+  room.sumoRadius = SUMO_INITIAL_RADIUS;
+  room.flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
   room.projectiles = [];
   room.repairCrate = null;
   room.nextCrateTimer = 10;

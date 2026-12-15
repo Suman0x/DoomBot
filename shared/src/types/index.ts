@@ -146,8 +146,8 @@ export interface MpRoomSnapshot {
   flagPos?: { x: number; y: number };
   suddenDeath?: boolean;
   spectatorCount?: number;
-  repairCrate?: { x: number; y: number } | null;
-  projectiles?: { x: number; y: number; angle: number }[];
+  repairCrate?: { x: number; y: number; kind?: 'repair' | 'overcharge' } | null;
+  projectiles?: { x: number; y: number; angle: number; kind?: 'plasma' | 'missile' }[];
   logs?: string[];
   winnerIndex?: number;
   forfeitReason?: string;
@@ -331,6 +331,8 @@ export interface ChallengeResultRecord {
 
 export type BattleMode = 'last_standing' | 'sumo' | 'king_of_arena' | 'capture_flag';
 
+export type ArenaLayoutPreset = 'standard' | 'open_pit' | 'hazard_cross';
+
 export type BattleAbilityType = 'overdrive_dash' | 'emp_pulse' | 'kinetic_brace';
 
 export type BattleWeaponType =
@@ -353,6 +355,9 @@ export interface BattleReplayFrame {
   p2y: number;
   p2a: number;
   p2hp: number;
+  sumoRadius?: number;
+  flagX?: number;
+  flagY?: number;
 }
 
 export interface BattleTelemetry {

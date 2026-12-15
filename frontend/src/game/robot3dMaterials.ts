@@ -20,13 +20,21 @@ export interface ProceduralTextureSet {
   dispose: () => void;
 }
 
-export function createJumbotronTexture(opts: {
+export interface JumbotronRenderOpts {
   modeLabel: string;
   p1Name: string;
   p2Name: string;
   accentCss: string;
-}): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 160);
+  p1Hp?: number;
+  p2Hp?: number;
+  p1Score?: number;
+  p2Score?: number;
+  remainingSec?: number;
+  suddenDeath?: boolean;
+  bannerText?: string;
+}
+
+export function drawJumbotronCanvas(ctx: CanvasRenderingContext2D, opts: JumbotronRenderOpts): void {
   const grad = ctx.createLinearGradient(0, 0, 512, 0);
   grad.addColorStop(0, '#07140d');
   grad.addColorStop(0.5, '#0b1220');
@@ -34,7 +42,6 @@ export function createJumbotronTexture(opts: {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 160);
 
-  // Diagonal tech grid overlay
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
   ctx.lineWidth = 1;
   for (let x = 0; x < 512; x += 24) {
@@ -44,49 +51,86 @@ export function createJumbotronTexture(opts: {
     ctx.stroke();
   }
 
-  // Outer glowing border & mode banner
-  ctx.strokeStyle = opts.accentCss;
+  const borderCss = opts.suddenDeath ? '#ef4444' : opts.accentCss;
+  ctx.strokeStyle = borderCss;
   ctx.lineWidth = 3;
   ctx.strokeRect(4, 4, 504, 152);
 
-  ctx.fillStyle = opts.accentCss;
-  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = borderCss;
+  ctx.font = 'bold 13px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText(`DOOMBOT CHAMPIONSHIP  •  ${opts.modeLabel.toUpperCase()}`, 256, 28);
+  const topLine = opts.bannerText
+    ? opts.bannerText
+    : opts.suddenDeath
+      ? `SUDDEN DEATH  •  ${opts.modeLabel.toUpperCase()}`
+      : `DOOMBOT CHAMPIONSHIP  •  ${opts.modeLabel.toUpperCase()}`;
+  ctx.fillText(topLine, 256, 26);
 
-  // Team sides
-  ctx.font = 'bold 22px sans-serif';
+  const p1Hp = typeof opts.p1Hp === 'number' ? Math.max(0, Math.min(100, Math.round(opts.p1Hp))) : 100;
+  const p2Hp = typeof opts.p2Hp === 'number' ? Math.max(0, Math.min(100, Math.round(opts.p2Hp))) : 100;
+
+  ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#a3e635';
-  ctx.fillText(opts.p1Name.slice(0, 14).toUpperCase(), 22, 86);
+  ctx.fillText(opts.p1Name.slice(0, 14).toUpperCase(), 22, 68);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#f87171';
-  ctx.fillText(opts.p2Name.slice(0, 14).toUpperCase(), 490, 86);
+  ctx.fillText(opts.p2Name.slice(0, 14).toUpperCase(), 490, 68);
+
+  // Live HP bars
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(22, 80, 175, 12);
+  ctx.fillRect(315, 80, 175, 12);
+  ctx.fillStyle = '#a3e635';
+  ctx.fillRect(22, 80, (175 * p1Hp) / 100, 12);
+  ctx.fillStyle = '#f87171';
+  const p2W = (175 * p2Hp) / 100;
+  ctx.fillRect(315 + (175 - p2W), 80, p2W, 12);
+
+  ctx.font = 'bold 12px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#d9f99d';
+  ctx.fillText(`${p1Hp}%  ${typeof opts.p1Score === 'number' ? `• ${opts.p1Score}` : ''}`, 22, 110);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fecaca';
+  ctx.fillText(`${typeof opts.p2Score === 'number' ? `${opts.p2Score} • ` : ''}${p2Hp}%`, 490, 110);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = 'bold 24px monospace';
-  ctx.fillText('VS', 256, 87);
+  ctx.fillStyle = opts.suddenDeath ? '#fca5a5' : '#fbbf24';
+  ctx.font = 'bold 22px monospace';
+  const centerLabel = typeof opts.remainingSec === 'number' ? `${Math.max(0, Math.ceil(opts.remainingSec))}s` : 'VS';
+  ctx.fillText(centerLabel, 256, 88);
 
-  // Equalizer / telemetry bars along bottom
   for (let i = 0; i < 36; i++) {
     const bx = 26 + i * 13;
-    const bh = 8 + ((i * 7) % 18);
+    const bh = 6 + ((i * 7 + p1Hp + p2Hp) % 14);
     ctx.fillStyle = i < 18 ? 'rgba(163,230,53,0.45)' : 'rgba(248,113,113,0.45)';
-    ctx.fillRect(bx, 138 - bh, 8, bh);
+    ctx.fillRect(bx, 144 - bh, 8, bh);
   }
 
-  // Scanline texture
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
   for (let y = 0; y < 160; y += 4) {
     ctx.fillRect(0, y, 512, 1.5);
   }
+}
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+export function createJumbotronTexture(opts: JumbotronRenderOpts): {
+  texture: THREE.CanvasTexture;
+  update: (next: JumbotronRenderOpts) => void;
+} {
+  const [canvas, ctx] = makeCanvas(512, 160);
+  drawJumbotronCanvas(ctx, opts);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return {
+    texture,
+    update: (next: JumbotronRenderOpts) => {
+      drawJumbotronCanvas(ctx, next);
+      texture.needsUpdate = true;
+    },
+  };
 }
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {

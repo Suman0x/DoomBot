@@ -35,8 +35,16 @@ import {
   LogOut,
   Wifi,
   WifiOff,
+  Terminal,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Palette,
 } from 'lucide-react';
 import {
+  ARENA_LAYOUT_PRESETS,
+  ArenaLayoutPreset,
   BattleMode,
   BattleReplayFrame,
   BattleTelemetry,
@@ -45,7 +53,9 @@ import {
   resolveRobotLoadout,
   resolveRobotWeapon,
   RobotDesign,
+  SUMO_INITIAL_RADIUS,
 } from '@doombot/shared';
+import { SlowMoReplayViewer } from '../components/SlowMoReplayViewer';
 import {
   AiOpponentProfile,
   ArenaCameraMode,
@@ -66,7 +76,7 @@ import { soundEngine } from '../utils/sound';
 
 const BATTLE_MODES: { id: BattleMode; label: string; desc: string }[] = [
   { id: 'last_standing', label: 'Last Robot Standing', desc: 'Reduce rival hull to 0% before sudden death' },
-  { id: 'sumo', label: 'Robot Sumo', desc: 'Push rival out of the shrinking 215px dohyo' },
+  { id: 'sumo', label: 'Robot Sumo', desc: `Push rival out of the shrinking ${SUMO_INITIAL_RADIUS}px dohyo` },
   { id: 'king_of_arena', label: 'King of the Arena', desc: 'Control center zone while dodging EMP tiles' },
   { id: 'capture_flag', label: 'Capture the Flag', desc: 'Carry the energy core to your base (+250)' },
 ];
@@ -92,50 +102,42 @@ interface OutcomeModalState {
   isMultiplayer?: boolean;
 }
 
-const SlowMoReplayViewer: React.FC<{ frames: BattleReplayFrame[]; p1Name: string; p2Name: string }> = ({
-  frames,
-  p1Name,
-  p2Name,
-}) => {
-  const [idx, setIdx] = useState(0);
-  const clip = useMemo(() => (frames.length > 45 ? frames.slice(-45) : frames), [frames]);
-
-  useEffect(() => {
-    if (clip.length === 0) return;
-    setIdx(0);
-    const timer = setInterval(() => {
-      setIdx((cur) => (cur + 1 >= clip.length ? 0 : cur + 1));
-    }, 180);
-    return () => clearInterval(timer);
-  }, [clip]);
-
-  const f = clip[idx] || clip[0];
-  if (!f) return null;
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex justify-between text-[10px] font-mono-tech text-[var(--text-secondary)]">
-        <span className="text-[#6CE99E]">
-          {p1Name}: {f.p1hp}%
-        </span>
-        <span>SLOW-MO KO REPLAY ({f.t.toFixed(1)}s)</span>
-        <span className="text-[#ED6A60]">
-          {p2Name}: {f.p2hp}%
-        </span>
-      </div>
-      <svg viewBox="0 0 900 520" className="w-full h-36 rounded border border-[var(--border-subtle)] bg-[#08080A]">
-        <rect x="8" y="8" width="884" height="504" fill="none" stroke="#24242B" strokeWidth="4" />
-        <g transform={`translate(${f.p1x},${f.p1y}) rotate(${f.p1a})`}>
-          <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#131317" stroke="#648CFF" strokeWidth="3" />
-          <rect x="12" y="-9" width="6" height="18" fill="#6CE99E" />
-        </g>
-        <g transform={`translate(${f.p2x},${f.p2y}) rotate(${f.p2a})`}>
-          <rect x="-22" y="-17" width="44" height="34" rx="4" fill="#27272A" stroke="#F87171" strokeWidth="3" />
-          <rect x="12" y="-9" width="6" height="18" fill="#F87171" />
-        </g>
-      </svg>
-    </div>
-  );
+const SPECTATOR_FALLBACK_ROBOT: RobotDesign = {
+  id: 'spectator_dummy',
+  ownerId: 'spectator',
+  name: 'Spectator Cam',
+  description: '',
+  chassisType: 'body_basic',
+  components: [],
+  appearance: {
+    primaryColor: '#242A35',
+    secondaryColor: '#334155',
+    ledColor: '#648CFF',
+    eyeStyle: 'visor',
+    skin: 'matte_carbon',
+    accessory: 'none',
+    visualEffect: 'none',
+  },
+  stats: {
+    speed: 50,
+    acceleration: 50,
+    weight: 15,
+    durability: 50,
+    batteryCapacity: 180,
+    sensorRange: 140,
+    stability: 50,
+    performanceScore: 400,
+  },
+  program: {
+    workspaceJson: {},
+    compiled: { version: 1, onStart: [], onObstacle: [], onLowBattery: [], variables: [], blockCount: 0 },
+    updatedAt: '',
+  },
+  isPublished: false,
+  likes: 0,
+  clonesCount: 0,
+  createdAt: '',
+  updatedAt: '',
 };
 
 export const BattleArenaPage: React.FC = () => {
@@ -159,6 +161,10 @@ export const BattleArenaPage: React.FC = () => {
   const [debugSensors, setDebugSensors] = useState(false);
   const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('pit');
   const [arenaTheme, setArenaTheme] = useState<ArenaTheme>('battlebox');
+  const [arenaLayout, setArenaLayout] = useState<ArenaLayoutPreset>('standard');
+  const [combatLogs, setCombatLogs] = useState<string[]>([]);
+  const [showLogFeed, setShowLogFeed] = useState(true);
+  const [showTouchPad, setShowTouchPad] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [exitFullscreenHold, setExitFullscreenHold] = useState(false);
@@ -854,6 +860,7 @@ export const BattleArenaPage: React.FC = () => {
               onClick={(e) => {
                 e.currentTarget.blur();
                 setOutcome(null);
+                setCombatLogs([]);
                 setSidebarOpen(false);
                 setExitFullscreenHold(false);
                 setShowShortcuts(false);
@@ -881,6 +888,7 @@ export const BattleArenaPage: React.FC = () => {
               onClick={(e) => {
                 e.currentTarget.blur();
                 setOutcome(null);
+                setCombatLogs([]);
                 setSeriesScore({ player: 0, opponent: 0 });
                 setGauntletStage(0);
                 arenaRef.current?.resetBattle();
@@ -1001,6 +1009,7 @@ export const BattleArenaPage: React.FC = () => {
                   ref={arenaRef}
                   mode={mode}
                   arenaTheme={arenaTheme}
+                  arenaLayout={arenaLayout}
                   playerRobot={activeRobot}
                   opponent={activeOpponent}
                   controlMode={controlMode}
@@ -1009,8 +1018,89 @@ export const BattleArenaPage: React.FC = () => {
                   cameraMode={cameraMode}
                   onCameraModeChange={setCameraMode}
                   onHud={setHud}
+                  onLog={(msg) => setCombatLogs((prev) => [...prev.slice(-14), msg])}
                   onFinish={handleAiFinish}
                 />
+              )}
+
+              {/* Live Blockly Auto Telemetry Strip */}
+              {controlMode === 'autonomous' && hud.running && (
+                <div className="pointer-events-auto absolute top-16 left-3 z-20 px-2.5 py-1.5 rounded-xl bg-[#131317]/88 border border-[#648CFF]/35 backdrop-blur-sm text-[10px] font-mono-tech text-[#CBD5E1] flex items-center gap-2.5 shadow-lg">
+                  <span className="text-[#648CFF] font-semibold">AUTO</span>
+                  <span>DIST {hud.enemyDistancePx ?? 0}px</span>
+                  <span>BRG {hud.enemyAngleDeg ?? 0}°</span>
+                  <span className={hud.losBlocked ? 'text-[#F87171]' : 'text-[#6CE99E]'}>
+                    {hud.losBlocked ? 'LOS BLOCKED' : 'LOS CLEAR'}
+                  </span>
+                  <button
+                    onClick={() => navigate('/app/studio')}
+                    className="px-1.5 py-0.5 rounded bg-[#648CFF]/20 text-[#93C5FD] hover:bg-[#648CFF]/30 cursor-pointer"
+                  >
+                    Tune
+                  </button>
+                </div>
+              )}
+
+              {/* Collapsible Live Combat Feed */}
+              {showLogFeed && combatLogs.length > 0 && (
+                <div className="pointer-events-none absolute top-16 right-3 z-20 w-64 max-w-[44vw] rounded-xl bg-[#0B0B0F]/80 border border-[#24242B] backdrop-blur-sm p-2 space-y-0.5 text-[10px] font-mono-tech shadow-lg">
+                  {combatLogs.slice(-4).map((line, i) => (
+                    <div key={`${i}-${line.slice(0, 12)}`} className="text-[#CBD5E1] truncate">
+                      • {line}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Optional Virtual Touch / Mouse Pilot D-Pad */}
+              {showTouchPad && controlMode === 'manual' && (
+                <div className="absolute bottom-14 left-3 z-25 grid grid-cols-3 gap-1 p-1.5 rounded-xl bg-[#131317]/90 border border-[#24242B] shadow-2xl select-none">
+                  <div />
+                  <button
+                    onPointerDown={() => arenaRef.current?.setVirtualInput({ throttle: 1 })}
+                    onPointerUp={() => arenaRef.current?.setVirtualInput({ throttle: 0 })}
+                    onPointerLeave={() => arenaRef.current?.setVirtualInput({ throttle: 0 })}
+                    className="h-9 w-9 rounded-lg bg-[#1E2430] active:bg-[#648CFF]/40 flex items-center justify-center text-white cursor-pointer"
+                    aria-label="Drive Forward"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    onPointerDown={() => arenaRef.current?.setVirtualInput({ boost: true })}
+                    onPointerUp={() => arenaRef.current?.setVirtualInput({ boost: false })}
+                    onPointerLeave={() => arenaRef.current?.setVirtualInput({ boost: false })}
+                    className="h-9 w-9 rounded-lg bg-[#451A03] active:bg-[#F59E0B]/40 flex items-center justify-center text-[#FBBF24] font-mono-tech text-[9px] font-bold cursor-pointer"
+                  >
+                    BST
+                  </button>
+                  <button
+                    onPointerDown={() => arenaRef.current?.setVirtualInput({ turn: -1 })}
+                    onPointerUp={() => arenaRef.current?.setVirtualInput({ turn: 0 })}
+                    onPointerLeave={() => arenaRef.current?.setVirtualInput({ turn: 0 })}
+                    className="h-9 w-9 rounded-lg bg-[#1E2430] active:bg-[#648CFF]/40 flex items-center justify-center text-white cursor-pointer"
+                    aria-label="Turn Left"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    onPointerDown={() => arenaRef.current?.setVirtualInput({ throttle: -0.75 })}
+                    onPointerUp={() => arenaRef.current?.setVirtualInput({ throttle: 0 })}
+                    onPointerLeave={() => arenaRef.current?.setVirtualInput({ throttle: 0 })}
+                    className="h-9 w-9 rounded-lg bg-[#1E2430] active:bg-[#648CFF]/40 flex items-center justify-center text-white cursor-pointer"
+                    aria-label="Drive Reverse"
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                  <button
+                    onPointerDown={() => arenaRef.current?.setVirtualInput({ turn: 1 })}
+                    onPointerUp={() => arenaRef.current?.setVirtualInput({ turn: 0 })}
+                    onPointerLeave={() => arenaRef.current?.setVirtualInput({ turn: 0 })}
+                    className="h-9 w-9 rounded-lg bg-[#1E2430] active:bg-[#648CFF]/40 flex items-center justify-center text-white cursor-pointer"
+                    aria-label="Turn Right"
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
               )}
 
               {/* Animated Broadcast Fight / K.O. Callout */}
@@ -1138,6 +1228,34 @@ export const BattleArenaPage: React.FC = () => {
                   </button>
                 ))}
                 <div className="w-px h-3.5 bg-[var(--border-subtle)] mx-0.5" />
+                <button
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setShowLogFeed((v) => !v);
+                  }}
+                  title="Toggle Combat Log Feed"
+                  className={`px-1.5 py-0.5 rounded font-mono-tech text-[10px] flex items-center gap-1 cursor-pointer ${
+                    showLogFeed
+                      ? 'bg-[#6CE99E]/15 text-[#6CE99E]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Terminal className="h-3 w-3" />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setShowTouchPad((v) => !v);
+                  }}
+                  title="Toggle On-Screen D-Pad Controls"
+                  className={`px-1.5 py-0.5 rounded font-mono-tech text-[10px] flex items-center gap-1 cursor-pointer ${
+                    showTouchPad
+                      ? 'bg-[#FBBF24]/20 text-[#FBBF24]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Gamepad2 className="h-3 w-3" />
+                </button>
                 <button
                   onClick={(e) => {
                     e.currentTarget.blur();
@@ -1292,6 +1410,30 @@ export const BattleArenaPage: React.FC = () => {
                 ))}
               </div>
             </div>
+
+            {mode !== 'sumo' && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Arena Layout
+                </div>
+                <div className="grid grid-cols-3 gap-1 text-[11px]">
+                  {ARENA_LAYOUT_PRESETS.map((ly) => (
+                    <button
+                      key={ly.id}
+                      onClick={() => setArenaLayout(ly.id)}
+                      title={ly.desc}
+                      className={`py-1.5 px-1.5 rounded-xl border font-medium cursor-pointer transition-colors ${
+                        arenaLayout === ly.id
+                          ? 'border-[#6CE99E]/60 bg-[#6CE99E]/15 text-[var(--tone-lime)] font-semibold'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {ly.label.split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -1577,6 +1719,17 @@ export const BattleArenaPage: React.FC = () => {
                   <button
                     onClick={(e) => {
                       e.currentTarget.blur();
+                      setArenaTheme((cur) => (cur === 'battlebox' ? 'cyber' : cur === 'cyber' ? 'scrapyard' : 'battlebox'));
+                    }}
+                    className="h-8 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1 cursor-pointer"
+                    title="Cycle Arena Environment [T]"
+                  >
+                    <Palette className="h-3.5 w-3.5 text-[#38BDF8]" />
+                    <span className="uppercase font-mono-tech text-[10px] hidden sm:inline">{arenaTheme}</span>
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.currentTarget.blur();
                       const next = mpArenaRef.current?.cycleCameraMode();
                       if (next) setCameraMode(next);
                     }}
@@ -1740,7 +1893,7 @@ export const BattleArenaPage: React.FC = () => {
 
               {/* 3D Authoritative Multiplayer Arena */}
               <div className={inCombatFullscreen ? 'flex-1 min-h-0 bg-[#08080A] relative overflow-hidden' : 'flex-1 min-h-[380px] rounded-md bg-[#08080A] border border-[var(--border-subtle)] relative overflow-hidden'}>
-                {activeRobot && (
+                {(activeRobot || isSpectating) && (
                   <ThreeBattleArena
                     ref={mpArenaRef}
                     isMultiplayer
@@ -1748,9 +1901,9 @@ export const BattleArenaPage: React.FC = () => {
                     myUserId={user?.id}
                     mode={roomState.mode}
                     arenaTheme={arenaTheme}
-                    playerRobot={activeRobot}
+                    playerRobot={activeRobot || SPECTATOR_FALLBACK_ROBOT}
                     cameraMode={cameraMode}
-                    controlMode="manual"
+                    controlMode={isSpectating ? 'autonomous' : (myMpPlayer?.controlMode || mpControlMode)}
                     onCameraModeChange={setCameraMode}
                     onMpAimAttack={(aimAngle) => {
                       if (!isSpectating && roomState.status === 'running') {
@@ -1763,6 +1916,15 @@ export const BattleArenaPage: React.FC = () => {
                       }
                     }}
                   />
+                )}
+                {showLogFeed && roomState.logs && roomState.logs.length > 0 && (
+                  <div className="pointer-events-none absolute top-16 right-3 z-20 w-64 max-w-[44vw] rounded-xl bg-[#0B0B0F]/80 border border-[#24242B] backdrop-blur-sm p-2 space-y-0.5 text-[10px] font-mono-tech shadow-lg">
+                    {roomState.logs.slice(-4).map((line, i) => (
+                      <div key={`${i}-${line.slice(0, 12)}`} className="text-[#CBD5E1] truncate">
+                        • {line}
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {inCombatFullscreen && roomState.status === 'running' && !isSpectating && (
                   <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#131317] border border-[#24242B] shadow-2xl">
@@ -1875,6 +2037,8 @@ export const BattleArenaPage: React.FC = () => {
                 frames={outcome.replayFrames}
                 p1Name={activeRobot?.name || 'Player'}
                 p2Name={activeOpponent.name}
+                mode={mode}
+                layout={arenaLayout}
               />
             ) : (
               outcome.telemetry && (

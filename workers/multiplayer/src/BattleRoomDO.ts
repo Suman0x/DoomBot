@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   applyMpPlayerInput,
+  ARENA_CENTER_X,
+  ARENA_CENTER_Y,
   BattleMode,
   createMpPlayerState,
   createMpRoomState,
@@ -10,6 +12,7 @@ import {
   resetRoomForRematch,
   sanitizeMpRoom,
   stepMpSimulation,
+  SUMO_INITIAL_RADIUS,
   triggerMpAbility,
 } from '@doombot/shared';
 import type { Env } from './env';
@@ -197,8 +200,8 @@ export class BattleRoomDO extends DurableObject<Env> {
     this.room.status = 'countdown';
     this.room.countdownSec = 3;
     this.room.elapsedSec = 0;
-    this.room.sumoRadius = 215;
-    this.room.flagPos = { x: 450, y: 260 };
+    this.room.sumoRadius = SUMO_INITIAL_RADIUS;
+    this.room.flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
     this.room.projectiles = [];
     this.room.repairCrate = null;
     this.room.nextCrateTimer = 10;
