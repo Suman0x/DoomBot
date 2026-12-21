@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { calculateRobotStats, CompiledRobotProgram, resolveRobotAbility, resolveRobotWeapon } from '@doombot/shared';
 import { SafeRobotInterpreter } from '../robot-engine/interpreter';
+import { buildWorkspaceFromDescription, STUDIO_SNIPPETS } from '../robot-engine/nlToBlocks';
 
 describe('DoomBot Robot Engine', () => {
   it('calculates dynamic hardware statistics based on chassis and modules', () => {
@@ -210,5 +211,16 @@ describe('DoomBot Robot Engine', () => {
     });
     expect(out.strafe).toBeLessThan(0);
     expect(out.performStrike).toBe(true);
+  });
+
+  it('builds valid Blockly workspace JSON from natural language and provides modular snippets', () => {
+    const res = buildWorkspaceFromDescription('Circle strafe right, fire within 220px, use ability when hp below 40');
+    expect(res.summary).toContain('circle-strafe');
+    expect((res.workspaceJson as any).blocks.blocks[0].type).toBe('doombot_when_start');
+
+    expect(STUDIO_SNIPPETS.length).toBeGreaterThanOrEqual(3);
+    const atkBlock = STUDIO_SNIPPETS[0].buildBlock(200) as any;
+    expect(atkBlock.type).toBe('doombot_if');
+    expect(atkBlock.inputs.COND.block.fields.DIST).toBe(180);
   });
 });

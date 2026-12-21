@@ -4,7 +4,6 @@ import * as Blockly from 'blockly';
 import {
   Play,
   Pause,
-  Square,
   RotateCcw,
   StepForward,
   Save,
@@ -20,6 +19,10 @@ import {
   Zap,
   ChevronDown,
   Lightbulb,
+  BookOpen,
+  AlertTriangle,
+  Undo2,
+  Crosshair,
 } from 'lucide-react';
 import {
   CompiledRobotProgram,
@@ -32,15 +35,15 @@ import {
   registerDoomBotBlocks,
 } from '../robot-engine/blocklyDefinitions';
 import { compileBlocklyWorkspace } from '../robot-engine/compiler';
-import { SafeRobotInterpreter, SensorSnapshot } from '../robot-engine/interpreter';
 import { generateReadableCode } from '../robot-engine/codePreview';
-import { buildWorkspaceFromDescription, STUDIO_PRESETS } from '../robot-engine/nlToBlocks';
+import { buildWorkspaceFromDescription, STUDIO_PRESETS, STUDIO_SNIPPETS, StudioSnippetTemplate } from '../robot-engine/nlToBlocks';
 import { api } from '../services/api';
 import { PreviewTelemetry, StudioPreviewCanvas } from '../components/StudioPreviewCanvas';
+import { STUDIO_ONBOARDING_KEY, StudioOnboardingModal, StudioUserManualModal } from '../components/StudioUserManualModal';
 import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
-import { Button, Badge, Panel } from '../components/ui/Primitives';
+import { Button, Panel } from '../components/ui/Primitives';
 import { AiAssistantPanel } from '../components/AiAssistantPanel';
 import { TelemetrySparkline } from '../components/TelemetrySparkline';
 import { soundEngine } from '../utils/sound';
@@ -65,23 +68,28 @@ export const ProgrammingStudioPage: React.FC = () => {
 
   const blocklyDivRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
-  const interpreterRef = useRef<SafeRobotInterpreter | null>(null);
-  const runnerTimerRef = useRef<number | null>(null);
   const suppressChangeRef = useRef(false);
+  const undoSnapshotRef = useRef<Record<string, unknown> | null>(null);
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('preview');
   const [mobilePane, setMobilePane] = useState<'blocks' | 'inspector'>('blocks');
-  const [rightPaneWidth, setRightPaneWidth] = useState(375);
+  const [rightPaneWidth, setRightPaneWidth] = useState(385);
 
   const [compileErrors, setCompileErrors] = useState<string[]>([]);
+  const [compileWarnings, setCompileWarnings] = useState<string[]>([]);
+  const [canUndoReplace, setCanUndoReplace] = useState(false);
+  const [logs, setLogs] = useState<string[]>(['Studio ready. Snap blocks inside an Event hat and press Run [Ctrl+Enter].']);
   const [compiledProgram, setCompiledProgram] = useState<CompiledRobotProgram | null>(null);
-  const [logs, setLogs] = useState<string[]>(['Studio ready. Snap blocks or choose a preset — auto-compiles as you build.']);
 
-  const [execState, setExecState] = useState<'idle' | 'running' | 'paused'>('idle');
-  const [simSensorDistance, setSimSensorDistance] = useState(140);
-  const [simTouch, setSimTouch] = useState(false);
-  const [activeBlockId, setActiveBlockId] = useState<string | undefined>();
-  const [lastOutput, setLastOutput] = useState<{ throttle: number; turnDeltaDeg: number; speedCapPct: number } | null>(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem(STUDIO_ONBOARDING_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [manualOpen, setManualOpen] = useState(false);
 
   const [nlBarOpen, setNlBarOpen] = useState(false);
   const [nlPrompt, setNlPrompt] = useState('');
@@ -91,7 +99,9 @@ export const ProgrammingStudioPage: React.FC = () => {
 
   const [previewRunning, setPreviewRunning] = useState(false);
   const [previewHasDummy, setPreviewHasDummy] = useState(true);
+  const [previewSelfHp, setPreviewSelfHp] = useState(100);
   const [previewResetToken, setPreviewResetToken] = useState(0);
+  const [previewStepSignal, setPreviewStepSignal] = useState(0);
   const [splitTelemetry, setSplitTelemetry] = useState<PreviewTelemetry | null>(null);
   const [splitVelHistory, setSplitVelHistory] = useState<number[]>([]);
 
@@ -118,8 +128,11 @@ export const ProgrammingStudioPage: React.FC = () => {
   const compileCurrent = (silent = false) => {
     const ws = workspaceRef.current;
     if (!ws) return null;
-    const { compiled, errors } = compileBlocklyWorkspace(ws);
+    const { compiled, errors, warnings } = compileBlocklyWorkspace(ws, {
+      weaponRangePx: equippedWeapon.rangePx,
+    });
     setCompileErrors(errors);
+    setCompileWarnings(warnings);
     setCompiledProgram(compiled);
     const workspaceJson = Blockly.serialization.workspaces.save(ws) as Record<string, unknown>;
     applyProgram(workspaceJson, compiled);
@@ -189,7 +202,6 @@ export const ProgrammingStudioPage: React.FC = () => {
     return () => {
       if (compileDebounce) window.clearTimeout(compileDebounce);
       window.removeEventListener('resize', handleResize);
-      if (runnerTimerRef.current) window.clearInterval(runnerTimerRef.current);
       ws.dispose();
       workspaceRef.current = null;
     };
@@ -242,74 +254,91 @@ export const ProgrammingStudioPage: React.FC = () => {
     }
   };
 
-  const stepOnce = () => {
+  const stepPreviewOnce = () => {
+    setInspectorTab('preview');
+    setPreviewRunning(false);
+    setPreviewStepSignal((s) => s + 1);
+  };
+
+  const loadWorkspaceJson = (json: Record<string, unknown>, label: string, recordUndo = true) => {
     const ws = workspaceRef.current;
     if (!ws) return;
-    if (!interpreterRef.current) {
-      const compiled = compileCurrent(true);
-      if (!compiled) return;
-      interpreterRef.current = new SafeRobotInterpreter(compiled);
+    if (recordUndo && ws.getAllBlocks(false).length > 0) {
+      undoSnapshotRef.current = Blockly.serialization.workspaces.save(ws) as Record<string, unknown>;
+      setCanUndoReplace(true);
     }
-    const sensors: SensorSnapshot = {
-      distancePx: simSensorDistance,
-      distanceLeftPx: simSensorDistance,
-      distanceRightPx: simSensorDistance,
-      obstacleDetected: simSensorDistance < (activeRobot?.stats.sensorRange || 120) * 0.6,
-      touchActivated: simTouch,
-      batteryPct: 88,
-      enemyDistancePx: simSensorDistance,
-      enemyAngleDeg: 18,
-      selfHpPct: 85,
-      arenaCenterDistPx: 120,
-      abilityReady: true,
-    };
-    const out = interpreterRef.current.step(0.15, sensors, 1);
-    setLastOutput({ throttle: out.throttle, turnDeltaDeg: out.turnDeltaDeg, speedCapPct: out.speedCapPct });
-    setActiveBlockId(out.activeBlockId);
-    ws.highlightBlock(out.activeBlockId || null);
-    if (out.logs.length > 0) out.logs.forEach(appendLog);
-    if (out.finished) stopRunner();
-  };
-
-  const startRunner = () => {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-    if (execState === 'idle' || !interpreterRef.current) {
-      const compiled = compileCurrent(true);
-      if (!compiled) return;
-      interpreterRef.current = new SafeRobotInterpreter(compiled);
-      appendLog('Step debugger started.');
-    }
-    setExecState('running');
-    if (runnerTimerRef.current) window.clearInterval(runnerTimerRef.current);
-    runnerTimerRef.current = window.setInterval(() => stepOnce(), 260);
-  };
-
-  const pauseRunner = () => {
-    if (runnerTimerRef.current) window.clearInterval(runnerTimerRef.current);
-    runnerTimerRef.current = null;
-    setExecState('paused');
-  };
-
-  const stopRunner = () => {
-    if (runnerTimerRef.current) window.clearInterval(runnerTimerRef.current);
-    runnerTimerRef.current = null;
-    setExecState('idle');
-    interpreterRef.current = null;
-    setActiveBlockId(undefined);
-    workspaceRef.current?.highlightBlock(null);
-  };
-
-  const loadWorkspaceJson = (json: Record<string, unknown>, label: string) => {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-    stopRunner();
+    setPreviewRunning(false);
+    ws.highlightBlock(null);
     suppressChangeRef.current = true;
     ws.clear();
     Blockly.serialization.workspaces.load(json, ws);
     suppressChangeRef.current = false;
     compileCurrent(false);
     appendLog(`Loaded: ${label}`);
+  };
+
+  const handleUndoReplace = () => {
+    if (!undoSnapshotRef.current) return;
+    const snap = undoSnapshotRef.current;
+    undoSnapshotRef.current = null;
+    setCanUndoReplace(false);
+    loadWorkspaceJson(snap, 'Restored previous blocks', false);
+    addToast({ title: 'Restored previous blocks', variant: 'default' });
+  };
+
+  const appendSnippet = (snippet: StudioSnippetTemplate) => {
+    const ws = workspaceRef.current;
+    if (!ws) return;
+    const raw = Blockly.serialization.workspaces.save(ws) as {
+      blocks?: { languageVersion?: number; blocks?: any[] };
+    };
+    const rootList = raw?.blocks?.blocks ? [...raw.blocks.blocks] : [];
+    const newBlock = snippet.buildBlock(equippedWeapon.rangePx);
+
+    if (snippet.attachTo === 'obstacle') {
+      const hasObs = rootList.some((b) => b.type === 'doombot_when_obstacle');
+      if (hasObs) {
+        addToast({ title: 'Wall dodge already present', description: 'Check your "when obstacle detected" stack.', variant: 'default' });
+        return;
+      }
+      rootList.push(newBlock);
+    } else {
+      const startNode = rootList.find((b) => b.type === 'doombot_when_start');
+      if (!startNode) {
+        rootList.push(newBlock);
+      } else {
+        // Walk to inner forever DO branch, or append to startNode tail
+        let cur: any = startNode.next?.block;
+        let attached = false;
+        while (cur) {
+          if (cur.type === 'doombot_forever') {
+            if (!cur.inputs) cur.inputs = {};
+            if (!cur.inputs.DO?.block) {
+              cur.inputs.DO = { block: newBlock };
+            } else {
+              let tail = cur.inputs.DO.block;
+              while (tail.next?.block) tail = tail.next.block;
+              tail.next = { block: newBlock };
+            }
+            attached = true;
+            break;
+          }
+          cur = cur.next?.block;
+        }
+        if (!attached) {
+          let tail = startNode;
+          while (tail.next?.block) tail = tail.next.block;
+          tail.next = { block: newBlock };
+        }
+      }
+    }
+
+    loadWorkspaceJson(
+      { blocks: { languageVersion: raw?.blocks?.languageVersion ?? 0, blocks: rootList } },
+      `Added ${snippet.label}`,
+      true
+    );
+    addToast({ title: `Inserted ${snippet.label.replace('+ ', '')}`, description: snippet.desc, variant: 'success' });
   };
 
   const handleGenerateFromPrompt = async (e: React.FormEvent) => {
@@ -350,7 +379,7 @@ export const ProgrammingStudioPage: React.FC = () => {
         runLivePreview();
       } else if (e.key === 'F8') {
         e.preventDefault();
-        stepOnce();
+        stepPreviewOnce();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -434,21 +463,48 @@ export const ProgrammingStudioPage: React.FC = () => {
             <Terminal className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Text to Blocks</span>
           </button>
+
+          {canUndoReplace && (
+            <button
+              onClick={handleUndoReplace}
+              className="h-8 px-2.5 rounded-full border border-[#FBBF24]/45 bg-[#FBBF24]/10 text-[#FBBF24] text-xs font-medium flex items-center gap-1 cursor-pointer"
+              title="Restore blocks replaced by preset or Text-to-Blocks"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Undo</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {compileErrors.length === 0 ? (
+          {compileErrors.length > 0 ? (
+            <span
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ED6A60]/10 border border-[#ED6A60]/35 text-[#ED6A60] font-mono-tech text-[10px]"
+              title={compileErrors[0]}
+            >
+              <AlertCircle className="h-3 w-3" /> Check Hat Block
+            </span>
+          ) : compileWarnings.length > 0 ? (
+            <span
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FBBF24]/10 border border-[#FBBF24]/30 text-[#D97706] dark:text-[#FBBF24] font-mono-tech text-[10px]"
+              title={compileWarnings.join(' | ')}
+            >
+              <AlertTriangle className="h-3 w-3" /> {compileWarnings.length} Warning
+            </span>
+          ) : (
             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#22C55E]/10 border border-[#22C55E]/30 text-[#16A34A] dark:text-[#4ADE80] font-mono-tech text-[10px]">
               <CheckCircle2 className="h-3 w-3" /> {compiledProgram?.blockCount || 0} blocks
             </span>
-          ) : (
-            <span
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FBBF24]/10 border border-[#FBBF24]/30 text-[#D97706] dark:text-[#FBBF24] font-mono-tech text-[10px]"
-              title={compileErrors[0]}
-            >
-              <AlertCircle className="h-3 w-3" /> Check blocks
-            </span>
           )}
+
+          <button
+            onClick={() => setManualOpen(true)}
+            className="h-8 px-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[#648CFF]/50 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 cursor-pointer transition-colors"
+            title="Open Studio Coding Guide & User Manual"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#648CFF]" />
+            <span className="hidden md:inline">Manual</span>
+          </button>
 
           <Button variant="secondary" size="sm" onClick={runLivePreview} title="Run live test preview [Ctrl+Enter]">
             <Play className="h-3.5 w-3.5 text-[#22C55E]" /> Test Run
@@ -589,10 +645,22 @@ export const ProgrammingStudioPage: React.FC = () => {
           <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
             {inspectorTab === 'preview' && (
               <>
+                {(compileErrors.length > 0 || compileWarnings.length > 0) && (
+                  <div className="rounded-xl border border-[#FBBF24]/35 bg-[#FBBF24]/10 px-2.5 py-2 text-[11px] text-[#FDE68A] flex items-start gap-2">
+                    <AlertTriangle className="h-3.5 w-3.5 text-[#FBBF24] shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      {compileErrors[0] && <div className="text-[#FCA5A5] font-medium">{compileErrors[0]}</div>}
+                      {compileWarnings.map((w, i) => (
+                        <div key={i}>{w}</div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <Panel className="p-2.5 space-y-2.5 bg-[var(--bg-panel)]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--tone-lime)]">
-                      2D Test Arena
+                      2D Test Arena (1350×780)
                     </span>
                     <div className="flex items-center gap-1">
                       <Button
@@ -604,6 +672,14 @@ export const ProgrammingStudioPage: React.FC = () => {
                         {previewRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                         {previewRunning ? 'Pause' : 'Run'}
                       </Button>
+                      <button
+                        type="button"
+                        onClick={stepPreviewOnce}
+                        title="Step 1 tick on 2D Canvas [F8]"
+                        className="h-7 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[#648CFF]/50 text-[10px] font-mono-tech flex items-center gap-1 cursor-pointer"
+                      >
+                        <StepForward className="h-3 w-3" /> F8
+                      </button>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -612,6 +688,7 @@ export const ProgrammingStudioPage: React.FC = () => {
                           setPreviewRunning(false);
                           setPreviewResetToken((t) => t + 1);
                           setSplitVelHistory([]);
+                          workspaceRef.current?.highlightBlock(null);
                         }}
                         title="Reset Preview"
                       >
@@ -620,8 +697,18 @@ export const ProgrammingStudioPage: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* Equipped Hardware & Range Match Bar */}
+                  <div className="flex items-center justify-between text-[10px] font-mono-tech px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                    <span className="truncate">
+                      <strong className="text-[#FBBF24]">{equippedWeapon.label}</strong> ({equippedWeapon.rangePx}px)
+                    </span>
+                    <span className="truncate text-[#38BDF8]">{equippedAbility.label}</span>
+                  </div>
+
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--text-secondary)]">Preview Mode</span>
+                    <span className="text-[var(--text-secondary)] flex items-center gap-1">
+                      <Crosshair className="h-3 w-3 text-[#F87171]" /> Drag Target Dummy
+                    </span>
                     <div className="flex rounded border border-[var(--border-subtle)] overflow-hidden text-[10px]">
                       <button
                         type="button"
@@ -650,11 +737,13 @@ export const ProgrammingStudioPage: React.FC = () => {
                         robot={activeRobot}
                         running={previewRunning}
                         hasTargetDummy={previewHasDummy}
+                        selfHpPct={previewSelfHp}
                         resetToken={previewResetToken}
+                        stepSignal={previewStepSignal}
                         onTelemetry={(t) => {
                           setSplitTelemetry(t);
-                          if (t.running) {
-                            setSplitVelHistory((v) => [...v.slice(-24), t.speedPxPerSec]);
+                          if (t.speedPxPerSec > 0 || t.activeBlockId) {
+                            if (t.running) setSplitVelHistory((v) => [...v.slice(-24), t.speedPxPerSec]);
                             if (t.activeBlockId) workspaceRef.current?.highlightBlock(t.activeBlockId);
                           }
                         }}
@@ -665,93 +754,95 @@ export const ProgrammingStudioPage: React.FC = () => {
 
                   {splitTelemetry && (
                     <div className="space-y-2">
-                      <div className="grid grid-cols-3 gap-1.5 font-mono-tech text-[10px]">
-                        <div className="rounded bg-[var(--bg-main)] px-2 py-1 border border-[var(--border-subtle)]">
-                          L: {splitTelemetry.sensorLeftPx}px
+                      <div className="grid grid-cols-4 gap-1 font-mono-tech text-[10px]">
+                        <div className="rounded bg-[var(--bg-main)] px-1.5 py-1 border border-[var(--border-subtle)]">
+                          L: {splitTelemetry.sensorLeftPx}
                         </div>
-                        <div className="rounded bg-[var(--bg-main)] px-2 py-1 border border-[var(--border-subtle)]">
-                          C: {splitTelemetry.sensorDistancePx}px
+                        <div className="rounded bg-[var(--bg-main)] px-1.5 py-1 border border-[var(--border-subtle)]">
+                          C: {splitTelemetry.sensorDistancePx}
                         </div>
-                        <div className="rounded bg-[var(--bg-main)] px-2 py-1 border border-[var(--border-subtle)]">
-                          R: {splitTelemetry.sensorRightPx}px
+                        <div className="rounded bg-[var(--bg-main)] px-1.5 py-1 border border-[var(--border-subtle)]">
+                          R: {splitTelemetry.sensorRightPx}
+                        </div>
+                        <div className="rounded bg-[var(--bg-main)] px-1.5 py-1 border border-[var(--border-subtle)] text-[#F87171]">
+                          E: {splitTelemetry.enemyDistancePx}
                         </div>
                       </div>
-                      <TelemetrySparkline label="Velocity" values={splitVelHistory} max={260} unit=" px/s" color="#A3E635" />
+                      <div className="rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] px-2 py-1 font-mono-tech text-[10px] flex justify-between text-[var(--text-secondary)]">
+                        <span>THR {Math.round(splitTelemetry.throttle * 100)}%</span>
+                        <span>TRN {splitTelemetry.turnDeltaDeg.toFixed(1)}°</span>
+                        <span>BRG {splitTelemetry.enemyAngleDeg}°</span>
+                        <span>CAP {splitTelemetry.speedCapPct}%</span>
+                      </div>
+                      <TelemetrySparkline label="Velocity" values={splitVelHistory} max={320} unit=" px/s" color="#A3E635" />
                     </div>
                   )}
-                </Panel>
 
-                {/* Step Debugger */}
-                <Panel className="p-2.5 space-y-2 bg-[var(--bg-panel)]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Block Step Debugger
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {execState !== 'running' ? (
-                        <button
-                          onClick={startRunner}
-                          className="px-2 py-0.5 rounded-full bg-[#22C55E]/15 text-[var(--tone-green)] text-[10px] font-mono-tech font-medium cursor-pointer flex items-center gap-1"
-                        >
-                          <Play className="h-2.5 w-2.5" /> Auto
-                        </button>
-                      ) : (
-                        <button
-                          onClick={pauseRunner}
-                          className="px-2 py-0.5 rounded-full bg-[#FBBF24]/15 text-[var(--tone-amber)] text-[10px] font-mono-tech font-medium cursor-pointer flex items-center gap-1"
-                        >
-                          <Pause className="h-2.5 w-2.5" /> Pause
-                        </button>
-                      )}
-                      <button
-                        onClick={stepOnce}
-                        title="Step 1 Block [F8]"
-                        className="px-2 py-0.5 rounded border border-[var(--border-subtle)] text-[10px] font-mono-tech cursor-pointer flex items-center gap-1"
-                      >
-                        <StepForward className="h-2.5 w-2.5" /> [F8]
-                      </button>
-                      <button
-                        onClick={stopRunner}
-                        title="Stop Debugger"
-                        className="p-1 rounded border border-[var(--border-subtle)] text-[10px] cursor-pointer"
-                      >
-                        <Square className="h-2.5 w-2.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--text-secondary)]">Simulated Distance</span>
-                      <span className="font-mono-tech">{simSensorDistance}px</span>
+                  {/* Simulated Self HP Slider for testing Low-HP triggers live on the 2D Canvas */}
+                  <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
+                    <div className="flex justify-between text-[10px]">
+                      <span className="text-[var(--text-secondary)]">Simulated Robot HP (tests &quot;my HP below&quot;)</span>
+                      <span className="font-mono-tech font-semibold text-[#6CE99E]">{previewSelfHp}%</span>
                     </div>
                     <input
                       type="range"
                       min={10}
-                      max={300}
-                      value={simSensorDistance}
-                      onChange={(e) => setSimSensorDistance(Number(e.target.value))}
-                      className="w-full accent-[#60A5FA]"
+                      max={100}
+                      value={previewSelfHp}
+                      onChange={(e) => setPreviewSelfHp(Number(e.target.value))}
+                      className="w-full accent-[#648CFF]"
                     />
                   </div>
-                  <label className="flex items-center gap-2 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={simTouch}
-                      onChange={(e) => setSimTouch(e.target.checked)}
-                      className="accent-[#648CFF]"
-                    />
-                    <span>Touch Bumper Active</span>
-                  </label>
+                </Panel>
 
-                  {lastOutput && (
-                    <div className="rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] p-2 font-mono-tech text-[11px] flex justify-between">
-                      <span>THR {Math.round(lastOutput.throttle * 100)}%</span>
-                      <span>TRN {lastOutput.turnDeltaDeg.toFixed(1)}°</span>
-                      <span>CAP {lastOutput.speedCapPct}%</span>
-                    </div>
-                  )}
-                  {activeBlockId && <Badge tone="lime">Executing block highlighted on canvas</Badge>}
+                {/* Non-Destructive Modular Snippets */}
+                <Panel className="p-2.5 space-y-2 bg-[var(--bg-panel)]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                      Quick Add Snippet
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOnboardingOpen(true)}
+                      className="text-[10px] text-[#60A5FA] hover:underline cursor-pointer"
+                    >
+                      4-Step Tour
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STUDIO_SNIPPETS.map((sn) => (
+                      <button
+                        key={sn.id}
+                        type="button"
+                        onClick={() => appendSnippet(sn)}
+                        title={sn.desc}
+                        className="px-2.5 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[#648CFF]/60 text-[10px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
+                      >
+                        {sn.label}
+                      </button>
+                    ))}
+                  </div>
+                </Panel>
+
+                {/* Compact Always-Visible Live Console Strip */}
+                <Panel className="p-2 bg-[var(--bg-panel)] space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
+                    <span className="font-mono-tech uppercase">Recent Console Output</span>
+                    <button
+                      type="button"
+                      onClick={() => setInspectorTab('loadout')}
+                      className="text-[#60A5FA] hover:underline cursor-pointer"
+                    >
+                      Full Log
+                    </button>
+                  </div>
+                  <div className="font-mono-tech text-[10px] text-[var(--text-primary)] space-y-0.5 max-h-14 overflow-y-auto">
+                    {logs.slice(-3).map((l, i) => (
+                      <div key={i} className="truncate">
+                        {l}
+                      </div>
+                    ))}
+                  </div>
                 </Panel>
               </>
             )}
@@ -874,6 +965,20 @@ export const ProgrammingStudioPage: React.FC = () => {
       </div>
 
       {assistantOpen && <AiAssistantPanel onClose={() => setAssistantOpen(false)} />}
+
+      <StudioOnboardingModal
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+        onOpenManual={() => setManualOpen(true)}
+      />
+
+      <StudioUserManualModal
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
+        weaponLabel={equippedWeapon.label}
+        weaponRangePx={equippedWeapon.rangePx}
+        abilityLabel={equippedAbility.label}
+      />
     </div>
   );
 };

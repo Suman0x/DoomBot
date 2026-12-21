@@ -249,13 +249,43 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
   return instructions;
 }
 
-export function compileBlocklyWorkspace(workspace: Blockly.WorkspaceSvg): {
+function hasForeverLoop(list: RobotInstruction[]): boolean {
+  for (const inst of list) {
+    if (inst.type === 'FOREVER') return true;
+  }
+  return false;
+}
+
+function findMaxEnemyWithinDist(list: RobotInstruction[]): number {
+  let maxDist = 0;
+  for (const inst of list) {
+    if (inst.type === 'FOREVER' || inst.type === 'REPEAT') {
+      maxDist = Math.max(maxDist, findMaxEnemyWithinDist(inst.body));
+    } else if (inst.type === 'IF') {
+      if (inst.condition.kind === 'ENEMY_WITHIN') maxDist = Math.max(maxDist, inst.condition.distancePx);
+      maxDist = Math.max(maxDist, findMaxEnemyWithinDist(inst.thenBranch));
+      if (inst.elseBranch) maxDist = Math.max(maxDist, findMaxEnemyWithinDist(inst.elseBranch));
+    }
+  }
+  return maxDist;
+}
+
+const EVENT_HAT_TYPES = new Set(['doombot_when_start', 'doombot_when_obstacle', 'doombot_when_low_battery']);
+
+export function compileBlocklyWorkspace(
+  workspace: Blockly.WorkspaceSvg,
+  opts?: { weaponRangePx?: number }
+): {
   compiled: CompiledRobotProgram;
   errors: string[];
+  warnings: string[];
+  orphanCount: number;
 } {
   const topBlocks = workspace.getTopBlocks(true);
   const variables = new Set<string>();
   const errors: string[] = [];
+  const warnings: string[] = [];
+  let orphanCount = 0;
 
   let onStart: RobotInstruction[] = [];
   let onObstacle: RobotInstruction[] = [];
@@ -268,11 +298,26 @@ export function compileBlocklyWorkspace(workspace: Blockly.WorkspaceSvg): {
       onObstacle = onObstacle.concat(compileStatementChain(top.getNextBlock(), variables));
     } else if (top.type === 'doombot_when_low_battery') {
       onLowBattery = onLowBattery.concat(compileStatementChain(top.getNextBlock(), variables));
+    } else if (EVENT_HAT_TYPES.has(top.type) === false) {
+      orphanCount += 1;
     }
   }
 
   if (onStart.length === 0 && onObstacle.length === 0 && onLowBattery.length === 0) {
     errors.push('Add a "when simulation starts" event block with movement instructions.');
+  }
+
+  if (orphanCount > 0) {
+    warnings.push(`${orphanCount} floating block stack${orphanCount > 1 ? 's' : ''} won't run — snap inside "when simulation starts".`);
+  }
+  if (onStart.length > 0 && !hasForeverLoop(onStart)) {
+    warnings.push('No "repeat forever" loop in "when starts" — your bot will run once and stop.');
+  }
+  if (opts?.weaponRangePx) {
+    const maxCondDist = findMaxEnemyWithinDist(onStart);
+    if (maxCondDist > opts.weaponRangePx + 45) {
+      warnings.push(`Attack distance (${maxCondDist}px) exceeds equipped weapon range (${opts.weaponRangePx}px).`);
+    }
   }
 
   return {
@@ -285,5 +330,7 @@ export function compileBlocklyWorkspace(workspace: Blockly.WorkspaceSvg): {
       blockCount: workspace.getAllBlocks(false).length,
     },
     errors,
+    warnings,
+    orphanCount,
   };
 }

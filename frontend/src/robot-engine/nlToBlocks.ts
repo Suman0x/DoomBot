@@ -425,3 +425,66 @@ export function buildWorkspaceFromDescription(prompt: string): {
     workspaceJson,
   };
 }
+
+export interface StudioSnippetTemplate {
+  id: string;
+  label: string;
+  desc: string;
+  attachTo: 'loop' | 'obstacle';
+  buildBlock: (weaponRangePx: number) => Record<string, unknown>;
+}
+
+export const STUDIO_SNIPPETS: StudioSnippetTemplate[] = [
+  {
+    id: 'attack_in_range',
+    label: '+ Attack Rule',
+    desc: 'Strike whenever enemy enters your weapon range',
+    attachTo: 'loop',
+    buildBlock: (weaponRangePx) => ({
+      type: 'doombot_if',
+      id: bid('sn_if_atk'),
+      inputs: {
+        COND: {
+          block: {
+            type: 'doombot_enemy_within',
+            id: bid('sn_ew'),
+            fields: { DIST: Math.max(60, Math.min(450, Math.round(weaponRangePx * 0.9))) },
+          },
+        },
+        THEN: { block: { type: 'doombot_strike', id: bid('sn_stk') } },
+      },
+    }),
+  },
+  {
+    id: 'emergency_ability',
+    label: '+ Low-HP Ability',
+    desc: 'Trigger your tactical ability when HP drops below 45%',
+    attachTo: 'loop',
+    buildBlock: () => ({
+      type: 'doombot_if',
+      id: bid('sn_if_hp'),
+      inputs: {
+        COND: { block: { type: 'doombot_hp_below', id: bid('sn_hp'), fields: { PCT: 45 } } },
+        THEN: { block: { type: 'doombot_activate_ability', id: bid('sn_ab') } },
+      },
+    }),
+  },
+  {
+    id: 'obstacle_avoid',
+    label: '+ Wall Dodge',
+    desc: 'Add "when obstacle detected" reverse & turn reaction',
+    attachTo: 'obstacle',
+    buildBlock: () => ({
+      type: 'doombot_when_obstacle',
+      id: bid('sn_obs'),
+      x: 340,
+      y: 36,
+      next: {
+        block: chainBlocks([
+          { type: 'doombot_move_backward', id: bid('sn_bk'), fields: { SPEED: 75 } },
+          { type: 'doombot_turn_right', id: bid('sn_tr'), fields: { ANGLE: 95 } },
+        ]),
+      },
+    }),
+  },
+];
