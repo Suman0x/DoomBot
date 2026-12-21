@@ -5,7 +5,11 @@ import {
   ArenaPadSpec,
   ArenaPillarSpec,
   BOT_COLLISION_DIAMETER,
+  getEnvCargoPods,
+  getEnvIcePools,
+  getEnvMagnetPylons,
 } from '../constants/arena';
+import { ArenaEnvironmentId, ArenaLayoutPreset, BattleMode, EnvBreakableBarrierSnapshot, EnvPressurePlateSnapshot } from '../types';
 import { AbilitySpec } from './battleHelpers';
 
 export interface KinematicBotState {
@@ -82,14 +86,25 @@ export function segmentBlockedByPillar(
   return { blocked, hitX: x1 + dx * bestT, hitY: y1 + dy * bestT };
 }
 
+export interface KinematicsEnvContext {
+  environment: ArenaEnvironmentId;
+  mode: BattleMode;
+  layout: ArenaLayoutPreset;
+  elapsedSec: number;
+  barriers?: EnvBreakableBarrierSnapshot[];
+}
+
 export function integrateBotKinematics(
   b: KinematicBotState,
   input: { throttle: number; strafe: number; speedCapPct: number },
   dt: number,
   pillars: ArenaPillarSpec[],
-  pads: ArenaPadSpec[]
-): { wallSlamDmg: number } {
+  pads: ArenaPadSpec[],
+  envCtx?: KinematicsEnvContext
+): { wallSlamDmg: number; inCryoPool: boolean; brokenBarriers: EnvBreakableBarrierSnapshot[] } {
   const { throttle, strafe, speedCapPct } = input;
+  const env = envCtx?.environment || 'battlebox';
+  const brokenBarriers: EnvBreakableBarrierSnapshot[] = [];
 
   if (b.energy <= 0.5) b.brownout = true;
   else if (b.energy > 18) b.brownout = false;
@@ -107,9 +122,16 @@ export function integrateBotKinematics(
   if (b.boosting) mult *= 1.42;
   if (b.ability.type === 'overdrive_dash' && b.abilityActiveSec > 0) mult *= 1.55;
 
+  const inCryoPool =
+    env === 'cryo_vault' &&
+    Boolean(envCtx) &&
+    getEnvIcePools('cryo_vault', envCtx!.mode).some((pool) => Math.hypot(b.x - pool.x, b.y - pool.y) <= pool.r);
+
+  if (inCryoPool) mult *= 1.12;
+
   if (Math.abs(b.angularVel) > 0.5) {
     b.angle += b.angularVel * dt;
-    b.angularVel *= Math.exp(-8.5 * dt);
+    b.angularVel *= Math.exp((inCryoPool ? -3.2 : -8.5) * dt);
   } else {
     b.angularVel = 0;
   }
@@ -121,20 +143,55 @@ export function integrateBotKinematics(
   const perpY = fwdX;
   const maxSpd = (138 + b.speedStat * 2.15) * mult;
 
+  const fwdGripMult = inCryoPool ? 0.34 : env === 'overgrown_ruin' ? 1.08 : 1.0;
+  const latGripMult = inCryoPool ? 0.14 : env === 'orbital_deck' ? 0.72 : env === 'overgrown_ruin' ? 1.08 : 1.0;
+
   if (b.knockbackLockSec <= 0) {
     const desiredFwd = throttle * maxSpd;
     const desiredLat = strafe * maxSpd;
     const curFwd = b.vx * fwdX + b.vy * fwdY;
     const curLat = b.vx * perpX + b.vy * perpY;
-    const fwdGrip = Math.min(1, (5.8 + b.accelStat * 0.09) * dt);
-    const latGrip = Math.min(1, (4.2 + b.stabilityStat * 0.11) * dt);
+    const fwdGrip = Math.min(1, (5.8 + b.accelStat * 0.09) * fwdGripMult * dt);
+    const latGrip = Math.min(1, (4.2 + b.stabilityStat * 0.11) * latGripMult * dt);
     const nextFwd = curFwd + (desiredFwd - curFwd) * fwdGrip;
     const nextLat = curLat + (desiredLat - curLat) * latGrip;
     b.vx = fwdX * nextFwd + perpX * nextLat;
     b.vy = fwdY * nextFwd + perpY * nextLat;
   } else {
-    b.vx *= Math.pow(0.92, dt * 60);
-    b.vy *= Math.pow(0.92, dt * 60);
+    const decay = inCryoPool ? 0.962 : env === 'orbital_deck' ? 0.945 : 0.92;
+    b.vx *= Math.pow(decay, dt * 60);
+    b.vy *= Math.pow(decay, dt * 60);
+  }
+
+  // Orbital Deck Magnetic Tether Pylons: smooth inward pull + tangential slingshot
+  if (env === 'orbital_deck' && envCtx) {
+    const magPylons = getEnvMagnetPylons('orbital_deck', envCtx.mode, envCtx.layout);
+    for (const mag of magPylons) {
+      const mdx = mag.x - b.x;
+      const mdy = mag.y - b.y;
+      const mdist = Math.hypot(mdx, mdy);
+      if (mdist < mag.pullRadius && mdist > 1) {
+        const strength = (1 - mdist / mag.pullRadius) * (0.75 + 0.35 * Math.sin(envCtx.elapsedSec * 1.6));
+        const nx = mdx / mdist;
+        const ny = mdy / mdist;
+        const massScale = 22 / Math.max(14, b.weightStat);
+        b.vx += (nx * 145 + -ny * mag.polarity * 115) * strength * massScale * dt;
+        b.vy += (ny * 145 + nx * mag.polarity * 115) * strength * massScale * dt;
+      }
+      // Solid pylon core collision
+      const coreMinR = mag.coreRadius + 22;
+      if (mdist < coreMinR && mdist > 0.01) {
+        const nx = -mdx / mdist;
+        const ny = -mdy / mdist;
+        b.x = mag.x + nx * coreMinR;
+        b.y = mag.y + ny * coreMinR;
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn < 0) {
+          b.vx -= 1.5 * vn * nx;
+          b.vy -= 1.5 * vn * ny;
+        }
+      }
+    }
   }
 
   const minBound = ARENA_WALL_MARGIN;
@@ -209,6 +266,56 @@ export function integrateBotKinematics(
     }
   }
 
+  // Solid collision with environment breakable barriers (Cryo crystals / Sandstone ruins)
+  if (envCtx?.barriers) {
+    for (const bar of envCtx.barriers) {
+      if (bar.hp <= 0) continue;
+      const pdx = b.x - bar.x;
+      const pdy = b.y - bar.y;
+      const pdist = Math.hypot(pdx, pdy);
+      const minR = bar.r + 22;
+      if (pdist < minR && pdist > 0.01) {
+        const nx = pdx / pdist;
+        const ny = pdy / pdist;
+        b.x = bar.x + nx * minR;
+        b.y = bar.y + ny * minR;
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn < 0) {
+          const impact = Math.abs(vn);
+          b.vx -= 1.35 * vn * nx;
+          b.vy -= 1.35 * vn * ny;
+          if (impact > 95) {
+            bar.hp = Math.max(0, bar.hp - Math.round(impact * 0.095));
+            if (bar.hp <= 0) brokenBarriers.push(bar);
+          }
+        }
+      }
+    }
+  }
+
+  // Solid collision with Orbital Deck moving armored cargo pods
+  if (env === 'orbital_deck' && envCtx) {
+    const pods = getEnvCargoPods('orbital_deck', envCtx.mode, envCtx.elapsedSec);
+    for (const pod of pods) {
+      const pdx = b.x - pod.x;
+      const pdy = b.y - pod.y;
+      const pdist = Math.hypot(pdx, pdy);
+      const minR = pod.r + 22;
+      if (pdist < minR && pdist > 0.01) {
+        const nx = pdx / pdist;
+        const ny = pdy / pdist;
+        b.x = pod.x + nx * minR;
+        b.y = pod.y + ny * minR;
+        const rvn = (b.vx - pod.vx) * nx + (b.vy - pod.vy) * ny;
+        if (rvn < 0) {
+          b.vx -= 1.55 * rvn * nx;
+          b.vy -= 1.55 * rvn * ny;
+          b.angularVel += (b.vx * -ny + b.vy * nx) * 0.22;
+        }
+      }
+    }
+  }
+
   for (const pad of pads) {
     if (Math.hypot(b.x - pad.x, b.y - pad.y) <= pad.r + 14) {
       if (pad.kind === 'boost') {
@@ -222,7 +329,53 @@ export function integrateBotKinematics(
     }
   }
 
-  return { wallSlamDmg };
+  return { wallSlamDmg, inCryoPool, brokenBarriers };
+}
+
+export interface PressurePlateTriggerOutcome {
+  armedPlates: EnvPressurePlateSnapshot[];
+  triggeredPlates: { plate: EnvPressurePlateSnapshot; hits: { botIndex: number; dmg: number }[] }[];
+}
+
+export function stepPressurePlates(
+  plates: EnvPressurePlateSnapshot[],
+  bots: KinematicBotState[],
+  dt: number
+): PressurePlateTriggerOutcome {
+  const armedPlates: EnvPressurePlateSnapshot[] = [];
+  const triggeredPlates: { plate: EnvPressurePlateSnapshot; hits: { botIndex: number; dmg: number }[] }[] = [];
+
+  for (const pl of plates) {
+    if (pl.cooldownSec > 0) pl.cooldownSec = Math.max(0, pl.cooldownSec - dt);
+    if (pl.armingSec > 0) {
+      pl.armingSec = Math.max(0, pl.armingSec - dt);
+      if (pl.armingSec <= 0) {
+        pl.cooldownSec = 4.2;
+        const hits: { botIndex: number; dmg: number }[] = [];
+        for (let bi = 0; bi < bots.length; bi++) {
+          const tgt = bots[bi];
+          const dist = Math.hypot(tgt.x - pl.x, tgt.y - pl.y);
+          if (dist <= pl.r + 54) {
+            const dmg = Math.round(12 * (1 - tgt.durabilityStat * 0.0025));
+            tgt.hp = Math.max(0, tgt.hp - dmg);
+            const ang = Math.atan2(tgt.y - pl.y, tgt.x - pl.x);
+            tgt.vx = Math.cos(ang) * 290;
+            tgt.vy = Math.sin(ang) * 290;
+            tgt.knockbackLockSec = 0.25;
+            hits.push({ botIndex: bi, dmg });
+          }
+        }
+        triggeredPlates.push({ plate: pl, hits });
+      }
+    } else if (pl.cooldownSec <= 0) {
+      const stepped = bots.some((b) => Math.hypot(b.x - pl.x, b.y - pl.y) <= pl.r + 16);
+      if (stepped) {
+        pl.armingSec = 0.65;
+        armedPlates.push(pl);
+      }
+    }
+  }
+  return { armedPlates, triggeredPlates };
 }
 
 export interface BotCollisionOutcome {

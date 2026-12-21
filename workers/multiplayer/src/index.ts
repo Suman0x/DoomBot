@@ -61,6 +61,12 @@ export default {
       return Response.json({ roomId }, { status: 201, headers });
     }
 
+    if (url.pathname === '/api/rooms' && request.method === 'GET') {
+      const stub = env.MATCHMAKER.getByName('global');
+      const rooms = await stub.getPublicRooms();
+      return Response.json({ rooms }, { headers });
+    }
+
     if (url.pathname === '/ws/matchmaking') {
       const stub = env.MATCHMAKER.getByName('global');
       const forwardHeaders = new Headers(request.headers);

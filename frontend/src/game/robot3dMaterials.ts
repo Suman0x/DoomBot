@@ -14,6 +14,16 @@ export interface ProceduralTextureSet {
   arenaFloorMap: THREE.CanvasTexture;
   arenaFloorBump: THREE.CanvasTexture;
   arenaFloorRoughness: THREE.CanvasTexture;
+  cryoFloorMap: THREE.CanvasTexture;
+  cryoFloorBump: THREE.CanvasTexture;
+  cryoFloorRoughness: THREE.CanvasTexture;
+  orbitalFloorMap: THREE.CanvasTexture;
+  orbitalFloorBump: THREE.CanvasTexture;
+  orbitalFloorRoughness: THREE.CanvasTexture;
+  ruinFloorMap: THREE.CanvasTexture;
+  ruinFloorBump: THREE.CanvasTexture;
+  ruinFloorRoughness: THREE.CanvasTexture;
+  planetMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   dustMoteMap: THREE.CanvasTexture;
   stadiumWallMap: THREE.CanvasTexture;
@@ -580,6 +590,184 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
   stadiumWallMap.wrapS = stadiumWallMap.wrapT = THREE.RepeatWrapping;
   stadiumWallMap.repeat.set(6, 1);
 
+  // 9. Cryo Vault PBR Maps (Insulated Alloy Panels + Rime Frost Veins + Coolant Expansion Joints)
+  const [cfCanvas, cfCtx] = makeCanvas(1024, 1024);
+  const [cbCanvas, cbCtx] = makeCanvas(1024, 1024);
+  const [crCanvas, crCtx] = makeCanvas(512, 512);
+  cfCtx.fillStyle = '#0f2030';
+  cfCtx.fillRect(0, 0, 1024, 1024);
+  cbCtx.fillStyle = '#808080';
+  cbCtx.fillRect(0, 0, 1024, 1024);
+  crCtx.fillStyle = '#5c5c5c';
+  crCtx.fillRect(0, 0, 512, 512);
+  for (let ty = 0; ty < 4; ty++) {
+    for (let tx = 0; tx < 4; tx++) {
+      const shade = 20 + ((tx * 7 + ty * 3) % 10);
+      cfCtx.fillStyle = `rgb(${shade + 4}, ${shade + 22}, ${shade + 42})`;
+      cfCtx.fillRect(tx * 256 + 4, ty * 256 + 4, 248, 248);
+      cfCtx.strokeStyle = '#1e3a52';
+      cfCtx.lineWidth = 5;
+      cfCtx.strokeRect(tx * 256 + 3, ty * 256 + 3, 250, 250);
+      cbCtx.strokeStyle = '#242424';
+      cbCtx.lineWidth = 7;
+      cbCtx.strokeRect(tx * 256 + 3, ty * 256 + 3, 250, 250);
+      // Frost crystal rime streaks along corners
+      for (let k = 0; k < 22; k++) {
+        const fx = tx * 256 + (k % 2 === 0 ? 12 + Math.random() * 80 : 164 + Math.random() * 80);
+        const fy = ty * 256 + (k < 11 ? 12 + Math.random() * 80 : 164 + Math.random() * 80);
+        cfCtx.fillStyle = 'rgba(186, 230, 253, 0.14)';
+        cfCtx.fillRect(fx, fy, 12 + Math.random() * 24, 2);
+      }
+      // Coolant expansion vent slots
+      cfCtx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      cfCtx.fillRect(tx * 256 + 96, ty * 256 + 124, 64, 6);
+      cbCtx.fillStyle = '#383838';
+      cbCtx.fillRect(tx * 256 + 96, ty * 256 + 124, 64, 6);
+    }
+  }
+  for (let i = 0; i < 650; i++) {
+    const rx = Math.random() * 512;
+    const ry = Math.random() * 512;
+    crCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(25,25,25,0.22)';
+    crCtx.fillRect(rx, ry, 18 + Math.random() * 34, 4);
+  }
+  const cryoFloorMap = new THREE.CanvasTexture(cfCanvas);
+  cryoFloorMap.colorSpace = THREE.SRGBColorSpace;
+  cryoFloorMap.wrapS = cryoFloorMap.wrapT = THREE.RepeatWrapping;
+  cryoFloorMap.repeat.set(3, 2);
+  cryoFloorMap.anisotropy = 8;
+  const cryoFloorBump = new THREE.CanvasTexture(cbCanvas);
+  cryoFloorBump.wrapS = cryoFloorBump.wrapT = THREE.RepeatWrapping;
+  cryoFloorBump.repeat.set(3, 2);
+  const cryoFloorRoughness = new THREE.CanvasTexture(crCanvas);
+  cryoFloorRoughness.wrapS = cryoFloorRoughness.wrapT = THREE.RepeatWrapping;
+  cryoFloorRoughness.repeat.set(2, 2);
+
+  // 10. Orbital Deck PBR Maps (Titanium Honeycomb Heat-Shield Tiles + Docking Stencils)
+  const [ofCanvas, ofCtx] = makeCanvas(1024, 1024);
+  const [obCanvas, obCtx] = makeCanvas(1024, 1024);
+  const [orCanvas, orCtx] = makeCanvas(512, 512);
+  ofCtx.fillStyle = '#11161f';
+  ofCtx.fillRect(0, 0, 1024, 1024);
+  obCtx.fillStyle = '#7e7e7e';
+  obCtx.fillRect(0, 0, 1024, 1024);
+  orCtx.fillStyle = '#6c6c6c';
+  orCtx.fillRect(0, 0, 512, 512);
+  const hexTile = 128;
+  for (let py = 0; py < 8; py++) {
+    for (let px = 0; px < 8; px++) {
+      const alt = (px + py) % 2 === 0;
+      const baseV = alt ? 26 : 33;
+      ofCtx.fillStyle = `rgb(${baseV}, ${baseV + 5}, ${baseV + 13})`;
+      ofCtx.fillRect(px * hexTile + 2, py * hexTile + 2, hexTile - 4, hexTile - 4);
+      ofCtx.strokeStyle = '#070a0f';
+      ofCtx.lineWidth = 3;
+      ofCtx.strokeRect(px * hexTile + 1, py * hexTile + 1, hexTile - 2, hexTile - 2);
+      obCtx.strokeStyle = '#262626';
+      obCtx.lineWidth = 4;
+      obCtx.strokeRect(px * hexTile + 1, py * hexTile + 1, hexTile - 2, hexTile - 2);
+      // Recessed micro-rivets
+      [
+        [10, 10],
+        [hexTile - 10, 10],
+        [10, hexTile - 10],
+        [hexTile - 10, hexTile - 10],
+      ].forEach(([rx, ry]) => {
+        obCtx.fillStyle = '#d2d2d2';
+        obCtx.fillRect(px * hexTile + rx - 2, py * hexTile + ry - 2, 4, 4);
+      });
+      if ((px + py * 3) % 7 === 0) {
+        ofCtx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+        ofCtx.fillRect(px * hexTile + 16, py * hexTile + hexTile - 18, hexTile - 32, 4);
+      }
+      orCtx.fillStyle = alt ? '#555555' : '#858585';
+      orCtx.fillRect(px * 64 + 1, py * 64 + 1, 62, 62);
+    }
+  }
+  const orbitalFloorMap = new THREE.CanvasTexture(ofCanvas);
+  orbitalFloorMap.colorSpace = THREE.SRGBColorSpace;
+  orbitalFloorMap.wrapS = orbitalFloorMap.wrapT = THREE.RepeatWrapping;
+  orbitalFloorMap.repeat.set(3, 2);
+  orbitalFloorMap.anisotropy = 8;
+  const orbitalFloorBump = new THREE.CanvasTexture(obCanvas);
+  orbitalFloorBump.wrapS = orbitalFloorBump.wrapT = THREE.RepeatWrapping;
+  orbitalFloorBump.repeat.set(3, 2);
+  const orbitalFloorRoughness = new THREE.CanvasTexture(orCanvas);
+  orbitalFloorRoughness.wrapS = orbitalFloorRoughness.wrapT = THREE.RepeatWrapping;
+  orbitalFloorRoughness.repeat.set(3, 2);
+
+  // 11. Jungle Ruin PBR Maps (Weathered Flagstone Blocks, Eroded Mortar & Moss Crevices)
+  const [rfCanvas, rfCtx] = makeCanvas(1024, 1024);
+  const [rbCanvas, rbCtx] = makeCanvas(1024, 1024);
+  const [rrCanvas, rrCtx] = makeCanvas(512, 512);
+  rfCtx.fillStyle = '#3c3123';
+  rfCtx.fillRect(0, 0, 1024, 1024);
+  rbCtx.fillStyle = '#303030';
+  rbCtx.fillRect(0, 0, 1024, 1024);
+  rrCtx.fillStyle = '#c8c8c8';
+  rrCtx.fillRect(0, 0, 512, 512);
+  const rowH = 128;
+  for (let row = 0; row < 8; row++) {
+    const offset = row % 2 === 0 ? 0 : 96;
+    for (let col = -1; col < 6; col++) {
+      const bx = col * 192 + offset;
+      const by = row * rowH;
+      const warm = 92 + ((row * 11 + col * 17) % 24);
+      rfCtx.fillStyle = `rgb(${warm + 18}, ${warm + 4}, ${warm - 22})`;
+      rfCtx.fillRect(bx + 5, by + 5, 182, rowH - 10);
+      rbCtx.fillStyle = '#a8a8a8';
+      rbCtx.fillRect(bx + 5, by + 5, 182, rowH - 10);
+      // Stone grain speckles & chisel pits
+      for (let g = 0; g < 36; g++) {
+        const sx = bx + 10 + Math.random() * 164;
+        const sy = by + 10 + Math.random() * (rowH - 22);
+        rfCtx.fillStyle = g % 2 === 0 ? 'rgba(42,30,18,0.28)' : 'rgba(222,196,154,0.16)';
+        rfCtx.fillRect(sx, sy, 4 + Math.random() * 10, 3 + Math.random() * 6);
+        rbCtx.fillStyle = g % 2 === 0 ? '#686868' : '#cecece';
+        rbCtx.fillRect(sx, sy, 4 + Math.random() * 8, 3);
+      }
+      // Moss creeping from mortar joints
+      if ((row + col) % 3 === 0) {
+        rfCtx.fillStyle = 'rgba(63, 98, 42, 0.62)';
+        rfCtx.fillRect(bx + 2, by + 2, 46 + Math.random() * 38, 12);
+        rfCtx.fillRect(bx + 2, by + 2, 12, 34 + Math.random() * 36);
+      }
+    }
+  }
+  const ruinFloorMap = new THREE.CanvasTexture(rfCanvas);
+  ruinFloorMap.colorSpace = THREE.SRGBColorSpace;
+  ruinFloorMap.wrapS = ruinFloorMap.wrapT = THREE.RepeatWrapping;
+  ruinFloorMap.repeat.set(3, 2);
+  ruinFloorMap.anisotropy = 8;
+  const ruinFloorBump = new THREE.CanvasTexture(rbCanvas);
+  ruinFloorBump.wrapS = ruinFloorBump.wrapT = THREE.RepeatWrapping;
+  ruinFloorBump.repeat.set(3, 2);
+  const ruinFloorRoughness = new THREE.CanvasTexture(rrCanvas);
+  ruinFloorRoughness.wrapS = ruinFloorRoughness.wrapT = THREE.RepeatWrapping;
+  ruinFloorRoughness.repeat.set(3, 2);
+
+  // 12. Exoplanet Surface & Cloud Limb Texture (Orbital Deck Horizon)
+  const [plCanvas, plCtx] = makeCanvas(512, 256);
+  const plGrad = plCtx.createLinearGradient(0, 0, 0, 256);
+  plGrad.addColorStop(0, '#0c2748');
+  plGrad.addColorStop(0.5, '#0f3860');
+  plGrad.addColorStop(1, '#081a32');
+  plCtx.fillStyle = plGrad;
+  plCtx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 42; i++) {
+    plCtx.fillStyle = i % 3 === 0 ? 'rgba(52, 92, 74, 0.42)' : 'rgba(96, 134, 152, 0.24)';
+    plCtx.beginPath();
+    plCtx.ellipse(Math.random() * 512, 36 + Math.random() * 184, 24 + Math.random() * 64, 10 + Math.random() * 24, 0.2, 0, Math.PI * 2);
+    plCtx.fill();
+  }
+  for (let c = 0; c < 64; c++) {
+    plCtx.fillStyle = 'rgba(226, 242, 255, 0.22)';
+    plCtx.fillRect(Math.random() * 512, Math.random() * 256, 36 + Math.random() * 88, 3 + Math.random() * 5);
+  }
+  const planetMap = new THREE.CanvasTexture(plCanvas);
+  planetMap.colorSpace = THREE.SRGBColorSpace;
+  planetMap.wrapS = THREE.RepeatWrapping;
+
   return {
     carbonBump,
     brushedBump,
@@ -594,6 +782,16 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
     arenaFloorMap,
     arenaFloorBump,
     arenaFloorRoughness,
+    cryoFloorMap,
+    cryoFloorBump,
+    cryoFloorRoughness,
+    orbitalFloorMap,
+    orbitalFloorBump,
+    orbitalFloorRoughness,
+    ruinFloorMap,
+    ruinFloorBump,
+    ruinFloorRoughness,
+    planetMap,
     contactShadowMap,
     dustMoteMap,
     stadiumWallMap,
@@ -611,6 +809,16 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
       arenaFloorMap.dispose();
       arenaFloorBump.dispose();
       arenaFloorRoughness.dispose();
+      cryoFloorMap.dispose();
+      cryoFloorBump.dispose();
+      cryoFloorRoughness.dispose();
+      orbitalFloorMap.dispose();
+      orbitalFloorBump.dispose();
+      orbitalFloorRoughness.dispose();
+      ruinFloorMap.dispose();
+      ruinFloorBump.dispose();
+      ruinFloorRoughness.dispose();
+      planetMap.dispose();
       contactShadowMap.dispose();
       dustMoteMap.dispose();
       stadiumWallMap.dispose();

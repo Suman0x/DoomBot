@@ -2,18 +2,26 @@ import { describe, it, expect } from 'vitest';
 import {
   ARENA_CENTER_X,
   ARENA_CENTER_Y,
+  ARENA_ENVIRONMENTS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  applyMpPlayerInput,
   BATTLE_ABILITY_SPECS,
   createMpPlayerState,
   createMpRoomState,
   getArenaLayoutGeometry,
+  getEnvCargoPods,
+  getEnvIcePools,
   integrateBotKinematics,
+  normalizeArenaEnvironment,
   performMpAttack,
+  restoreMpRoomInterpreters,
+  sanitizeMpRoom,
   SPAWN_P1,
   SPAWN_P2,
   stepMpSimulation,
   SUMO_INITIAL_RADIUS,
+  updateMpRoomSettings,
 } from '@doombot/shared';
 
 describe('50% Expanded Battle Arena & Shared Simulation Engine', () => {
@@ -108,5 +116,104 @@ describe('50% Expanded Battle Arena & Shared Simulation Engine', () => {
     expect(room2.players[0].overchargeSec).toBeGreaterThan(0);
     const atk = performMpAttack(room2, 'u1');
     expect(atk.ok).toBe(true);
+  });
+
+  it('supports layout propagation, input seq & peakSpeed telemetry, interpreter recovery, and 0.45s pulverizer telegraph', () => {
+    const p1 = createMpPlayerState(
+      { connectionId: 'c1', userId: 'u1', username: 'One', robotId: 'r1', robotName: 'Alpha' },
+      null,
+      0
+    );
+    const p2 = createMpPlayerState(
+      { connectionId: 'c2', userId: 'u2', username: 'Two', robotId: 'r2', robotName: 'Beta' },
+      null,
+      1
+    );
+    const room = createMpRoomState('LAYOUT1', 'last_standing', [p1, p2], 'hazard_cross');
+    expect(room.layout).toBe('hazard_cross');
+
+    updateMpRoomSettings(room, { mode: 'king_of_arena', layout: 'standard' });
+    expect(room.mode).toBe('king_of_arena');
+    expect(room.layout).toBe('standard');
+
+    // Simulate DO hibernation snapshot restoration stripping interpreter instances
+    room.players[0].interpreter = null as any;
+    restoreMpRoomInterpreters(room);
+    expect(room.players[0].interpreter).toBeTruthy();
+
+    room.status = 'running';
+    applyMpPlayerInput(room, 'u1', { throttle: 1, turn: 0, boost: true, seq: 42 });
+    const simPre = stepMpSimulation(room, 0.05);
+    expect(simPre).toBeDefined();
+
+    // Position P1 directly over standard-layout pulverizer (375, 102)
+    room.players[0].x = 375;
+    room.players[0].y = 102;
+    room.players[0].vx = 0;
+    room.players[0].vy = 0;
+
+    const armStep = stepMpSimulation(room, 0.05);
+    expect(armStep.events.some((e) => e.type === 'pulverizer_arm')).toBe(true);
+
+    let slammed = false;
+    for (let i = 0; i < 12; i++) {
+      const s = stepMpSimulation(room, 0.05);
+      if (s.events.some((e) => e.type === 'pulverizer_slam')) {
+        slammed = true;
+        break;
+      }
+    }
+    expect(slammed).toBe(true);
+
+    const snap = sanitizeMpRoom(room, true);
+    expect(snap.layout).toBe('standard');
+    expect(snap.players[0].lastInputSeq).toBe(42);
+    expect(typeof snap.players[0].peakSpeed).toBe('number');
+    expect(snap.players[0].peakSpeed).toBeGreaterThanOrEqual(0);
+    expect(typeof snap.players[0].energyEfficiency).toBe('number');
+  });
+
+  it('simulates Cryo Vault, Orbital Deck, and Jungle Ruin mechanics across physics & MP rooms', () => {
+    expect(ARENA_ENVIRONMENTS.map((e) => e.id)).toEqual(['battlebox', 'cryo_vault', 'orbital_deck', 'overgrown_ruin']);
+    expect(normalizeArenaEnvironment('cyber')).toBe('battlebox');
+    expect(normalizeArenaEnvironment('cryo_vault')).toBe('cryo_vault');
+
+    // Cryo Vault: ice pools + shatterable crystal barriers + burn quench
+    const p1 = createMpPlayerState({ connectionId: 'c1', userId: 'u1', username: 'Cryo1', robotId: 'r1', robotName: 'Ice' }, null, 0);
+    const p2 = createMpPlayerState({ connectionId: 'c2', userId: 'u2', username: 'Cryo2', robotId: 'r2', robotName: 'Rime' }, null, 1);
+    const cryoRoom = createMpRoomState('CRYO1', 'last_standing', [p1, p2], 'standard', 'cryo_vault');
+    cryoRoom.status = 'running';
+    const icePool = getEnvIcePools('cryo_vault', 'last_standing')[0];
+    cryoRoom.players[0].x = icePool.x;
+    cryoRoom.players[0].y = icePool.y;
+    cryoRoom.players[0].burnSec = 3.0;
+    const cryoSnap = sanitizeMpRoom(cryoRoom, true);
+    expect(cryoSnap.environment).toBe('cryo_vault');
+    expect(cryoSnap.envBarriers?.length).toBeGreaterThan(0);
+
+    stepMpSimulation(cryoRoom, 0.05);
+    expect(cryoRoom.players[0].burnSec).toBeLessThan(2.9);
+
+    // Orbital Deck: cargo pod orbits deterministically
+    const podsT0 = getEnvCargoPods('orbital_deck', 'last_standing', 0);
+    const podsT2 = getEnvCargoPods('orbital_deck', 'last_standing', 2);
+    expect(podsT0.length).toBe(2);
+    expect(Math.hypot(podsT2[0].x - podsT0[0].x, podsT2[0].y - podsT0[0].y)).toBeGreaterThan(20);
+
+    // Overgrown Ruin: pressure plate 0.65s wind-up -> plate_arm -> plate_trigger
+    const ruinRoom = createMpRoomState('RUIN1', 'last_standing', [p1, p2], 'standard', 'overgrown_ruin');
+    ruinRoom.status = 'running';
+    ruinRoom.players[0].x = ARENA_CENTER_X;
+    ruinRoom.players[0].y = ARENA_CENTER_Y;
+    const armEv = stepMpSimulation(ruinRoom, 0.05);
+    expect(armEv.events.some((e) => e.type === 'plate_arm')).toBe(true);
+    let exploded = false;
+    for (let i = 0; i < 16; i++) {
+      if (stepMpSimulation(ruinRoom, 0.05).events.some((e) => e.type === 'plate_trigger')) {
+        exploded = true;
+        break;
+      }
+    }
+    expect(exploded).toBe(true);
   });
 });

@@ -1,6 +1,10 @@
 import {
+  ArenaEnvironmentId,
+  ArenaLayoutPreset,
   BattleMode,
   CompiledRobotProgram,
+  EnvBreakableBarrierSnapshot,
+  EnvPressurePlateSnapshot,
   MpRoomSnapshot,
   PlacedComponent,
   RobotAppearance,
@@ -17,8 +21,13 @@ import {
   CTF_CAPTURE_X_MAX,
   CTF_CAPTURE_X_MIN,
   getArenaLayoutGeometry,
+  getEnvBreakableBarriers,
+  getEnvCargoPods,
+  getEnvMagnetPylons,
+  getEnvPressurePlates,
   KING_ZONE_RADIUS,
   LAST_STANDING_SD_SHRINK_PER_SEC,
+  normalizeArenaEnvironment,
   SPAWN_P1,
   SPAWN_P2,
   SUMO_INITIAL_RADIUS,
@@ -32,6 +41,7 @@ import {
   relativeBearingDeg,
   resolveBotToBotCollision,
   segmentBlockedByPillar,
+  stepPressurePlates,
 } from './battlePhysics';
 import { SafeRobotInterpreter } from './robotInterpreter';
 
@@ -108,6 +118,8 @@ export interface MpPlayerState {
   damageTaken: number;
   collisions: number;
   abilitiesUsed: number;
+  peakSpeed: number;
+  lastInputSeq: number;
   inputThrottle: number;
   inputTurn: number;
   inputStrafe: number;
@@ -117,6 +129,8 @@ export interface MpPlayerState {
 export interface MpRoomState {
   roomId: string;
   mode: BattleMode;
+  layout: ArenaLayoutPreset;
+  environment: ArenaEnvironmentId;
   status: 'lobby' | 'countdown' | 'running' | 'finished';
   countdownSec: number;
   players: MpPlayerState[];
@@ -125,6 +139,9 @@ export interface MpRoomState {
   repairCrate: { x: number; y: number; kind?: 'repair' | 'overcharge' } | null;
   nextCrateKind?: 'repair' | 'overcharge';
   nextCrateTimer: number;
+  pulverizersState?: Record<string, { armingSec: number; cooldownSec: number }>;
+  envBarriers?: EnvBreakableBarrierSnapshot[];
+  envPlates?: EnvPressurePlateSnapshot[];
   elapsedSec: number;
   sumoRadius: number;
   flagPos: { x: number; y: number };
@@ -191,10 +208,10 @@ export function createMpPlayerState(
     components,
     appearance: dbRobot?.appearance,
     controlMode: input.controlMode === 'autonomous' ? 'autonomous' : 'manual',
-    speedStat: dbRobot?.stats.speed ?? input.speed ?? 50,
+    speedStat: dbRobot?.stats.speed ?? 50,
     accelStat: dbRobot?.stats.acceleration ?? dbRobot?.stats.speed ?? 50,
-    durabilityStat: dbRobot?.stats.durability ?? input.durability ?? 50,
-    stabilityStat: dbRobot?.stats.stability ?? input.stability ?? 50,
+    durabilityStat: dbRobot?.stats.durability ?? 50,
+    stabilityStat: dbRobot?.stats.stability ?? 50,
     weightStat: dbRobot?.stats.weight ?? 15,
     maxEnergy: Math.max(100, dbRobot?.stats.batteryCapacity ?? 180),
     sensorRange: dbRobot?.stats.sensorRange ?? 140,
@@ -242,6 +259,8 @@ export function createMpPlayerState(
     damageTaken: 0,
     collisions: 0,
     abilitiesUsed: 0,
+    peakSpeed: 0,
+    lastInputSeq: 0,
     inputThrottle: 0,
     inputTurn: 0,
     inputStrafe: 0,
@@ -249,10 +268,48 @@ export function createMpPlayerState(
   };
 }
 
-export function createMpRoomState(roomId: string, mode: BattleMode, initialPlayers: MpPlayerState[]): MpRoomState {
+function buildInitialEnvBarriers(
+  env: ArenaEnvironmentId,
+  mode: BattleMode,
+  layout: ArenaLayoutPreset
+): EnvBreakableBarrierSnapshot[] {
+  return getEnvBreakableBarriers(env, mode, layout).map((b) => ({
+    id: b.id,
+    x: b.x,
+    y: b.y,
+    r: b.r,
+    hp: b.maxHp,
+    maxHp: b.maxHp,
+    kind: b.kind,
+  }));
+}
+
+function buildInitialEnvPlates(env: ArenaEnvironmentId, mode: BattleMode): EnvPressurePlateSnapshot[] {
+  return getEnvPressurePlates(env, mode).map((p) => ({
+    id: p.id,
+    x: p.x,
+    y: p.y,
+    r: p.r,
+    armingSec: 0,
+    cooldownSec: 0,
+  }));
+}
+
+export function createMpRoomState(
+  roomId: string,
+  mode: BattleMode,
+  initialPlayers: MpPlayerState[],
+  layout: ArenaLayoutPreset = 'standard',
+  environment: ArenaEnvironmentId = 'battlebox'
+): MpRoomState {
+  const m = mode || 'last_standing';
+  const l = layout || 'standard';
+  const env = normalizeArenaEnvironment(environment);
   return {
     roomId,
-    mode: mode || 'last_standing',
+    mode: m,
+    layout: l,
+    environment: env,
     status: 'lobby',
     countdownSec: 0,
     players: initialPlayers,
@@ -261,6 +318,9 @@ export function createMpRoomState(roomId: string, mode: BattleMode, initialPlaye
     repairCrate: null,
     nextCrateKind: 'repair',
     nextCrateTimer: 10,
+    pulverizersState: {},
+    envBarriers: buildInitialEnvBarriers(env, m, l),
+    envPlates: buildInitialEnvPlates(env, m),
     elapsedSec: 0,
     sumoRadius: SUMO_INITIAL_RADIUS,
     flagPos: { x: ARENA_CENTER_X, y: ARENA_CENTER_Y },
@@ -268,6 +328,83 @@ export function createMpRoomState(roomId: string, mode: BattleMode, initialPlaye
     collisionCooldown: 0,
     logs: [],
   };
+}
+
+export function updateMpPlayerRobot(
+  room: MpRoomState,
+  userId: string,
+  dbRobot: RobotDesign | null,
+  fallbackId: string,
+  fallbackName: string
+): MpPlayerState | null {
+  if (room.status !== 'lobby') return null;
+  const p = room.players.find((pl) => pl.userId === userId);
+  if (!p) return null;
+  const chassisType = dbRobot?.chassisType || 'body_basic';
+  const components = dbRobot?.components || [];
+  const ability = resolveRobotAbility(chassisType, components);
+  const loadout = resolveRobotLoadout(chassisType, components);
+  p.robotId = dbRobot?.id || fallbackId;
+  p.robotName = dbRobot?.name || fallbackName || 'DoomBot';
+  p.chassisType = chassisType;
+  p.components = components;
+  p.appearance = dbRobot?.appearance;
+  p.speedStat = dbRobot?.stats.speed ?? 50;
+  p.accelStat = dbRobot?.stats.acceleration ?? dbRobot?.stats.speed ?? 50;
+  p.durabilityStat = dbRobot?.stats.durability ?? 50;
+  p.stabilityStat = dbRobot?.stats.stability ?? 50;
+  p.weightStat = dbRobot?.stats.weight ?? 15;
+  p.maxEnergy = Math.max(100, dbRobot?.stats.batteryCapacity ?? 180);
+  p.sensorRange = dbRobot?.stats.sensorRange ?? 140;
+  p.hasFrontArmor = components.some(
+    (c) =>
+      c.componentId === 'add_armor_plate' ||
+      c.componentId === 'sensor_touch' ||
+      c.componentId === 'add_plasma_shield' ||
+      c.componentId === 'add_hydraulic_ram'
+  );
+  p.ability = ability;
+  p.weapon = loadout.primary;
+  p.secondaryWeapon = loadout.secondary;
+  p.compiledProgram = dbRobot?.program?.compiled || FALLBACK_PROGRAM;
+  p.ready = false;
+  return p;
+}
+
+export function updateMpRoomSettings(
+  room: MpRoomState,
+  settings: { mode?: BattleMode; layout?: ArenaLayoutPreset; environment?: ArenaEnvironmentId }
+): void {
+  if (room.status !== 'lobby') return;
+  if (settings.mode && ['last_standing', 'sumo', 'king_of_arena', 'capture_flag'].includes(settings.mode)) {
+    room.mode = settings.mode;
+  }
+  if (settings.layout && ['standard', 'open_pit', 'hazard_cross'].includes(settings.layout)) {
+    room.layout = settings.layout;
+  }
+  if (settings.environment) {
+    room.environment = normalizeArenaEnvironment(settings.environment);
+  }
+  room.envBarriers = buildInitialEnvBarriers(room.environment || 'battlebox', room.mode, room.layout || 'standard');
+  room.envPlates = buildInitialEnvPlates(room.environment || 'battlebox', room.mode);
+  room.players.forEach((p) => {
+    p.ready = false;
+  });
+}
+
+export function restoreMpRoomInterpreters(room: MpRoomState): void {
+  if (!room.layout) room.layout = 'standard';
+  room.environment = normalizeArenaEnvironment(room.environment);
+  if (!room.pulverizersState) room.pulverizersState = {};
+  if (!room.envBarriers) room.envBarriers = buildInitialEnvBarriers(room.environment, room.mode, room.layout);
+  if (!room.envPlates) room.envPlates = buildInitialEnvPlates(room.environment, room.mode);
+  for (const p of room.players) {
+    if (typeof p.peakSpeed !== 'number') p.peakSpeed = 0;
+    if (typeof p.lastInputSeq !== 'number') p.lastInputSeq = 0;
+    if (!p.interpreter) {
+      p.interpreter = new SafeRobotInterpreter(p.compiledProgram || FALLBACK_PROGRAM);
+    }
+  }
 }
 
 export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1): void {
@@ -283,6 +420,8 @@ export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1): void {
   p.damageTaken = 0;
   p.collisions = 0;
   p.abilitiesUsed = 0;
+  p.peakSpeed = 0;
+  p.lastInputSeq = 0;
   p.hasFlag = false;
   p.abilityCooldownSec = 0;
   p.abilityActiveSec = 0;
@@ -323,6 +462,10 @@ export function resetRoomForRematch(room: MpRoomState): void {
   room.repairCrate = null;
   room.nextCrateKind = 'repair';
   room.nextCrateTimer = 10;
+  room.pulverizersState = {};
+  room.environment = normalizeArenaEnvironment(room.environment);
+  room.envBarriers = buildInitialEnvBarriers(room.environment, room.mode, room.layout || 'standard');
+  room.envPlates = buildInitialEnvPlates(room.environment, room.mode);
   room.collisionCooldown = 0;
   room.winnerIndex = undefined;
   room.forfeitReason = undefined;
@@ -337,6 +480,8 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
   return {
     roomId: room.roomId,
     mode: room.mode,
+    layout: room.layout || 'standard',
+    environment: normalizeArenaEnvironment(room.environment),
     status: room.status,
     countdownSec: room.countdownSec,
     elapsedSec: Number(room.elapsedSec.toFixed(2)),
@@ -354,6 +499,8 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
       angle: Math.round((Math.atan2(pr.vy, pr.vx) * 180) / Math.PI),
       kind: pr.kind || (pr.isHoming ? 'missile' : 'plasma'),
     })),
+    envBarriers: room.envBarriers?.map((b) => ({ ...b })),
+    envPlates: room.envPlates?.map((pl) => ({ ...pl })),
     logs: room.logs.slice(-10),
     winnerIndex: room.winnerIndex,
     forfeitReason: room.forfeitReason,
@@ -401,6 +548,9 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
       damageTaken: Math.round(p.damageTaken),
       collisions: p.collisions,
       abilitiesUsed: p.abilitiesUsed,
+      peakSpeed: Math.round(p.peakSpeed || 0),
+      energyEfficiency: Math.round(Math.min(100, Math.max(10, p.energy + (p.hp > 0 ? 15 : 0)))),
+      lastInputSeq: p.lastInputSeq || 0,
     })),
   };
 }
@@ -408,7 +558,7 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
 export function applyMpPlayerInput(
   room: MpRoomState,
   userId: string,
-  payload: { throttle: number; turn: number; strafe?: number; boost?: boolean; aimAngle?: number }
+  payload: { throttle: number; turn: number; strafe?: number; boost?: boolean; aimAngle?: number; seq?: number }
 ): void {
   if (room.status !== 'running') return;
   const p = room.players.find((pl) => pl.userId === userId);
@@ -417,6 +567,9 @@ export function applyMpPlayerInput(
   p.inputTurn = Math.max(-1, Math.min(1, Number(payload.turn) || 0));
   p.inputStrafe = Math.max(-1, Math.min(1, Number(payload.strafe) || 0));
   p.inputBoost = Boolean(payload.boost);
+  if (typeof payload.seq === 'number' && Number.isFinite(payload.seq) && payload.seq > (p.lastInputSeq || 0)) {
+    p.lastInputSeq = Math.floor(payload.seq);
+  }
   if (typeof payload.aimAngle === 'number' && Number.isFinite(payload.aimAngle)) {
     p.angle = clampAngleDelta(p.angle, payload.aimAngle, 35);
   }
@@ -495,7 +648,7 @@ export function performMpAttack(
 
   const rad = (actor.angle * Math.PI) / 180;
   const ownerIndex: 0 | 1 = idx === 0 ? 0 : 1;
-  const { pillars } = getArenaLayoutGeometry(room.mode);
+  const { pillars } = getArenaLayoutGeometry(room.mode, room.layout || 'standard');
 
   if (wSpec.recoilSpeed) {
     const massScale = 18 / Math.max(15, actor.weightStat);
@@ -731,7 +884,7 @@ export function stepMpSimulation(
   room.elapsedSec += dt;
   if (room.collisionCooldown > 0) room.collisionCooldown = Math.max(0, room.collisionCooldown - dt);
 
-  const { pillars, pads, saws, flippers, pulverizers } = getArenaLayoutGeometry(room.mode);
+  const { pillars, pads, saws, flippers, pulverizers } = getArenaLayoutGeometry(room.mode, room.layout || 'standard');
   const distToEnemy = Math.hypot(p2.x - p1.x, p2.y - p1.y);
 
   for (let i = 0; i < 2; i++) {
@@ -793,7 +946,23 @@ export function stepMpSimulation(
       }
     }
 
-    const { wallSlamDmg } = integrateBotKinematics(p, { throttle, strafe, speedCapPct: speedCap }, dt, pillars, pads);
+    const envId = normalizeArenaEnvironment(room.environment);
+    const kinOut = integrateBotKinematics(p, { throttle, strafe, speedCapPct: speedCap }, dt, pillars, pads, {
+      environment: envId,
+      mode: room.mode,
+      layout: room.layout || 'standard',
+      elapsedSec: room.elapsedSec,
+      barriers: room.envBarriers,
+    });
+    const { wallSlamDmg, inCryoPool, brokenBarriers } = kinOut;
+    if (inCryoPool && p.burnSec > 0) {
+      p.burnSec = Math.max(0, p.burnSec - dt * 2.5);
+    }
+    for (const br of brokenBarriers) {
+      events.push({ type: 'barrier_break', x: br.x, y: br.y, label: br.kind === 'cryo_crystal' ? 'ICE SHATTERED!' : 'RUIN COLLAPSED!' });
+    }
+    const curSpd = Math.hypot(p.vx, p.vy);
+    if (curSpd > (p.peakSpeed || 0)) p.peakSpeed = Math.round(curSpd);
     if (wallSlamDmg > 0) {
       p.damageTaken += wallSlamDmg;
       opp.damageDealt += wallSlamDmg;
@@ -823,25 +992,6 @@ export function stepMpSimulation(
       }
     }
 
-    if (p.pulverizerCooldownSec <= 0) {
-      for (const pv of pulverizers) {
-        if (Math.hypot(p.x - pv.x, p.y - pv.y) <= pv.r + 16) {
-          p.pulverizerCooldownSec = 2.6;
-          const pDmg = 16 * (1 - p.durabilityStat * 0.003);
-          p.hp = Math.max(0, p.hp - pDmg);
-          p.damageTaken += pDmg;
-          opp.damageDealt += pDmg;
-          opp.score += 65;
-          const kAng = Math.atan2(ARENA_CENTER_Y - pv.y, ARENA_CENTER_X - pv.x);
-          p.vx = Math.cos(kAng) * 260;
-          p.vy = Math.sin(kAng) * 260;
-          p.knockbackLockSec = 0.28;
-          events.push({ type: 'collision', x: pv.x, y: pv.y, label: `PULVERIZED -${Math.round(pDmg)}` });
-          break;
-        }
-      }
-    }
-
     if (p.flipperCooldownSec <= 0) {
       for (const fl of flippers) {
         if (Math.hypot(p.x - fl.x, p.y - fl.y) <= fl.r + 16) {
@@ -856,6 +1006,65 @@ export function stepMpSimulation(
       }
     }
   }
+
+  // Telegraphed Corner Hydraulic Pulverizers (0.45s arming wind-up matching local mode)
+  if (!room.pulverizersState) room.pulverizersState = {};
+  for (const pv of pulverizers) {
+    const key = `${pv.x}_${pv.y}`;
+    const st = (room.pulverizersState[key] ??= { armingSec: 0, cooldownSec: 0 });
+    if (st.cooldownSec > 0) st.cooldownSec = Math.max(0, st.cooldownSec - dt);
+    if (st.armingSec > 0) {
+      st.armingSec = Math.max(0, st.armingSec - dt);
+      if (st.armingSec <= 0) {
+        st.cooldownSec = 2.6;
+        events.push({ type: 'pulverizer_slam', x: pv.x, y: pv.y });
+        for (let bi = 0; bi < 2; bi++) {
+          const tgt = room.players[bi];
+          const opp = room.players[1 - bi];
+          if (Math.hypot(tgt.x - pv.x, tgt.y - pv.y) <= pv.r + 18) {
+            const pDmg = 16 * (1 - tgt.durabilityStat * 0.003);
+            tgt.hp = Math.max(0, tgt.hp - pDmg);
+            tgt.damageTaken += pDmg;
+            opp.damageDealt += pDmg;
+            opp.score += 65;
+            const kAng = Math.atan2(ARENA_CENTER_Y - pv.y, ARENA_CENTER_X - pv.x);
+            tgt.vx = Math.cos(kAng) * 260;
+            tgt.vy = Math.sin(kAng) * 260;
+            tgt.knockbackLockSec = 0.28;
+            events.push({ type: 'collision', x: Math.round(tgt.x), y: Math.round(tgt.y), label: `PULVERIZED -${Math.round(pDmg)}` });
+          }
+        }
+      }
+    } else if (st.cooldownSec <= 0) {
+      const triggered = room.players.some((tgt) => Math.hypot(tgt.x - pv.x, tgt.y - pv.y) <= pv.r + 16);
+      if (triggered) {
+        st.armingSec = 0.45;
+        events.push({ type: 'pulverizer_arm', x: pv.x, y: pv.y, label: 'CRUSHER!' });
+      }
+    }
+  }
+
+  // Overgrown Ruin Pressure-Plate Kinetic Shock Traps
+  if (normalizeArenaEnvironment(room.environment) === 'overgrown_ruin' && room.envPlates?.length) {
+    const plateOutcome = stepPressurePlates(room.envPlates, [p1, p2], dt);
+    for (const ap of plateOutcome.armedPlates) {
+      events.push({ type: 'plate_arm', x: ap.x, y: ap.y, label: 'TRAP ARMED!' });
+    }
+    for (const tp of plateOutcome.triggeredPlates) {
+      events.push({ type: 'plate_trigger', x: tp.plate.x, y: tp.plate.y });
+      for (const h of tp.hits) {
+        const tgt = room.players[h.botIndex];
+        const opp = room.players[1 - h.botIndex];
+        tgt.damageTaken += h.dmg;
+        opp.damageDealt += h.dmg;
+        opp.score += 55;
+        events.push({ type: 'collision', x: Math.round(tgt.x), y: Math.round(tgt.y), label: `SHOCK TRAP -${h.dmg}` });
+      }
+    }
+  }
+
+  const cargoPods = getEnvCargoPods(normalizeArenaEnvironment(room.environment), room.mode, room.elapsedSec);
+  const magPylons = getEnvMagnetPylons(normalizeArenaEnvironment(room.environment), room.mode, room.layout || 'standard');
 
   for (let i = room.projectiles.length - 1; i >= 0; i--) {
     const pr = room.projectiles[i];
@@ -885,6 +1094,38 @@ export function stepMpSimulation(
           hitPillar = true;
           rm = true;
           break;
+        }
+      }
+    }
+    if (!rm && room.envBarriers) {
+      for (const bar of room.envBarriers) {
+        if (bar.hp <= 0) continue;
+        if (Math.hypot(pr.x - bar.x, pr.y - bar.y) <= bar.r + 4) {
+          bar.hp = Math.max(0, bar.hp - Math.round(pr.damage * 1.1));
+          if (bar.hp <= 0) {
+            events.push({ type: 'barrier_break', x: bar.x, y: bar.y, label: bar.kind === 'cryo_crystal' ? 'ICE SHATTERED!' : 'RUIN COLLAPSED!' });
+          }
+          hitPillar = true;
+          rm = true;
+          break;
+        }
+      }
+    }
+    if (!rm && (cargoPods.length > 0 || magPylons.length > 0)) {
+      for (const pod of cargoPods) {
+        if (Math.hypot(pr.x - pod.x, pr.y - pod.y) <= pod.r + 4) {
+          hitPillar = true;
+          rm = true;
+          break;
+        }
+      }
+      if (!rm) {
+        for (const mag of magPylons) {
+          if (Math.hypot(pr.x - mag.x, pr.y - mag.y) <= mag.coreRadius + 4) {
+            hitPillar = true;
+            rm = true;
+            break;
+          }
         }
       }
     }

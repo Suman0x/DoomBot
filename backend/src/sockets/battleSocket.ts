@@ -5,19 +5,26 @@ import {
   applyMpPlayerInput,
   ARENA_CENTER_X,
   ARENA_CENTER_Y,
+  ArenaEnvironmentId,
+  ArenaLayoutPreset,
   BattleMode,
   computeEloDeltas,
   createMpPlayerState,
   createMpRoomState,
   MpPlayerState,
+  MpPublicRoomListing,
   MpRoomState,
+  normalizeArenaEnvironment,
   performMpAttack,
   resetPlayerForMatch,
   resetRoomForRematch,
+  restoreMpRoomInterpreters,
   sanitizeMpRoom,
   stepMpSimulation,
   SUMO_INITIAL_RADIUS,
   triggerMpAbility,
+  updateMpPlayerRobot,
+  updateMpRoomSettings,
 } from '@doombot/shared';
 import { env } from '../config/env';
 import { dataStore } from '../services/dataStore';
@@ -36,23 +43,50 @@ interface QueueEntry {
   username: string;
   robotId: string;
   robotName: string;
-  mode: BattleMode;
+  mode: BattleMode | 'any';
   controlMode: 'manual' | 'autonomous';
   elo: number;
   enqueuedAt: number;
 }
 
 const rooms = new Map<string, ActiveRoom>();
-const matchmakingQueue = new Map<BattleMode, QueueEntry[]>();
+const matchmakingQueue: QueueEntry[] = [];
+const socketRateBuckets = new Map<string, { count: number; windowStart: number }>();
+
+function allowSocketEvent(socketId: string, bucket: string, maxPerSec: number): boolean {
+  const key = `${socketId}:${bucket}`;
+  const now = Date.now();
+  const cur = socketRateBuckets.get(key);
+  if (!cur || now - cur.windowStart >= 1000) {
+    socketRateBuckets.set(key, { count: 1, windowStart: now });
+    return true;
+  }
+  if (cur.count >= maxPerSec) return false;
+  cur.count += 1;
+  return true;
+}
+
+function listPublicRooms(): MpPublicRoomListing[] {
+  const out: MpPublicRoomListing[] = [];
+  for (const room of rooms.values()) {
+    if (room.status === 'finished' || room.players.length === 0) continue;
+    out.push({
+      roomId: room.roomId,
+      mode: room.mode,
+      layout: room.layout || 'standard',
+      environment: room.environment || 'battlebox',
+      status: room.status,
+      hostUsername: room.players[0].username,
+      playerCount: room.players.length,
+      spectatorCount: room.spectators.length,
+    });
+  }
+  return out.slice(0, 24);
+}
 
 function removeFromQueues(socketId: string) {
-  for (const [mode, list] of matchmakingQueue.entries()) {
-    const idx = list.findIndex((q) => q.socketId === socketId);
-    if (idx !== -1) {
-      list.splice(idx, 1);
-      matchmakingQueue.set(mode, list);
-    }
-  }
+  const idx = matchmakingQueue.findIndex((q) => q.socketId === socketId);
+  if (idx !== -1) matchmakingQueue.splice(idx, 1);
 }
 
 function clearRoomTimers(room: ActiveRoom) {
@@ -76,9 +110,6 @@ async function buildRoomPlayer(
     robotId: string;
     robotName: string;
     controlMode?: 'manual' | 'autonomous';
-    speed?: number;
-    durability?: number;
-    stability?: number;
   },
   slotIndex: 0 | 1
 ): Promise<MpPlayerState> {
@@ -87,17 +118,15 @@ async function buildRoomPlayer(
   const dbRobot = await dataStore.findRobotById(payload.robotId).catch(() => null);
   const ownedOrPublic = dbRobot && (dbRobot.ownerId === userId || dbRobot.isPublished) ? dbRobot : null;
 
+  // Never trust client-supplied stats (speed/durability/stability); always resolve from verified robot or server baseline.
   return createMpPlayerState(
     {
       connectionId: socket.id,
       userId,
       username,
-      robotId: ownedOrPublic?.id || payload.robotId,
-      robotName: ownedOrPublic?.name || payload.robotName || 'DoomBot',
+      robotId: ownedOrPublic?.id || String(payload.robotId || '').slice(0, 64),
+      robotName: ownedOrPublic?.name || String(payload.robotName || 'DoomBot').slice(0, 40),
       controlMode: payload.controlMode,
-      speed: payload.speed,
-      durability: payload.durability,
-      stability: payload.stability,
     },
     ownedOrPublic,
     slotIndex
@@ -188,6 +217,10 @@ function beginCountdownAndMatch(io: SocketServer, room: ActiveRoom) {
   room.projectiles = [];
   room.repairCrate = null;
   room.nextCrateTimer = 10;
+  room.pulverizersState = {};
+  room.envBarriers = undefined;
+  room.envPlates = undefined;
+  restoreMpRoomInterpreters(room);
   room.suddenDeath = false;
   room.collisionCooldown = 0;
   room.winnerIndex = undefined;
@@ -302,21 +335,35 @@ export function initBattleSockets(io: SocketServer) {
       if (typeof ack === 'function') ack(Date.now());
     });
 
+    socket.on('rooms:list', () => {
+      if (!allowSocketEvent(socket.id, 'rooms:list', 4)) return;
+      socket.emit('rooms:listed', listPublicRooms());
+    });
+
     socket.on(
       'room:create',
       async (payload: {
         robotId: string;
         robotName: string;
         controlMode?: 'manual' | 'autonomous';
-        speed?: number;
-        durability?: number;
-        stability?: number;
         mode: BattleMode;
+        layout?: ArenaLayoutPreset;
+        environment?: ArenaEnvironmentId;
       }) => {
+        if (!allowSocketEvent(socket.id, 'room:create', 4)) {
+          socket.emit('room:error', { message: 'Too many room requests. Please wait a moment.' });
+          return;
+        }
         removeFromQueues(socket.id);
         const roomId = crypto.randomBytes(3).toString('hex').toUpperCase();
         const player = await buildRoomPlayer(socket, payload, 0);
-        const base = createMpRoomState(roomId, payload.mode || 'last_standing', [player]);
+        const base = createMpRoomState(
+          roomId,
+          payload.mode || 'last_standing',
+          [player],
+          payload.layout || 'standard',
+          normalizeArenaEnvironment(payload.environment)
+        );
         base.logs.push(`Room ${roomId} created by ${authUsername}.`);
         const room: ActiveRoom = {
           ...base,
@@ -336,10 +383,8 @@ export function initBattleSockets(io: SocketServer) {
         robotId: string;
         robotName: string;
         controlMode?: 'manual' | 'autonomous';
-        speed?: number;
-        durability?: number;
-        stability?: number;
       }) => {
+        if (!allowSocketEvent(socket.id, 'room:join', 5)) return;
         removeFromQueues(socket.id);
         const code = String(payload.roomId || '').trim().toUpperCase();
         const room = rooms.get(code);
@@ -423,18 +468,19 @@ export function initBattleSockets(io: SocketServer) {
 
     socket.on(
       'matchmaking:join',
-      async (payload: { robotId: string; robotName: string; mode: BattleMode; controlMode?: 'manual' | 'autonomous' }) => {
+      async (payload: { robotId: string; robotName: string; mode: BattleMode | 'any'; controlMode?: 'manual' | 'autonomous' }) => {
+        if (!allowSocketEvent(socket.id, 'matchmaking', 4)) return;
         removeFromQueues(socket.id);
-        const mode: BattleMode = payload.mode || 'last_standing';
-        const queue = matchmakingQueue.get(mode) || [];
+        const reqMode: BattleMode | 'any' = payload.mode || 'last_standing';
         const user = await dataStore.findUserById(authUserId).catch(() => null);
         const myElo = user?.elo ?? 1000;
         const now = Date.now();
 
         let opponentIdx = -1;
-        for (let i = 0; i < queue.length; i++) {
-          const candidate = queue[i];
+        for (let i = 0; i < matchmakingQueue.length; i++) {
+          const candidate = matchmakingQueue[i];
           if (candidate.userId === authUserId) continue;
+          if (reqMode !== 'any' && candidate.mode !== 'any' && candidate.mode !== reqMode) continue;
           const waitSec = (now - candidate.enqueuedAt) / 1000;
           const tolerance = 150 + waitSec * 30;
           if (Math.abs(candidate.elo - myElo) <= tolerance) {
@@ -444,51 +490,49 @@ export function initBattleSockets(io: SocketServer) {
         }
 
         if (opponentIdx === -1) {
-          queue.push({
+          matchmakingQueue.push({
             socketId: socket.id,
             userId: authUserId,
             username: authUsername,
             robotId: payload.robotId,
             robotName: payload.robotName,
-            mode,
+            mode: reqMode,
             controlMode: payload.controlMode === 'autonomous' ? 'autonomous' : 'manual',
             elo: myElo,
             enqueuedAt: now,
           });
-          matchmakingQueue.set(mode, queue);
-          socket.emit('matchmaking:searching', { mode });
+          socket.emit('matchmaking:searching', { mode: reqMode, queueSize: matchmakingQueue.length });
           return;
         }
 
-        const oppEntry = queue.splice(opponentIdx, 1)[0];
-        matchmakingQueue.set(mode, queue);
-
+        const oppEntry = matchmakingQueue.splice(opponentIdx, 1)[0];
         const oppSocket = io.sockets.sockets.get(oppEntry.socketId);
         if (!oppSocket) {
-          queue.push({
+          matchmakingQueue.push({
             socketId: socket.id,
             userId: authUserId,
             username: authUsername,
             robotId: payload.robotId,
             robotName: payload.robotName,
-            mode,
+            mode: reqMode,
             controlMode: payload.controlMode === 'autonomous' ? 'autonomous' : 'manual',
             elo: myElo,
             enqueuedAt: now,
           });
-          matchmakingQueue.set(mode, queue);
-          socket.emit('matchmaking:searching', { mode });
+          socket.emit('matchmaking:searching', { mode: reqMode, queueSize: matchmakingQueue.length });
           return;
         }
 
+        const resolvedMode: BattleMode =
+          reqMode === 'any' ? (oppEntry.mode === 'any' ? 'last_standing' : oppEntry.mode) : reqMode;
         const roomId = crypto.randomBytes(3).toString('hex').toUpperCase();
         const p1 = await buildRoomPlayer(oppSocket, oppEntry, 0);
         const p2 = await buildRoomPlayer(socket, payload, 1);
         p1.ready = true;
         p2.ready = true;
 
-        const base = createMpRoomState(roomId, mode, [p1, p2]);
-        base.logs.push(`Quick Match paired ${p1.username} vs ${p2.username} in ${mode}.`);
+        const base = createMpRoomState(roomId, resolvedMode, [p1, p2], 'standard');
+        base.logs.push(`Quick Match paired ${p1.username} vs ${p2.username} in ${resolvedMode}.`);
         const room: ActiveRoom = {
           ...base,
           disconnectTimers: new Map(),
@@ -514,6 +558,43 @@ export function initBattleSockets(io: SocketServer) {
       if (!p) return;
       p.controlMode = payload.controlMode === 'autonomous' ? 'autonomous' : 'manual';
       room.logs.push(`${p.username} switched to ${p.controlMode.toUpperCase()} control.`);
+      io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, false));
+    });
+
+    socket.on('room:robot', async (payload: { roomId: string; robotId: string; robotName: string }) => {
+      if (!allowSocketEvent(socket.id, 'room:robot', 4)) return;
+      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+      if (!room || room.status !== 'lobby') return;
+      const dbRobot = await dataStore.findRobotById(payload.robotId).catch(() => null);
+      const ownedOrPublic = dbRobot && (dbRobot.ownerId === authUserId || dbRobot.isPublished) ? dbRobot : null;
+      const updated = updateMpPlayerRobot(room, authUserId, ownedOrPublic, payload.robotId, payload.robotName);
+      if (!updated) return;
+      room.logs.push(`${updated.username} equipped ${updated.robotName}.`);
+      io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
+    });
+
+    socket.on(
+      'room:settings',
+      (payload: { roomId: string; mode?: BattleMode; layout?: ArenaLayoutPreset; environment?: ArenaEnvironmentId }) => {
+        if (!allowSocketEvent(socket.id, 'room:settings', 4)) return;
+        const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+        if (!room || room.status !== 'lobby') return;
+        if (!room.players.some((pl) => pl.userId === authUserId)) return;
+        updateMpRoomSettings(room, { mode: payload.mode, layout: payload.layout, environment: payload.environment });
+        room.logs.push(
+          `${authUsername} set arena to ${room.mode.replace(/_/g, ' ')} (${room.layout} • ${room.environment}).`
+        );
+        io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
+      }
+    );
+
+    socket.on('room:chat', (payload: { roomId: string; text: string }) => {
+      if (!allowSocketEvent(socket.id, 'room:chat', 4)) return;
+      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+      if (!room) return;
+      const clean = String(payload.text || '').trim().slice(0, 80);
+      if (!clean) return;
+      room.logs.push(`${authUsername}: ${clean}`);
       io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, false));
     });
 
@@ -556,7 +637,8 @@ export function initBattleSockets(io: SocketServer) {
 
     socket.on(
       'match:input',
-      (payload: { roomId: string; throttle: number; turn: number; strafe?: number; boost?: boolean; aimAngle?: number }) => {
+      (payload: { roomId: string; throttle: number; turn: number; strafe?: number; boost?: boolean; aimAngle?: number; seq?: number }) => {
+        if (!allowSocketEvent(socket.id, 'match:input', 45)) return;
         const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
         if (!room) return;
         applyMpPlayerInput(room, authUserId, payload);
@@ -564,6 +646,7 @@ export function initBattleSockets(io: SocketServer) {
     );
 
     socket.on('match:attack', (payload: { roomId: string; aimAngle?: number; secondary?: boolean }) => {
+      if (!allowSocketEvent(socket.id, 'match:attack', 10)) return;
       const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
       if (!room) return;
       const res = performMpAttack(room, authUserId, { aimAngle: payload.aimAngle, secondary: payload.secondary });
@@ -573,6 +656,7 @@ export function initBattleSockets(io: SocketServer) {
     });
 
     socket.on('match:ability', (payload: { roomId: string }) => {
+      if (!allowSocketEvent(socket.id, 'match:ability', 6)) return;
       const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
       if (!room) return;
       const res = triggerMpAbility(room, authUserId);
@@ -582,6 +666,9 @@ export function initBattleSockets(io: SocketServer) {
     });
 
     socket.on('disconnect', () => {
+      for (const k of socketRateBuckets.keys()) {
+        if (k.startsWith(`${socket.id}:`)) socketRateBuckets.delete(k);
+      }
       removeFromQueues(socket.id);
       for (const [roomId, room] of rooms.entries()) {
         const specIdx = room.spectators.findIndex((s) => s.connectionId === socket.id);

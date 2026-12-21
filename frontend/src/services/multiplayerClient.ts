@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import type { MpPublicRoomListing } from '@doombot/shared';
 
 export type MpConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -6,6 +7,7 @@ export interface MpClient {
   transport: 'socketio' | 'cloudflare-do';
   emit: (event: string, data?: Record<string, unknown>) => void;
   on: (event: string, handler: (data: any) => void) => void;
+  fetchPublicRooms: () => Promise<MpPublicRoomListing[]>;
   disconnect: () => void;
 }
 
@@ -36,6 +38,11 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
   let roomWs: WebSocket | null = null;
   let matchWs: WebSocket | null = null;
   let pingTimer: number | null = null;
+  let reconnectTimer: number | null = null;
+  let reconnectAttempts = 0;
+  let currentRoomId: string | null = null;
+  let currentRole: 'player' | 'spectator' = 'player';
+  let intentionalLeave = false;
   let closed = false;
 
   const dispatch = (event: string, data: any) => {
@@ -50,6 +57,13 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
     }
   };
 
+  const stopReconnect = () => {
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
   const startPing = (ws: WebSocket) => {
     stopPing();
     pingTimer = window.setInterval(() => {
@@ -59,8 +73,29 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
     }, 4000);
   };
 
+  const scheduleReconnect = () => {
+    if (closed || intentionalLeave || !currentRoomId || reconnectTimer !== null) return;
+    if (reconnectAttempts >= 6) {
+      options.onStatus('error', 'Lost connection to battle room.');
+      return;
+    }
+    const delayMs = Math.min(4000, 350 * Math.pow(1.8, reconnectAttempts));
+    reconnectAttempts += 1;
+    options.onStatus('connecting', `Reconnecting (${reconnectAttempts})...`);
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      if (closed || intentionalLeave || !currentRoomId) return;
+      const ev = currentRole === 'spectator' ? 'room:spectate' : 'room:rejoin';
+      openRoomSocket(currentRoomId, currentRole, { event: ev, data: { roomId: currentRoomId } });
+    }, delayMs);
+  };
+
   const wireSocket = (ws: WebSocket, kind: 'matchmaking' | 'room', onOpen?: () => void) => {
     ws.onopen = () => {
+      if (kind === 'room') {
+        reconnectAttempts = 0;
+        stopReconnect();
+      }
       options.onStatus('connected');
       startPing(ws);
       onOpen?.();
@@ -84,20 +119,33 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
       }
     };
     ws.onerror = () => {
-      options.onStatus('error', 'WebSocket connection to Cloudflare Durable Object failed.');
+      if (!currentRoomId || reconnectAttempts >= 5) {
+        options.onStatus('error', 'WebSocket connection to Cloudflare Durable Object failed.');
+      }
     };
     ws.onclose = () => {
       stopPing();
       if (!closed && kind === 'room') {
         options.onStatus('disconnected');
+        scheduleReconnect();
       }
     };
   };
 
-  const openRoomSocket = (roomId: string, role: 'player' | 'spectator', onOpenSend?: { event: string; data: Record<string, unknown> }) => {
+  const openRoomSocket = (
+    roomId: string,
+    role: 'player' | 'spectator',
+    onOpenSend?: { event: string; data: Record<string, unknown> }
+  ) => {
+    intentionalLeave = false;
+    currentRoomId = roomId;
+    currentRole = role;
+    stopReconnect();
     if (roomWs) {
-      roomWs.close(1000, 'Switching room');
+      const prev = roomWs;
       roomWs = null;
+      prev.onclose = null;
+      prev.close(1000, 'Switching room');
     }
     const url = `${wsOrigin}/ws/room/${encodeURIComponent(roomId)}?token=${encodeURIComponent(options.token)}&role=${role}`;
     options.onStatus('connecting');
@@ -110,7 +158,6 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
     });
   };
 
-  // Probe Worker health on mount so lobby shows live connectivity immediately
   options.onStatus('connecting');
   fetch(`${httpOrigin}/health`)
     .then((r) => {
@@ -172,14 +219,36 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
       if (roomWs && roomWs.readyState === WebSocket.OPEN) {
         roomWs.send(JSON.stringify({ event, data }));
         if (event === 'room:leave') {
+          intentionalLeave = true;
+          currentRoomId = null;
+          stopReconnect();
           roomWs.close(1000, 'Left room');
           roomWs = null;
         }
+      } else if (event === 'room:leave') {
+        intentionalLeave = true;
+        currentRoomId = null;
+        stopReconnect();
+      }
+    },
+    async fetchPublicRooms() {
+      try {
+        const res = await fetch(`${httpOrigin}/api/rooms`, {
+          headers: { Authorization: `Bearer ${options.token}` },
+        });
+        if (!res.ok) return [];
+        const json = (await res.json()) as { rooms?: MpPublicRoomListing[] };
+        return Array.isArray(json.rooms) ? json.rooms : [];
+      } catch {
+        return [];
       }
     },
     disconnect() {
       closed = true;
+      intentionalLeave = true;
+      currentRoomId = null;
       stopPing();
+      stopReconnect();
       roomWs?.close(1000, 'Unmount');
       matchWs?.close(1000, 'Unmount');
       roomWs = null;
@@ -217,6 +286,9 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
     path: '/socket.io',
     transports: ['websocket', 'polling'],
     auth: { token: options.token },
+    reconnection: true,
+    reconnectionAttempts: 8,
+    reconnectionDelay: 400,
   });
 
   let pingTimer: number | null = null;
@@ -251,6 +323,22 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
     },
     on(event, handler) {
       socket.on(event, handler);
+    },
+    async fetchPublicRooms() {
+      if (!socket.connected) return [];
+      return new Promise((resolve) => {
+        const timer = window.setTimeout(() => {
+          socket.off('rooms:listed', onListed);
+          resolve([]);
+        }, 2500);
+        const onListed = (list: MpPublicRoomListing[]) => {
+          window.clearTimeout(timer);
+          socket.off('rooms:listed', onListed);
+          resolve(Array.isArray(list) ? list : []);
+        };
+        socket.on('rooms:listed', onListed);
+        socket.emit('rooms:list');
+      });
     },
     disconnect() {
       if (pingTimer !== null) window.clearInterval(pingTimer);

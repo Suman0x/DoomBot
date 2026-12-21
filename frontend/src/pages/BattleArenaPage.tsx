@@ -41,14 +41,22 @@ import {
   ArrowLeft,
   ArrowRight,
   Palette,
+  RefreshCw,
+  MessageSquare,
+  Radio,
+  Sparkles,
 } from 'lucide-react';
 import {
+  ARENA_ENVIRONMENTS,
   ARENA_LAYOUT_PRESETS,
+  ArenaEnvironmentId,
   ArenaLayoutPreset,
   BattleMode,
   BattleReplayFrame,
   BattleTelemetry,
+  MpPublicRoomListing,
   MpRoomSnapshot,
+  normalizeArenaEnvironment,
   resolveRobotAbility,
   resolveRobotLoadout,
   resolveRobotWeapon,
@@ -225,14 +233,26 @@ export const BattleArenaPage: React.FC = () => {
   // Multiplayer refs & state
   const socketRef = useRef<MpClient | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  const mpReplayFramesRef = useRef<BattleReplayFrame[]>([]);
+  const mpLastReplayElapsedRef = useRef<number>(-1);
+  const mpInputSeqRef = useRef<number>(0);
+  const mpCurrentInputRef = useRef({ throttle: 0, turn: 0, strafe: 0, boost: false });
+  const prevMpCountdownRef = useRef<number | undefined>(undefined);
   const [mpStatus, setMpStatus] = useState<MpConnectionStatus>('disconnected');
   const [mpStatusDetail, setMpStatusDetail] = useState('');
   const [mpLatencyMs, setMpLatencyMs] = useState<number | null>(null);
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [roomState, setRoomState] = useState<(MpRoomSnapshot & { logs?: string[]; players: any[] }) | null>(null);
   const [isSpectating, setIsSpectating] = useState(false);
+  const [spectateTarget, setSpectateTarget] = useState<'auto' | 'p1' | 'p2'>('auto');
   const [searchingQueue, setSearchingQueue] = useState(false);
+  const [mpQueueMode, setMpQueueMode] = useState<BattleMode | 'any'>('last_standing');
+  const [mpQueueSize, setMpQueueSize] = useState<number | null>(null);
+  const [mpSearchSec, setMpSearchSec] = useState(0);
+  const [publicRooms, setPublicRooms] = useState<MpPublicRoomListing[]>([]);
+  const [refreshingRooms, setRefreshingRooms] = useState(false);
   const [mpControlMode, setMpControlMode] = useState<'manual' | 'autonomous'>('manual');
+  const [mpChatInput, setMpChatInput] = useState('');
   const [copied, setCopied] = useState(false);
 
   const isFightActive =
@@ -315,11 +335,52 @@ export const BattleArenaPage: React.FC = () => {
     socketRef.current = client;
     if (!client) return;
 
-    client.on('matchmaking:searching', () => setSearchingQueue(true));
-    client.on('matchmaking:cancelled', () => setSearchingQueue(false));
+    client.on('matchmaking:searching', (payload?: { queueSize?: number }) => {
+      setSearchingQueue(true);
+      setMpSearchSec(0);
+      setMpQueueSize(typeof payload?.queueSize === 'number' ? payload.queueSize : null);
+    });
+    client.on('matchmaking:cancelled', () => {
+      setSearchingQueue(false);
+      setMpQueueSize(null);
+    });
     client.on('room:updated', (nextRoom: MpRoomSnapshot & { logs?: string[]; players: any[] }) => {
       setSearchingQueue(false);
+      setMpQueueSize(null);
       activeRoomIdRef.current = nextRoom.roomId;
+
+      if (nextRoom.status === 'countdown') {
+        mpReplayFramesRef.current = [];
+        mpLastReplayElapsedRef.current = -1;
+        if (nextRoom.countdownSec && nextRoom.countdownSec !== prevMpCountdownRef.current) {
+          prevMpCountdownRef.current = nextRoom.countdownSec;
+          soundEngine.playCountdown(false);
+        }
+      } else {
+        prevMpCountdownRef.current = undefined;
+      }
+
+      if (nextRoom.status === 'running' && nextRoom.players.length >= 2) {
+        const t = nextRoom.elapsedSec || 0;
+        if (t - mpLastReplayElapsedRef.current >= 0.09) {
+          mpLastReplayElapsedRef.current = t;
+          mpReplayFramesRef.current.push({
+            t: Number(t.toFixed(2)),
+            p1x: Math.round(nextRoom.players[0].x),
+            p1y: Math.round(nextRoom.players[0].y),
+            p1a: Math.round(nextRoom.players[0].angle),
+            p1hp: Math.round(nextRoom.players[0].hp),
+            p2x: Math.round(nextRoom.players[1].x),
+            p2y: Math.round(nextRoom.players[1].y),
+            p2a: Math.round(nextRoom.players[1].angle),
+            p2hp: Math.round(nextRoom.players[1].hp),
+            sumoRadius: nextRoom.mode === 'sumo' ? nextRoom.sumoRadius : undefined,
+            flagX: nextRoom.mode === 'capture_flag' ? nextRoom.flagPos?.x : undefined,
+            flagY: nextRoom.mode === 'capture_flag' ? nextRoom.flagPos?.y : undefined,
+          });
+        }
+      }
+
       setRoomState((prev) => {
         if (!prev || prev.roomId !== nextRoom.roomId) return nextRoom;
         return {
@@ -336,6 +397,8 @@ export const BattleArenaPage: React.FC = () => {
     });
     client.on('room:error', (err) => addToast({ title: err.message, variant: 'error' }));
     client.on('match:finished', ({ room, winnerIndex, winnerName, rewards, eloDeltas }) => {
+      setFightCallout('K.O.!');
+      window.setTimeout(() => setFightCallout(null), 700);
       setRoomState((prev) => {
         if (!prev || prev.roomId !== room.roomId) return room;
         return {
@@ -385,8 +448,11 @@ export const BattleArenaPage: React.FC = () => {
               damageTaken: me.damageTaken,
               collisions: me.collisions,
               abilitiesUsed: me.abilitiesUsed,
+              peakSpeed: me.peakSpeed,
+              energyEfficiency: me.energyEfficiency,
             }
           : undefined,
+        replayFrames: [...mpReplayFramesRef.current],
         isMultiplayer: true,
       });
     });
@@ -396,12 +462,38 @@ export const BattleArenaPage: React.FC = () => {
       socketRef.current = null;
       activeRoomIdRef.current = null;
       setSearchingQueue(false);
+      setMpQueueSize(null);
       setIsSpectating(false);
       setRoomState(null);
+      setPublicRooms([]);
       setMpStatus('disconnected');
       setMpLatencyMs(null);
     };
   }, [tab, user?.id]);
+
+  // Searching timer & Open Rooms polling in MP Lobby
+  useEffect(() => {
+    if (!searchingQueue) return;
+    const timer = window.setInterval(() => setMpSearchSec((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [searchingQueue]);
+
+  const refreshPublicRooms = async () => {
+    if (!socketRef.current) return;
+    setRefreshingRooms(true);
+    const list = await socketRef.current.fetchPublicRooms();
+    setPublicRooms(list);
+    setRefreshingRooms(false);
+  };
+
+  useEffect(() => {
+    if (tab !== 'multiplayer' || roomState || mpStatus !== 'connected') return;
+    void refreshPublicRooms();
+    const timer = window.setInterval(() => {
+      void refreshPublicRooms();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [tab, roomState, mpStatus]);
 
   // Keyboard listener for multiplayer authoritative inputs
   useEffect(() => {
@@ -412,7 +504,16 @@ export const BattleArenaPage: React.FC = () => {
       const turn = keys.has('ArrowRight') || keys.has('KeyD') ? 1 : keys.has('ArrowLeft') || keys.has('KeyA') ? -1 : 0;
       const strafe = keys.has('KeyE') ? 0.75 : keys.has('KeyQ') ? -0.75 : 0;
       const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      socketRef.current?.emit('match:input', { roomId: roomState.roomId, throttle, turn, strafe, boost });
+      mpCurrentInputRef.current = { throttle, turn, strafe, boost };
+      mpInputSeqRef.current += 1;
+      socketRef.current?.emit('match:input', {
+        roomId: roomState.roomId,
+        throttle,
+        turn,
+        strafe,
+        boost,
+        seq: mpInputSeqRef.current,
+      });
     };
     const clearKeys = () => {
       if (keys.size > 0) {
@@ -480,7 +581,10 @@ export const BattleArenaPage: React.FC = () => {
         return;
       }
       if (e.code === 'KeyT') {
-        setArenaTheme((cur) => (cur === 'battlebox' ? 'cyber' : cur === 'cyber' ? 'scrapyard' : 'battlebox'));
+        setArenaTheme((cur) => {
+          const idx = ARENA_ENVIRONMENTS.findIndex((x) => x.id === cur);
+          return ARENA_ENVIRONMENTS[(idx + 1) % ARENA_ENVIRONMENTS.length].id;
+        });
         return;
       }
       if (e.code === 'KeyM') {
@@ -549,32 +653,40 @@ export const BattleArenaPage: React.FC = () => {
     if (!user || !activeRobot || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(false);
+    mpReplayFramesRef.current = [];
     socketRef.current!.emit('room:create', {
       robotId: activeRobot.id,
       robotName: activeRobot.name,
       controlMode: mpControlMode,
       mode,
+      layout: arenaLayout,
+      environment: arenaTheme,
     });
   };
 
-  const joinMpRoom = () => {
-    if (!user || !activeRobot || !roomCodeInput.trim() || !ensureMpConnected()) return;
+  const joinMpRoom = (overrideRoomId?: string) => {
+    const code = (overrideRoomId ?? roomCodeInput).trim().toUpperCase();
+    if (!user || !activeRobot || !code || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(false);
+    mpReplayFramesRef.current = [];
     socketRef.current!.emit('room:join', {
-      roomId: roomCodeInput.trim(),
+      roomId: code,
       robotId: activeRobot.id,
       robotName: activeRobot.name,
       controlMode: mpControlMode,
     });
   };
 
-  const spectateMpRoom = () => {
-    if (!user || !roomCodeInput.trim() || !ensureMpConnected()) return;
+  const spectateMpRoom = (overrideRoomId?: string) => {
+    const code = (overrideRoomId ?? roomCodeInput).trim().toUpperCase();
+    if (!user || !code || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(true);
+    setSpectateTarget('auto');
+    mpReplayFramesRef.current = [];
     socketRef.current!.emit('room:spectate', {
-      roomId: roomCodeInput.trim(),
+      roomId: code,
     });
   };
 
@@ -592,16 +704,24 @@ export const BattleArenaPage: React.FC = () => {
     if (!user || !activeRobot || !ensureMpConnected()) return;
     setOutcome(null);
     setIsSpectating(false);
+    mpReplayFramesRef.current = [];
     if (searchingQueue) {
       socketRef.current!.emit('matchmaking:leave');
     } else {
       socketRef.current!.emit('matchmaking:join', {
         robotId: activeRobot.id,
         robotName: activeRobot.name,
-        mode,
+        mode: mpQueueMode,
         controlMode: mpControlMode,
       });
     }
+  };
+
+  const sendMpChat = (text: string) => {
+    const clean = text.trim();
+    if (!clean || !roomState?.roomId) return;
+    socketRef.current?.emit('room:chat', { roomId: roomState.roomId, text: clean });
+    setMpChatInput('');
   };
 
   const handleAiFinish = async (res: BattleResultPayload) => {
@@ -1388,24 +1508,19 @@ export const BattleArenaPage: React.FC = () => {
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Arena Environment
               </div>
-              <div className="grid grid-cols-3 gap-1 text-[11px]">
-                {(
-                  [
-                    { id: 'battlebox', label: 'BattleBox' },
-                    { id: 'cyber', label: 'Cyber Pit' },
-                    { id: 'scrapyard', label: 'Scrapyard' },
-                  ] as const
-                ).map((th) => (
+              <div className="grid grid-cols-2 gap-1 text-[11px]">
+                {ARENA_ENVIRONMENTS.map((th) => (
                   <button
                     key={th.id}
                     onClick={() => setArenaTheme(th.id)}
-                    className={`py-1.5 px-1.5 rounded-xl border font-medium cursor-pointer transition-colors ${
+                    title={th.tagline}
+                    className={`py-1.5 px-2 rounded-xl border font-medium cursor-pointer transition-colors ${
                       arenaTheme === th.id
                         ? 'border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[var(--tone-cyan)] font-semibold'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {th.label}
+                    {th.shortLabel}
                   </button>
                 ))}
               </div>
@@ -1571,63 +1686,68 @@ export const BattleArenaPage: React.FC = () => {
         /* 3D MULTIPLAYER SOCKET.IO ARENA */
         <div className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 relative' : 'flex-1 p-4 max-w-6xl mx-auto w-full flex flex-col gap-3 min-h-0 overflow-y-auto'}>
           {!roomState ? (
-            <div className="space-y-4">
-              <Panel className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Mode
-                  </span>
-                  <select
-                    value={mode}
-                    onChange={(e) => setMode(e.target.value as BattleMode)}
-                    className="h-8 px-2.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs"
-                  >
-                    {BATTLE_MODES.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                  <Badge tone="lime">RANKED ELO: {user?.elo ?? 1000}</Badge>
-                </div>
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28 }}
+              className="space-y-4"
+            >
+              {/* Ranked PvP Command Hero Strip */}
+              <Panel className="p-4 relative overflow-hidden border-[#648CFF]/30 bg-gradient-to-r from-[#0F172A]/85 via-[var(--bg-secondary)] to-[#1E1B4B]/55">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="h-9 w-9 rounded-xl bg-[#648CFF]/15 border border-[#648CFF]/40 flex items-center justify-center text-[#648CFF]">
+                      <Swords className="h-4.5 w-4.5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-display font-bold text-sm">3D Ranked PvP Arena</span>
+                        <Badge tone="lime">ELO {user?.elo ?? 1000}</Badge>
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        Authoritative 20Hz simulation • {activeRobot?.name || 'Select Robot'}
+                      </div>
+                    </div>
+                  </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Badge
-                    tone={
-                      mpStatus === 'connected'
-                        ? 'lime'
-                        : mpStatus === 'connecting'
-                          ? 'warning'
-                          : 'danger'
-                    }
-                  >
-                    {mpStatus === 'connected' ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Wifi className="h-3 w-3" /> ONLINE{mpLatencyMs !== null ? ` • ${mpLatencyMs}ms` : ''}
-                      </span>
-                    ) : mpStatus === 'connecting' ? (
-                      'CONNECTING...'
-                    ) : (
-                      <span className="inline-flex items-center gap-1">
-                        <WifiOff className="h-3 w-3" /> OFFLINE
-                      </span>
-                    )}
-                  </Badge>
-                  <span className="text-xs text-[var(--text-secondary)]">Pilot Style:</span>
-                  <button
-                    onClick={() => setMpControlMode((m) => (m === 'manual' ? 'autonomous' : 'manual'))}
-                    className="h-8 px-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {mpControlMode === 'autonomous' ? (
-                      <>
-                        <Cpu className="h-3.5 w-3.5 text-[#648CFF]" /> Autonomous Blockly
-                      </>
-                    ) : (
-                      <>
-                        <Gamepad2 className="h-3.5 w-3.5 text-[#60A5FA]" /> 3D Pilot (WASD + Mouse)
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge
+                      tone={
+                        mpStatus === 'connected'
+                          ? 'lime'
+                          : mpStatus === 'connecting'
+                            ? 'warning'
+                            : 'danger'
+                      }
+                    >
+                      {mpStatus === 'connected' ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80] animate-ping" />
+                          ONLINE{mpLatencyMs !== null ? ` • ${mpLatencyMs}ms` : ''}
+                        </span>
+                      ) : mpStatus === 'connecting' ? (
+                        'CONNECTING...'
+                      ) : (
+                        <span className="inline-flex items-center gap-1">
+                          <WifiOff className="h-3 w-3" /> OFFLINE
+                        </span>
+                      )}
+                    </Badge>
+                    <button
+                      onClick={() => setMpControlMode((m) => (m === 'manual' ? 'autonomous' : 'manual'))}
+                      className="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer hover:border-[#648CFF]/50 transition-colors"
+                    >
+                      {mpControlMode === 'autonomous' ? (
+                        <>
+                          <Cpu className="h-3.5 w-3.5 text-[#648CFF]" /> Auto Blockly
+                        </>
+                      ) : (
+                        <>
+                          <Gamepad2 className="h-3.5 w-3.5 text-[#60A5FA]" /> 3D Pilot
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </Panel>
 
@@ -1639,53 +1759,235 @@ export const BattleArenaPage: React.FC = () => {
               )}
 
               <div className="grid md:grid-cols-3 gap-4">
-                <Panel className="p-5 space-y-3 border-[#648CFF]/45">
-                  <div className="flex items-center gap-2 text-[#648CFF]">
-                    <Search className="h-4 w-4" />
-                    <h3 className="font-display font-semibold text-base">Quick Match (Ranked)</h3>
-                  </div>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Auto-pair with a rival in <span className="font-semibold">{mode.replace('_', ' ')}</span> for ELO & XP.
-                  </p>
-                  <Button
-                    variant={searchingQueue ? 'secondary' : 'primary'}
-                    size="md"
-                    onClick={toggleQuickMatch}
-                    className="w-full"
-                  >
-                    {searchingQueue ? 'Searching... (Cancel)' : 'Find Opponent'}
-                  </Button>
-                </Panel>
+                {/* Quick Match Card with Animated Radar */}
+                <motion.div whileHover={{ y: -2 }} transition={{ type: 'spring', stiffness: 360, damping: 26 }}>
+                  <Panel className={`p-5 h-full flex flex-col justify-between space-y-3 border-[#648CFF]/45 relative overflow-hidden ${searchingQueue ? 'ring-1 ring-[#648CFF]/60' : ''}`}>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-[#648CFF]">
+                          <Radio className={`h-4 w-4 ${searchingQueue ? 'animate-spin' : ''}`} />
+                          <h3 className="font-display font-semibold text-base">Quick Match</h3>
+                        </div>
+                        <Badge tone="blue">RANKED</Badge>
+                      </div>
 
-                <Panel className="p-5 space-y-3">
-                  <h3 className="font-display font-semibold text-base">Host Private Match</h3>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Create an authoritative 3D room and share the 6-character invite code.
-                  </p>
-                  <Button variant="primary" size="md" onClick={createMpRoom} className="w-full">
-                    Create Battle Room
-                  </Button>
-                </Panel>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">Queue Mode</label>
+                        <select
+                          value={mpQueueMode}
+                          disabled={searchingQueue}
+                          onChange={(e) => setMpQueueMode(e.target.value as BattleMode | 'any')}
+                          className="w-full h-8 px-2.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs"
+                        >
+                          <option value="any">Any Mode (Fastest)</option>
+                          {BATTLE_MODES.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                <Panel className="p-5 space-y-3">
-                  <h3 className="font-display font-semibold text-base">Join or Spectate</h3>
-                  <input
-                    value={roomCodeInput}
-                    onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. A4F92C"
-                    className="w-full h-9 px-3 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-tech uppercase"
-                  />
-                  <div className="flex gap-2">
-                    <Button variant="secondary" size="md" onClick={joinMpRoom} className="flex-1">
-                      Join
+                      <AnimatePresence mode="wait">
+                        {searchingQueue ? (
+                          <motion.div
+                            key="searching"
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="p-3 rounded-xl bg-[#648CFF]/10 border border-[#648CFF]/35 flex items-center gap-3"
+                          >
+                            <div className="relative h-9 w-9 shrink-0 flex items-center justify-center">
+                              <span className="absolute inset-0 rounded-full border-2 border-[#648CFF]/60 animate-ping" />
+                              <Search className="h-4 w-4 text-[#648CFF]" />
+                            </div>
+                            <div className="text-xs">
+                              <div className="font-semibold text-[#93C5FD]">Scanning ELO Bracket...</div>
+                              <div className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
+                                {mpSearchSec}s elapsed{mpQueueSize !== null ? ` • ${mpQueueSize} in queue` : ''}
+                              </div>
+                            </div>
+                          </motion.div>
+                        ) : (
+                          <motion.p
+                            key="idle"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            className="text-xs text-[var(--text-secondary)]"
+                          >
+                            Auto-pair against a ranked rival with dynamic ELO tolerance expansion.
+                          </motion.p>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    <Button
+                      variant={searchingQueue ? 'secondary' : 'primary'}
+                      size="md"
+                      onClick={toggleQuickMatch}
+                      className="w-full"
+                    >
+                      {searchingQueue ? 'Cancel Search' : 'Find Opponent'}
                     </Button>
-                    <Button variant="secondary" size="md" onClick={spectateMpRoom}>
-                      <Eye className="h-3.5 w-3.5" /> Watch
+                  </Panel>
+                </motion.div>
+
+                {/* Host Private Match Card */}
+                <motion.div whileHover={{ y: -2 }} transition={{ type: 'spring', stiffness: 360, damping: 26 }}>
+                  <Panel className="p-5 h-full flex flex-col justify-between space-y-3">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-[#6CE99E]">
+                        <Sparkles className="h-4 w-4" />
+                        <h3 className="font-display font-semibold text-base">Host Battle Room</h3>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">Mode</label>
+                          <select
+                            value={mode}
+                            onChange={(e) => setMode(e.target.value as BattleMode)}
+                            className="w-full h-8 px-2 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs mt-1"
+                          >
+                            {BATTLE_MODES.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">Layout</label>
+                          <select
+                            value={arenaLayout}
+                            disabled={mode === 'sumo'}
+                            onChange={(e) => setArenaLayout(e.target.value as ArenaLayoutPreset)}
+                            className="w-full h-8 px-2 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs mt-1 disabled:opacity-50"
+                          >
+                            {ARENA_LAYOUT_PRESETS.map((ly) => (
+                              <option key={ly.id} value={ly.id}>
+                                {ly.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">Environment</label>
+                        <select
+                          value={arenaTheme}
+                          onChange={(e) => setArenaTheme(e.target.value as ArenaEnvironmentId)}
+                          className="w-full h-8 px-2 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs mt-1"
+                        >
+                          {ARENA_ENVIRONMENTS.map((envItem) => (
+                            <option key={envItem.id} value={envItem.id}>
+                              {envItem.label} — {envItem.tagline.split('•')[0].trim()}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Launch an authoritative 3D room and invite a friend or let spectators watch.
+                      </p>
+                    </div>
+                    <Button variant="primary" size="md" onClick={createMpRoom} className="w-full">
+                      Create Battle Room
                     </Button>
-                  </div>
-                </Panel>
+                  </Panel>
+                </motion.div>
+
+                {/* Join or Spectate by Code Card */}
+                <motion.div whileHover={{ y: -2 }} transition={{ type: 'spring', stiffness: 360, damping: 26 }}>
+                  <Panel className="p-5 h-full flex flex-col justify-between space-y-3">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-[#FBBF24]">
+                        <Users className="h-4 w-4" />
+                        <h3 className="font-display font-semibold text-base">Join or Spectate</h3>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Enter a 6-character room code to duel or watch a live match.
+                      </p>
+                      <input
+                        value={roomCodeInput}
+                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                        placeholder="ROOM CODE (e.g. A4F92C)"
+                        maxLength={8}
+                        className="w-full h-9 px-3 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-tech uppercase tracking-wider"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant="secondary" size="md" onClick={() => joinMpRoom()} className="flex-1">
+                        Join
+                      </Button>
+                      <Button variant="secondary" size="md" onClick={() => spectateMpRoom()}>
+                        <Eye className="h-3.5 w-3.5" /> Watch
+                      </Button>
+                    </div>
+                  </Panel>
+                </motion.div>
               </div>
-            </div>
+
+              {/* Live Open Rooms & Active Matches Browser */}
+              <Panel className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-4 w-4 text-[#38BDF8]" />
+                    <h4 className="font-display font-semibold text-sm">Live Arenas & Open Lobbies</h4>
+                    <Badge tone="neutral">{publicRooms.length}</Badge>
+                  </div>
+                  <button
+                    onClick={() => void refreshPublicRooms()}
+                    disabled={refreshingRooms || mpStatus !== 'connected'}
+                    className="h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshingRooms ? 'animate-spin' : ''}`} /> Refresh
+                  </button>
+                </div>
+
+                {publicRooms.length === 0 ? (
+                  <div className="text-xs text-[var(--text-secondary)] py-4 text-center rounded-lg border border-dashed border-[var(--border-subtle)]">
+                    No active public arenas right now — host a room or start Quick Match!
+                  </div>
+                ) : (
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    <AnimatePresence>
+                      {publicRooms.map((rm) => (
+                        <motion.div
+                          key={rm.roomId}
+                          layout
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono-tech font-bold text-xs">{rm.roomId}</span>
+                              <Badge tone={rm.status === 'running' ? 'lime' : 'blue'}>
+                                {rm.status === 'running' ? 'LIVE' : 'OPEN'}
+                              </Badge>
+                            </div>
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                              {rm.hostUsername} • {rm.mode.replace(/_/g, ' ')} • {rm.playerCount}/2
+                              {rm.spectatorCount > 0 ? ` • ${rm.spectatorCount} watching` : ''}
+                            </div>
+                          </div>
+                          <div className="flex gap-1.5 shrink-0">
+                            {rm.status === 'lobby' && rm.playerCount < 2 && (
+                              <Button variant="primary" size="sm" onClick={() => joinMpRoom(rm.roomId)}>
+                                Join
+                              </Button>
+                            )}
+                            <Button variant="secondary" size="sm" onClick={() => spectateMpRoom(rm.roomId)} title="Spectate">
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                )}
+              </Panel>
+            </motion.div>
           ) : (
             <Panel className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 p-0 border-0 rounded-none bg-[#08080A] relative' : 'p-3.5 flex-1 flex flex-col gap-3 min-h-0'}>
               {/* Room Header (hidden in fullscreen combat) */}
@@ -1719,13 +2021,22 @@ export const BattleArenaPage: React.FC = () => {
                   <button
                     onClick={(e) => {
                       e.currentTarget.blur();
-                      setArenaTheme((cur) => (cur === 'battlebox' ? 'cyber' : cur === 'cyber' ? 'scrapyard' : 'battlebox'));
+                      setArenaTheme((cur) => {
+                        const idx = ARENA_ENVIRONMENTS.findIndex((x) => x.id === cur);
+                        const next = ARENA_ENVIRONMENTS[(idx + 1) % ARENA_ENVIRONMENTS.length].id;
+                        if (roomState.status === 'lobby' && !isSpectating) {
+                          socketRef.current?.emit('room:settings', { roomId: roomState.roomId, environment: next });
+                        }
+                        return next;
+                      });
                     }}
                     className="h-8 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1 cursor-pointer"
                     title="Cycle Arena Environment [T]"
                   >
                     <Palette className="h-3.5 w-3.5 text-[#38BDF8]" />
-                    <span className="uppercase font-mono-tech text-[10px] hidden sm:inline">{arenaTheme}</span>
+                    <span className="uppercase font-mono-tech text-[10px] hidden sm:inline">
+                      {normalizeArenaEnvironment(roomState.environment || arenaTheme).replace('_', ' ')}
+                    </span>
                   </button>
                   <button
                     onClick={(e) => {
@@ -1900,11 +2211,24 @@ export const BattleArenaPage: React.FC = () => {
                     mpRoomState={roomState}
                     myUserId={user?.id}
                     mode={roomState.mode}
-                    arenaTheme={arenaTheme}
+                    arenaTheme={normalizeArenaEnvironment(roomState.environment || arenaTheme)}
+                    arenaLayout={roomState.layout || 'standard'}
                     playerRobot={activeRobot || SPECTATOR_FALLBACK_ROBOT}
                     cameraMode={cameraMode}
+                    spectateTarget={spectateTarget}
                     controlMode={isSpectating ? 'autonomous' : (myMpPlayer?.controlMode || mpControlMode)}
                     onCameraModeChange={setCameraMode}
+                    onMpAimMove={(aimAngle) => {
+                      if (!isSpectating && roomState.status === 'running') {
+                        mpInputSeqRef.current += 1;
+                        socketRef.current?.emit('match:input', {
+                          roomId: roomState.roomId,
+                          ...mpCurrentInputRef.current,
+                          aimAngle,
+                          seq: mpInputSeqRef.current,
+                        });
+                      }
+                    }}
                     onMpAimAttack={(aimAngle) => {
                       if (!isSpectating && roomState.status === 'running') {
                         socketRef.current?.emit('match:attack', { roomId: roomState.roomId, aimAngle });
@@ -1917,6 +2241,243 @@ export const BattleArenaPage: React.FC = () => {
                     }}
                   />
                 )}
+
+                {/* Animated In-Room VS Faceoff & Customization Overlay (Lobby) */}
+                <AnimatePresence>
+                  {roomState.status === 'lobby' && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 14 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96 }}
+                      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                      className="absolute inset-0 z-20 flex items-center justify-center p-3 bg-black/45 backdrop-blur-[2px] overflow-y-auto"
+                    >
+                      <div className="w-full max-w-3xl rounded-2xl bg-[#0F1117]/92 border border-[#2A3244] p-4 shadow-2xl space-y-3">
+                        <div className="grid sm:grid-cols-[1fr_auto_1fr] gap-3 items-center">
+                          {/* Player 1 Card */}
+                          {[0, 1].map((slot) => {
+                            const pl = roomState.players[slot];
+                            const isMe = pl?.userId === user?.id;
+                            const cardEl = (
+                              <motion.div
+                                key={slot}
+                                initial={{ opacity: 0, x: slot === 0 ? -18 : 18 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                className={`p-3 rounded-xl border ${
+                                  pl?.ready
+                                    ? 'border-[#4ADE80]/70 bg-[#4ADE80]/10 shadow-[0_0_24px_rgba(74,222,128,0.16)]'
+                                    : slot === 0
+                                      ? 'border-[#648CFF]/40 bg-[#13192C]/80'
+                                      : 'border-[#F87171]/40 bg-[#261418]/80'
+                                }`}
+                              >
+                                {pl ? (
+                                  <div className="space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className={`font-semibold text-xs truncate ${slot === 0 ? 'text-[#6CE99E]' : 'text-[#F87171]'}`}>
+                                        {pl.username} {isMe ? '(You)' : ''}
+                                      </span>
+                                      <Badge tone={pl.ready ? 'lime' : 'warning'}>{pl.ready ? 'READY' : 'WAITING'}</Badge>
+                                    </div>
+                                    <div className="text-sm font-display font-bold text-white truncate">{pl.robotName}</div>
+                                    <div className="flex flex-wrap gap-1 text-[10px] font-mono-tech text-[#CBD5E1]">
+                                      <span className="px-1.5 py-0.5 rounded bg-black/40 border border-white/10">{pl.weaponLabel || 'Kinetic Disc'}</span>
+                                      <span className="px-1.5 py-0.5 rounded bg-black/40 border border-white/10">{pl.abilityLabel || 'Dash'}</span>
+                                      <span className="px-1.5 py-0.5 rounded bg-black/40 border border-white/10">
+                                        {pl.controlMode === 'autonomous' ? 'Auto Blockly' : '3D Pilot'}
+                                      </span>
+                                    </div>
+                                    {isMe && !isSpectating && (
+                                      <select
+                                        value={pl.robotId}
+                                        onChange={(e) => {
+                                          const bot = robots.find((r) => r.id === e.target.value);
+                                          if (bot) {
+                                            selectRobot(bot);
+                                            socketRef.current?.emit('room:robot', {
+                                              roomId: roomState.roomId,
+                                              robotId: bot.id,
+                                              robotName: bot.name,
+                                            });
+                                          }
+                                        }}
+                                        className="w-full h-7 px-2 rounded bg-[#090B10] border border-white/15 text-[11px] text-white"
+                                      >
+                                        {robots.map((r) => (
+                                          <option key={r.id} value={r.id}>
+                                            Switch Bot: {r.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="py-5 text-center space-y-1">
+                                    <div className="text-xs font-semibold text-[#94A3B8] animate-pulse">Waiting for Rival...</div>
+                                    <div className="text-[10px] font-mono-tech text-[#64748B]">Share code: {roomState.roomId}</div>
+                                  </div>
+                                )}
+                              </motion.div>
+                            );
+                            if (slot === 0) {
+                              return (
+                                <React.Fragment key="vs-group">
+                                  {cardEl}
+                                  <motion.div
+                                    animate={{ scale: [1, 1.08, 1] }}
+                                    transition={{ duration: 1.8, repeat: Infinity }}
+                                    className="mx-auto h-11 w-11 rounded-full bg-gradient-to-br from-[#648CFF] to-[#F87171] flex items-center justify-center font-display font-black text-sm text-white shadow-lg"
+                                  >
+                                    VS
+                                  </motion.div>
+                                </React.Fragment>
+                              );
+                            }
+                            return cardEl;
+                          })}
+                        </div>
+
+                        {/* In-Lobby Mode/Layout Controls + Ready + Quick Chat */}
+                        {!isSpectating && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <select
+                                value={roomState.mode}
+                                onChange={(e) =>
+                                  socketRef.current?.emit('room:settings', {
+                                    roomId: roomState.roomId,
+                                    mode: e.target.value,
+                                  })
+                                }
+                                className="h-8 px-2 rounded-lg bg-[#090B10] border border-white/15 text-xs text-white"
+                              >
+                                {BATTLE_MODES.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                              </select>
+                              {roomState.mode !== 'sumo' && (
+                                <select
+                                  value={roomState.layout || 'standard'}
+                                  onChange={(e) =>
+                                    socketRef.current?.emit('room:settings', {
+                                      roomId: roomState.roomId,
+                                      layout: e.target.value,
+                                    })
+                                  }
+                                  className="h-8 px-2 rounded-lg bg-[#090B10] border border-white/15 text-xs text-white"
+                                >
+                                  {ARENA_LAYOUT_PRESETS.map((ly) => (
+                                    <option key={ly.id} value={ly.id}>
+                                      {ly.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <select
+                                value={normalizeArenaEnvironment(roomState.environment || arenaTheme)}
+                                onChange={(e) => {
+                                  const nextEnv = normalizeArenaEnvironment(e.target.value);
+                                  setArenaTheme(nextEnv);
+                                  socketRef.current?.emit('room:settings', {
+                                    roomId: roomState.roomId,
+                                    environment: nextEnv,
+                                  });
+                                }}
+                                className="h-8 px-2 rounded-lg bg-[#090B10] border border-white/15 text-xs text-white"
+                              >
+                                {ARENA_ENVIRONMENTS.map((envItem) => (
+                                  <option key={envItem.id} value={envItem.id}>
+                                    {envItem.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {['GLHF!', 'Nice Bot!', 'Bring It!'].map((emote) => (
+                                <button
+                                  key={emote}
+                                  onClick={() => sendMpChat(emote)}
+                                  className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-[10px] font-mono-tech text-[#CBD5E1] cursor-pointer"
+                                >
+                                  {emote}
+                                </button>
+                              ))}
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  sendMpChat(mpChatInput);
+                                }}
+                                className="flex items-center gap-1"
+                              >
+                                <input
+                                  value={mpChatInput}
+                                  onChange={(e) => setMpChatInput(e.target.value)}
+                                  placeholder="Chat..."
+                                  maxLength={80}
+                                  className="h-7 w-28 px-2 rounded-lg bg-[#090B10] border border-white/15 text-[11px] text-white"
+                                />
+                                <button
+                                  type="submit"
+                                  className="h-7 px-2 rounded-lg bg-[#648CFF]/20 border border-[#648CFF]/40 text-[#93C5FD] text-[10px] cursor-pointer"
+                                  title="Send chat"
+                                >
+                                  <MessageSquare className="h-3 w-3" />
+                                </button>
+                              </form>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Spectator Camera Focus Toggle */}
+                {isSpectating && roomState.status === 'running' && (
+                  <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1 p-1 rounded-lg bg-[#131317]/90 border border-[#24242B] text-[10px] font-mono-tech">
+                    <span className="px-1.5 text-[#94A3B8]">FOCUS:</span>
+                    {(['auto', 'p1', 'p2'] as const).map((tgt) => (
+                      <button
+                        key={tgt}
+                        onClick={() => {
+                          setSpectateTarget(tgt);
+                          if (tgt !== 'auto' && cameraMode === 'pit') setCameraMode('chase');
+                        }}
+                        className={`px-2 py-0.5 rounded uppercase cursor-pointer ${
+                          spectateTarget === tgt ? 'bg-[#648CFF] text-white font-semibold' : 'text-[#94A3B8]'
+                        }`}
+                      >
+                        {tgt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Animated Broadcast Fight / K.O. Callout in MP */}
+                <AnimatePresence>
+                  {fightCallout && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.72 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 1.15 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                      className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center"
+                    >
+                      <div
+                        className={`px-8 py-3 rounded-2xl border font-display text-4xl sm:text-5xl font-black tracking-widest shadow-2xl ${
+                          fightCallout === 'K.O.!'
+                            ? 'bg-[#261414] border-[#ED6A60] text-[#F08078]'
+                            : 'bg-[#13192C] border-[#648CFF] text-[#FFFFFF]'
+                        }`}
+                      >
+                        {fightCallout}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {showLogFeed && roomState.logs && roomState.logs.length > 0 && (
                   <div className="pointer-events-none absolute top-16 right-3 z-20 w-64 max-w-[44vw] rounded-xl bg-[#0B0B0F]/80 border border-[#24242B] backdrop-blur-sm p-2 space-y-0.5 text-[10px] font-mono-tech shadow-lg">
                     {roomState.logs.slice(-4).map((line, i) => (
@@ -2000,13 +2561,22 @@ export const BattleArenaPage: React.FC = () => {
                     </button>
                   </div>
                 )}
-                {roomState.status === 'countdown' && (roomState.countdownSec ?? 0) > 0 && (
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
-                    <span className="font-mono-tech text-6xl font-bold text-[#FFFFFF] drop-shadow-lg">
-                      {roomState.countdownSec}
-                    </span>
-                  </div>
-                )}
+                <AnimatePresence mode="wait">
+                  {roomState.status === 'countdown' && (roomState.countdownSec ?? 0) > 0 && (
+                    <motion.div
+                      key={roomState.countdownSec}
+                      initial={{ opacity: 0, scale: 1.7 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.6 }}
+                      transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+                      className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center bg-black/35"
+                    >
+                      <span className="font-display text-7xl font-black text-[#FFFFFF] drop-shadow-[0_0_25px_rgba(100,140,255,0.85)]">
+                        {roomState.countdownSec}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </Panel>
           )}
@@ -2035,10 +2605,10 @@ export const BattleArenaPage: React.FC = () => {
             {showReplay && outcome.replayFrames && outcome.replayFrames.length > 0 ? (
               <SlowMoReplayViewer
                 frames={outcome.replayFrames}
-                p1Name={activeRobot?.name || 'Player'}
-                p2Name={activeOpponent.name}
-                mode={mode}
-                layout={arenaLayout}
+                p1Name={outcome.isMultiplayer ? roomState?.players[0]?.robotName || 'Player 1' : activeRobot?.name || 'Player'}
+                p2Name={outcome.isMultiplayer ? roomState?.players[1]?.robotName || 'Player 2' : activeOpponent.name}
+                mode={outcome.isMultiplayer ? roomState?.mode || mode : mode}
+                layout={outcome.isMultiplayer ? roomState?.layout || arenaLayout : arenaLayout}
               />
             ) : (
               outcome.telemetry && (

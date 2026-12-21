@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { ARENA_CENTER_X, ARENA_CENTER_Y } from '@doombot/shared';
+import { ARENA_CENTER_X, ARENA_CENTER_Y, ArenaEnvironmentId } from '@doombot/shared';
 
 export type ArenaCameraMode = 'pit' | 'chase' | 'top';
-export type ArenaTheme = 'battlebox' | 'cyber' | 'scrapyard';
+export type ArenaTheme = ArenaEnvironmentId;
 
 export const ARENA_SCALE = 0.025; // maps 1350x780 into 33.75 x 19.5 world units
 
@@ -65,7 +65,7 @@ export interface ArenaThemePalette {
 export const ARENA_THEME_PALETTES: Record<ArenaTheme, ArenaThemePalette> = {
   battlebox: {
     bg: 0x08080a,
-    fogDensity: 0.009,
+    fogDensity: 0.0085,
     hemiSky: 0x8fafff,
     hemiGround: 0x101013,
     keyColor: 0xfff7ed,
@@ -80,38 +80,55 @@ export const ARENA_THEME_PALETTES: Record<ArenaTheme, ArenaThemePalette> = {
     ringHex: 0x6ce99e,
     beamHex: 0xffffff,
   },
-  cyber: {
-    bg: 0x04040f,
-    fogDensity: 0.01,
-    hemiSky: 0x67e8f9,
-    hemiGround: 0x090518,
+  cryo_vault: {
+    bg: 0x07131f,
+    fogDensity: 0.011,
+    hemiSky: 0xbae6fd,
+    hemiGround: 0x091928,
     keyColor: 0xe0f2fe,
-    leftSpot: 0x22d3ee,
-    rightSpot: 0xe879f9,
-    floorTint: 0xcfe8ff,
-    outerFloor: 0x070818,
-    wallColor: 0x131936,
-    trussColor: 0x1b2142,
-    trimHex: 0x22d3ee,
-    trimCss: '#22d3ee',
-    ringHex: 0xe879f9,
-    beamHex: 0x67e8f9,
+    leftSpot: 0x38bdf8,
+    rightSpot: 0x7dd3fc,
+    floorTint: 0xdbeafe,
+    outerFloor: 0x091522,
+    wallColor: 0x12263a,
+    trussColor: 0x1b344d,
+    trimHex: 0x38bdf8,
+    trimCss: '#38bdf8',
+    ringHex: 0x7dd3fc,
+    beamHex: 0xe0f2fe,
   },
-  scrapyard: {
-    bg: 0x0c0806,
-    fogDensity: 0.0105,
-    hemiSky: 0xfde68a,
-    hemiGround: 0x140d08,
-    keyColor: 0xffedd5,
-    leftSpot: 0xf59e0b,
-    rightSpot: 0xef4444,
-    floorTint: 0xebd8c5,
-    outerFloor: 0x120d0a,
-    wallColor: 0x29201b,
-    trussColor: 0x332721,
-    trimHex: 0xf97316,
-    trimCss: '#f97316',
-    ringHex: 0xfbbf24,
+  orbital_deck: {
+    bg: 0x03050c,
+    fogDensity: 0.0032,
+    hemiSky: 0x93c5fd,
+    hemiGround: 0x080d18,
+    keyColor: 0xfff8e7,
+    leftSpot: 0x60a5fa,
+    rightSpot: 0xf59e0b,
+    floorTint: 0xe2e8f0,
+    outerFloor: 0x090d16,
+    wallColor: 0x1a2232,
+    trussColor: 0x263147,
+    trimHex: 0x60a5fa,
+    trimCss: '#60a5fa',
+    ringHex: 0x38bdf8,
     beamHex: 0xfef3c7,
+  },
+  overgrown_ruin: {
+    bg: 0x101911,
+    fogDensity: 0.0105,
+    hemiSky: 0x86efac,
+    hemiGround: 0x281e12,
+    keyColor: 0xffdfa8,
+    leftSpot: 0xf59e0b,
+    rightSpot: 0x4ade80,
+    floorTint: 0xf3ead8,
+    outerFloor: 0x1a2416,
+    wallColor: 0x4a3d2d,
+    trussColor: 0x3f3325,
+    trimHex: 0x4ade80,
+    trimCss: '#4ade80',
+    ringHex: 0xfbbf24,
+    beamHex: 0xfde68a,
   },
 };

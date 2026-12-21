@@ -133,11 +133,16 @@ export interface MpPlayerSnapshot {
   damageTaken?: number;
   collisions?: number;
   abilitiesUsed?: number;
+  peakSpeed?: number;
+  energyEfficiency?: number;
+  lastInputSeq?: number;
 }
 
 export interface MpRoomSnapshot {
   roomId: string;
   mode: BattleMode;
+  layout?: ArenaLayoutPreset;
+  environment?: ArenaEnvironmentId;
   status: 'lobby' | 'countdown' | 'running' | 'finished';
   countdownSec?: number;
   elapsedSec: number;
@@ -148,10 +153,23 @@ export interface MpRoomSnapshot {
   spectatorCount?: number;
   repairCrate?: { x: number; y: number; kind?: 'repair' | 'overcharge' } | null;
   projectiles?: { x: number; y: number; angle: number; kind?: 'plasma' | 'missile' }[];
+  envBarriers?: EnvBreakableBarrierSnapshot[];
+  envPlates?: EnvPressurePlateSnapshot[];
   logs?: string[];
   winnerIndex?: number;
   forfeitReason?: string;
   players: MpPlayerSnapshot[];
+}
+
+export interface MpPublicRoomListing {
+  roomId: string;
+  mode: BattleMode;
+  layout: ArenaLayoutPreset;
+  environment?: ArenaEnvironmentId;
+  status: 'lobby' | 'countdown' | 'running';
+  hostUsername: string;
+  playerCount: number;
+  spectatorCount: number;
 }
 
 export type RobotInstruction =
@@ -332,6 +350,27 @@ export interface ChallengeResultRecord {
 export type BattleMode = 'last_standing' | 'sumo' | 'king_of_arena' | 'capture_flag';
 
 export type ArenaLayoutPreset = 'standard' | 'open_pit' | 'hazard_cross';
+
+export type ArenaEnvironmentId = 'battlebox' | 'cryo_vault' | 'orbital_deck' | 'overgrown_ruin';
+
+export interface EnvBreakableBarrierSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  kind: 'cryo_crystal' | 'sandstone_ruin';
+}
+
+export interface EnvPressurePlateSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  armingSec: number;
+  cooldownSec: number;
+}
 
 export type BattleAbilityType = 'overdrive_dash' | 'emp_pulse' | 'kinetic_brace';
 

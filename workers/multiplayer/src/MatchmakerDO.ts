@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { BattleMode } from '@doombot/shared';
+import type { BattleMode, MpPublicRoomListing } from '@doombot/shared';
 import type { Env } from './env';
 import { loadPlayerBlueprint } from './mongo';
 
@@ -15,7 +15,7 @@ interface QueueEntry {
   username: string;
   robotId: string;
   robotName: string;
-  mode: BattleMode;
+  mode: BattleMode | 'any';
   controlMode: 'manual' | 'autonomous';
   elo: number;
   enqueuedAt: number;
@@ -23,6 +23,29 @@ interface QueueEntry {
 
 export class MatchmakerDO extends DurableObject<Env> {
   private queue: QueueEntry[] = [];
+  private publicRooms = new Map<string, MpPublicRoomListing & { updatedAt: number }>();
+
+  async upsertRoomListing(listing: MpPublicRoomListing): Promise<void> {
+    this.publicRooms.set(listing.roomId, { ...listing, updatedAt: Date.now() });
+  }
+
+  async removeRoomListing(roomId: string): Promise<void> {
+    this.publicRooms.delete(roomId);
+  }
+
+  async getPublicRooms(): Promise<MpPublicRoomListing[]> {
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    const out: MpPublicRoomListing[] = [];
+    for (const [id, item] of this.publicRooms.entries()) {
+      if (item.updatedAt < cutoff) {
+        this.publicRooms.delete(id);
+        continue;
+      }
+      const { updatedAt: _u, ...listing } = item;
+      out.push(listing);
+    }
+    return out.slice(0, 24);
+  }
 
   private findSocket(connectionId: string): WebSocket | null {
     for (const ws of this.ctx.getWebSockets()) {
@@ -42,7 +65,8 @@ export class MatchmakerDO extends DurableObject<Env> {
       const a = this.queue[i];
       for (let j = i + 1; j < this.queue.length; j += 1) {
         const b = this.queue[j];
-        if (a.mode !== b.mode || a.userId === b.userId) continue;
+        if (a.userId === b.userId) continue;
+        if (a.mode !== 'any' && b.mode !== 'any' && a.mode !== b.mode) continue;
 
         const maxWaitSec = Math.max((now - a.enqueuedAt) / 1000, (now - b.enqueuedAt) / 1000);
         const tolerance = 150 + maxWaitSec * 30;
@@ -55,16 +79,17 @@ export class MatchmakerDO extends DurableObject<Env> {
         this.queue.splice(j, 1);
         this.queue.splice(i, 1);
 
+        const resolvedMode: BattleMode = a.mode === 'any' ? (b.mode === 'any' ? 'last_standing' : b.mode) : a.mode;
         const roomId = crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
         const stub = this.env.BATTLE_ROOM.getByName(roomId);
         await stub.initMatchedRoom(
           roomId,
-          a.mode,
+          resolvedMode,
           { userId: a.userId, username: a.username, robotId: a.robotId, robotName: a.robotName, controlMode: a.controlMode },
           { userId: b.userId, username: b.username, robotId: b.robotId, robotName: b.robotName, controlMode: b.controlMode }
         );
 
-        const msg = JSON.stringify({ event: 'matchmaking:paired', data: { roomId, mode: a.mode } });
+        const msg = JSON.stringify({ event: 'matchmaking:paired', data: { roomId, mode: resolvedMode } });
         wsA.send(msg);
         wsB.send(msg);
         return this.tryPair();
@@ -113,7 +138,7 @@ export class MatchmakerDO extends DurableObject<Env> {
 
     if (msg.event === 'matchmaking:join') {
       const data = msg.data || {};
-      const mode = (data.mode as BattleMode) || 'last_standing';
+      const mode = (data.mode as BattleMode | 'any') || 'last_standing';
       const robotId = String(data.robotId || '');
       const robotName = String(data.robotName || 'DoomBot');
       const controlMode = data.controlMode === 'autonomous' ? 'autonomous' : 'manual';
@@ -131,7 +156,7 @@ export class MatchmakerDO extends DurableObject<Env> {
         elo,
         enqueuedAt: Date.now(),
       });
-      ws.send(JSON.stringify({ event: 'matchmaking:searching', data: { mode } }));
+      ws.send(JSON.stringify({ event: 'matchmaking:searching', data: { mode, queueSize: this.queue.length } }));
       await this.tryPair();
       return;
     }

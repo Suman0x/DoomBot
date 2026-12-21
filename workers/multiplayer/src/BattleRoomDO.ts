@@ -3,17 +3,23 @@ import {
   applyMpPlayerInput,
   ARENA_CENTER_X,
   ARENA_CENTER_Y,
+  ArenaEnvironmentId,
+  ArenaLayoutPreset,
   BattleMode,
   createMpPlayerState,
   createMpRoomState,
   MpRoomState,
+  normalizeArenaEnvironment,
   performMpAttack,
   resetPlayerForMatch,
   resetRoomForRematch,
+  restoreMpRoomInterpreters,
   sanitizeMpRoom,
   stepMpSimulation,
   SUMO_INITIAL_RADIUS,
   triggerMpAbility,
+  updateMpPlayerRobot,
+  updateMpRoomSettings,
 } from '@doombot/shared';
 import type { Env } from './env';
 import { loadPlayerBlueprint, persistMatchOutcome } from './mongo';
@@ -38,6 +44,7 @@ export class BattleRoomDO extends DurableObject<Env> {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
   private disconnectDeadlines = new Map<string, number>();
+  private rateBuckets = new Map<string, { count: number; windowStart: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -45,8 +52,48 @@ export class BattleRoomDO extends DurableObject<Env> {
       const saved = await this.ctx.storage.get<MpRoomState>('room');
       if (saved) {
         this.room = saved;
+        restoreMpRoomInterpreters(this.room);
+        if (this.room.status === 'countdown') {
+          this.resumeCountdownLoop();
+        } else if (this.room.status === 'running') {
+          this.startAuthoritativeLoop(true);
+        }
       }
     });
+  }
+
+  private allowRateLimit(connectionId: string, bucket: string, maxPerSec: number): boolean {
+    const key = `${connectionId}:${bucket}`;
+    const now = Date.now();
+    const cur = this.rateBuckets.get(key);
+    if (!cur || now - cur.windowStart >= 1000) {
+      this.rateBuckets.set(key, { count: 1, windowStart: now });
+      return true;
+    }
+    if (cur.count >= maxPerSec) return false;
+    cur.count += 1;
+    return true;
+  }
+
+  private syncPublicListing(): void {
+    const matchmaker = this.env.MATCHMAKER.getByName('global');
+    if (!this.room || this.room.status === 'finished' || this.room.players.length === 0) {
+      const id = this.room?.roomId;
+      if (id) void matchmaker.removeRoomListing(id).catch(() => {});
+      return;
+    }
+    void matchmaker
+      .upsertRoomListing({
+        roomId: this.room.roomId,
+        mode: this.room.mode,
+        layout: this.room.layout || 'standard',
+        environment: this.room.environment || 'battlebox',
+        status: this.room.status,
+        hostUsername: this.room.players[0].username,
+        playerCount: this.room.players.length,
+        spectatorCount: this.room.spectators.length,
+      })
+      .catch(() => {});
   }
 
   private broadcast(event: string, data: unknown): void {
@@ -182,6 +229,7 @@ export class BattleRoomDO extends DurableObject<Env> {
 
     const { rewards, eloDeltas } = await persistMatchOutcome(this.env, this.room, winnerIndex);
     await this.persistSnapshot();
+    this.syncPublicListing();
 
     this.broadcast('match:finished', {
       room: sanitizeMpRoom(this.room, true),
@@ -190,6 +238,26 @@ export class BattleRoomDO extends DurableObject<Env> {
       rewards,
       eloDeltas,
     });
+  }
+
+  private resumeCountdownLoop(): void {
+    if (this.countdownTimer) clearInterval(this.countdownTimer);
+    this.countdownTimer = setInterval(() => {
+      if (!this.room) {
+        this.stopTimers();
+        return;
+      }
+      this.room.countdownSec -= 1;
+      if (this.room.countdownSec > 0) {
+        this.broadcast('room:updated', sanitizeMpRoom(this.room, false));
+      } else {
+        if (this.countdownTimer) {
+          clearInterval(this.countdownTimer);
+          this.countdownTimer = null;
+        }
+        this.startAuthoritativeLoop(false);
+      }
+    }, 850);
   }
 
   private beginCountdown(): void {
@@ -205,40 +273,35 @@ export class BattleRoomDO extends DurableObject<Env> {
     this.room.projectiles = [];
     this.room.repairCrate = null;
     this.room.nextCrateTimer = 10;
+    this.room.pulverizersState = {};
+    this.room.envBarriers = undefined;
+    this.room.envPlates = undefined;
+    restoreMpRoomInterpreters(this.room);
     this.room.suddenDeath = false;
     this.room.collisionCooldown = 0;
     this.room.winnerIndex = undefined;
     this.room.forfeitReason = undefined;
 
+    void this.persistSnapshot();
+    this.syncPublicListing();
     this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
-
-    this.countdownTimer = setInterval(() => {
-      if (!this.room) {
-        this.stopTimers();
-        return;
-      }
-      this.room.countdownSec -= 1;
-      if (this.room.countdownSec > 0) {
-        this.broadcast('room:updated', sanitizeMpRoom(this.room, false));
-      } else {
-        if (this.countdownTimer) {
-          clearInterval(this.countdownTimer);
-          this.countdownTimer = null;
-        }
-        this.startAuthoritativeLoop();
-      }
-    }, 850);
+    this.resumeCountdownLoop();
   }
 
-  private startAuthoritativeLoop(): void {
+  private startAuthoritativeLoop(isResume = false): void {
     if (!this.room) return;
-    this.room.status = 'running';
-    this.room.countdownSec = 0;
-    this.room.elapsedSec = 0;
-    this.room.logs.push('Match live! Authoritative Cloudflare DO simulation active.');
-    this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
+    if (!isResume) {
+      this.room.status = 'running';
+      this.room.countdownSec = 0;
+      this.room.elapsedSec = 0;
+      this.room.logs.push('Match live! Authoritative Cloudflare DO simulation active.');
+      void this.persistSnapshot();
+      this.syncPublicListing();
+      this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
+    }
 
     const dt = 0.05;
+    if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => {
       if (!this.room || this.room.status !== 'running' || this.room.players.length < 2) {
         if (this.tickTimer) {
@@ -315,10 +378,13 @@ export class BattleRoomDO extends DurableObject<Env> {
     }
 
     if (event === 'room:create') {
+      if (!this.allowRateLimit(att.connectionId, 'room:create', 4)) return;
       const roomId = String(data.roomId || '').toUpperCase();
       const robotId = String(data.robotId || '');
       const robotName = String(data.robotName || 'DoomBot');
       const mode = (data.mode as BattleMode) || 'last_standing';
+      const layout = (data.layout as ArenaLayoutPreset) || 'standard';
+      const environment = normalizeArenaEnvironment(data.environment as string | undefined);
       const controlMode = data.controlMode === 'autonomous' ? 'autonomous' : 'manual';
 
       const { robot } = await loadPlayerBlueprint(this.env, att.userId, robotId);
@@ -327,10 +393,11 @@ export class BattleRoomDO extends DurableObject<Env> {
         robot,
         0
       );
-      this.room = createMpRoomState(roomId, mode, [player]);
+      this.room = createMpRoomState(roomId, mode, [player], layout, environment);
       this.room.logs.push(`Room ${roomId} created by ${att.username}.`);
       this.finalized = false;
       await this.persistSnapshot();
+      this.syncPublicListing();
       this.sendTo(ws, 'room:updated', sanitizeMpRoom(this.room, true));
       return;
     }
@@ -373,6 +440,7 @@ export class BattleRoomDO extends DurableObject<Env> {
       this.room.players.push(player);
       this.room.logs.push(`${att.username} joined with ${player.robotName}.`);
       await this.persistSnapshot();
+      this.syncPublicListing();
       this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
       return;
     }
@@ -428,6 +496,46 @@ export class BattleRoomDO extends DurableObject<Env> {
       if (!p) return;
       p.controlMode = data.controlMode === 'autonomous' ? 'autonomous' : 'manual';
       this.room.logs.push(`${p.username} switched to ${p.controlMode.toUpperCase()} control.`);
+      await this.persistSnapshot();
+      this.broadcast('room:updated', sanitizeMpRoom(this.room, false));
+      return;
+    }
+
+    if (event === 'room:robot' && this.room.status === 'lobby') {
+      if (!this.allowRateLimit(att.connectionId, 'room:robot', 4)) return;
+      const robotId = String(data.robotId || '');
+      const robotName = String(data.robotName || 'DoomBot');
+      const { robot } = await loadPlayerBlueprint(this.env, att.userId, robotId);
+      const updated = updateMpPlayerRobot(this.room, att.userId, robot, robotId, robotName);
+      if (!updated) return;
+      this.room.logs.push(`${updated.username} equipped ${updated.robotName}.`);
+      await this.persistSnapshot();
+      this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
+      return;
+    }
+
+    if (event === 'room:settings' && this.room.status === 'lobby') {
+      if (!this.allowRateLimit(att.connectionId, 'room:settings', 4)) return;
+      if (!this.room.players.some((pl) => pl.userId === att.userId)) return;
+      updateMpRoomSettings(this.room, {
+        mode: data.mode as BattleMode | undefined,
+        layout: data.layout as ArenaLayoutPreset | undefined,
+        environment: data.environment as ArenaEnvironmentId | undefined,
+      });
+      this.room.logs.push(
+        `${att.username} set arena to ${this.room.mode.replace(/_/g, ' ')} (${this.room.layout} • ${this.room.environment}).`
+      );
+      await this.persistSnapshot();
+      this.syncPublicListing();
+      this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
+      return;
+    }
+
+    if (event === 'room:chat') {
+      if (!this.allowRateLimit(att.connectionId, 'room:chat', 4)) return;
+      const clean = String(data.text || '').trim().slice(0, 80);
+      if (!clean) return;
+      this.room.logs.push(`${att.username}: ${clean}`);
       this.broadcast('room:updated', sanitizeMpRoom(this.room, false));
       return;
     }
@@ -437,6 +545,7 @@ export class BattleRoomDO extends DurableObject<Env> {
       if (!p) return;
       p.ready = Boolean(data.ready);
       this.room.logs.push(`${p.username} is ${p.ready ? 'READY' : 'not ready'}.`);
+      await this.persistSnapshot();
       this.broadcast('room:updated', sanitizeMpRoom(this.room, false));
       if (this.room.players.length === 2 && this.room.players.every((pl) => pl.ready)) {
         this.beginCountdown();
@@ -468,17 +577,20 @@ export class BattleRoomDO extends DurableObject<Env> {
     }
 
     if (event === 'match:input') {
+      if (!this.allowRateLimit(att.connectionId, 'match:input', 45)) return;
       applyMpPlayerInput(this.room, att.userId, {
         throttle: Number(data.throttle) || 0,
         turn: Number(data.turn) || 0,
         strafe: Number(data.strafe) || 0,
         boost: Boolean(data.boost),
         aimAngle: typeof data.aimAngle === 'number' ? data.aimAngle : undefined,
+        seq: typeof data.seq === 'number' ? data.seq : undefined,
       });
       return;
     }
 
     if (event === 'match:attack') {
+      if (!this.allowRateLimit(att.connectionId, 'match:attack', 10)) return;
       const res = performMpAttack(this.room, att.userId, {
         aimAngle: typeof data.aimAngle === 'number' ? data.aimAngle : undefined,
         secondary: Boolean(data.secondary),
@@ -490,6 +602,7 @@ export class BattleRoomDO extends DurableObject<Env> {
     }
 
     if (event === 'match:ability') {
+      if (!this.allowRateLimit(att.connectionId, 'match:ability', 6)) return;
       const res = triggerMpAbility(this.room, att.userId);
       for (const ev of res.events) {
         this.broadcast('match:event', ev);

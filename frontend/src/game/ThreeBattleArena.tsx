@@ -13,6 +13,7 @@ import {
   ARENA_SUDDEN_DEATH_SEC,
   ARENA_TIME_LIMIT_SEC,
   ARENA_WIDTH,
+  ArenaEnvironmentId,
   ArenaLayoutPreset,
   BattleAbilityType,
   BattleMode,
@@ -25,12 +26,20 @@ import {
   CTF_CAPTURE_X_MIN,
   CTF_LEFT_BASE_X,
   CTF_RIGHT_BASE_X,
+  EnvBreakableBarrierSnapshot,
+  EnvPressurePlateSnapshot,
   getArenaLayoutGeometry,
+  getEnvBreakableBarriers,
+  getEnvCargoPods,
+  getEnvIcePools,
+  getEnvMagnetPylons,
+  getEnvPressurePlates,
   integrateBotKinematics,
   KING_ZONE_RADIUS,
   LAST_STANDING_SD_SHRINK_PER_SEC,
   MpMatchEvent,
   MpRoomSnapshot,
+  normalizeArenaEnvironment,
   relativeBearingDeg,
   resolveBotToBotCollision,
   resolveRobotAbility,
@@ -41,6 +50,7 @@ import {
   segmentBlockedByPillar,
   SPAWN_P1,
   SPAWN_P2,
+  stepPressurePlates,
   SUMO_INITIAL_RADIUS,
   SUMO_MIN_RADIUS,
   SUMO_SHRINK_PER_SEC,
@@ -155,6 +165,7 @@ interface ThreeBattleArenaProps {
   autoAimAssist?: boolean;
   debugSensors?: boolean;
   cameraMode?: ArenaCameraMode;
+  spectateTarget?: 'auto' | 'p1' | 'p2';
   isMultiplayer?: boolean;
   mpRoomState?: MpRoomSnapshot | null;
   myUserId?: string;
@@ -163,6 +174,7 @@ interface ThreeBattleArenaProps {
   onLog?: (msg: string) => void;
   onFinish?: (res: BattleResultPayload) => void;
   onMpAimAttack?: (aimAngleDeg: number) => void;
+  onMpAimMove?: (aimAngleDeg: number) => void;
   onMpAimAbility?: () => void;
 }
 
@@ -246,6 +258,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       autoAimAssist = false,
       debugSensors = false,
       cameraMode = 'pit',
+      spectateTarget = 'auto',
       isMultiplayer = false,
       mpRoomState = null,
       myUserId,
@@ -254,6 +267,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       onLog,
       onFinish,
       onMpAimAttack,
+      onMpAimMove,
       onMpAimAbility,
     },
     ref
@@ -267,10 +281,16 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
     debugSensorsRef.current = debugSensors;
     const cameraModeRef = useRef<ArenaCameraMode>(cameraMode);
     cameraModeRef.current = cameraMode;
-    const themeRef = useRef<ArenaTheme>(arenaTheme);
-    themeRef.current = arenaTheme;
+    const spectateTargetRef = useRef<'auto' | 'p1' | 'p2'>(spectateTarget);
+    spectateTargetRef.current = spectateTarget;
+    const effectiveEnv: ArenaEnvironmentId = normalizeArenaEnvironment(
+      isMultiplayer ? mpRoomState?.environment || arenaTheme : arenaTheme
+    );
+    const themeRef = useRef<ArenaTheme>(effectiveEnv);
+    themeRef.current = effectiveEnv;
     const mpRoomRef = useRef(mpRoomState);
     mpRoomRef.current = mpRoomState;
+    const effectiveLayout: ArenaLayoutPreset = isMultiplayer ? mpRoomState?.layout || 'standard' : arenaLayout;
 
     const stadiumRef = useRef<ArenaStadiumHandle | null>(null);
     const jumbotronNamesRef = useRef({
@@ -285,8 +305,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
     };
 
     const virtualInputRef = useRef<VirtualPilotInput>({ throttle: 0, turn: 0, strafe: 0, boost: false });
-    const callbacksRef = useRef({ onHud, onLog, onFinish, onCameraModeChange, onMpAimAttack, onMpAimAbility });
-    callbacksRef.current = { onHud, onLog, onFinish, onCameraModeChange, onMpAimAttack, onMpAimAbility };
+    const callbacksRef = useRef({ onHud, onLog, onFinish, onCameraModeChange, onMpAimAttack, onMpAimMove, onMpAimAbility });
+    callbacksRef.current = { onHud, onLog, onFinish, onCameraModeChange, onMpAimAttack, onMpAimMove, onMpAimAbility };
 
     const actionsRef = useRef<ThreeBattleArenaHandle>({
       startBattle: () => {},
@@ -314,8 +334,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
     // Update theme in-place without rebuilding WebGL context
     useEffect(() => {
-      stadiumRef.current?.applyTheme(arenaTheme, jumbotronNamesRef.current);
-    }, [arenaTheme]);
+      stadiumRef.current?.applyTheme(effectiveEnv, jumbotronNamesRef.current);
+    }, [effectiveEnv]);
 
     const playerDesignKey = JSON.stringify([
       playerRobot.id,
@@ -394,7 +414,6 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       });
 
       // Build Mode & Layout Geometry from single source of truth (@doombot/shared)
-      const effectiveLayout: ArenaLayoutPreset = isMultiplayer ? 'standard' : arenaLayout;
       const layoutGeom = getArenaLayoutGeometry(mode, effectiveLayout);
       const pillars = layoutGeom.pillars;
       const pads = layoutGeom.pads;
@@ -547,6 +566,219 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           cooldownSec: 0,
         });
       });
+
+      // ===================================================================
+      // ENVIRONMENT-SPECIFIC IN-ARENA OBSTACLES, HAZARDS & VISUAL GROUPS
+      // ===================================================================
+      const cryoArenaGroup = new THREE.Group();
+      const orbitalArenaGroup = new THREE.Group();
+      const ruinArenaGroup = new THREE.Group();
+      scene.add(cryoArenaGroup, orbitalArenaGroup, ruinArenaGroup);
+
+      // 1. Cryo Vault: Glassy Low-Friction Ice Pools + Shatterable Crystal Monoliths
+      const cryoIcePoolMat = new THREE.MeshPhysicalMaterial({
+        color: 0xbfe7ff,
+        roughness: 0.05,
+        metalness: 0.08,
+        clearcoat: 0.96,
+        clearcoatRoughness: 0.04,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const cryoPoolSpecs = getEnvIcePools('cryo_vault', mode);
+      const cryoPoolRimMats: THREE.MeshBasicMaterial[] = [];
+      cryoPoolSpecs.forEach((pool) => {
+        const rw = pool.r * ARENA_SCALE;
+        const poolDisc = new THREE.Mesh(new THREE.CylinderGeometry(rw, rw * 1.03, 0.03, 40), cryoIcePoolMat);
+        poolDisc.position.set(toWorldX(pool.x), 0.015, toWorldZ(pool.y));
+        poolDisc.receiveShadow = true;
+        const rimMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+        const rim = new THREE.Mesh(new THREE.RingGeometry(rw * 0.95, rw * 1.04, 40), rimMat);
+        rim.rotation.x = -Math.PI / 2;
+        rim.position.set(toWorldX(pool.x), 0.032, toWorldZ(pool.y));
+        cryoPoolRimMats.push(rimMat);
+        cryoArenaGroup.add(poolDisc, rim);
+      });
+
+      const barrierMeshes = new Map<string, { group: THREE.Group; core: THREE.Mesh; ringMat: THREE.MeshBasicMaterial; kind: string }>();
+      const buildBreakableVisuals = (envId: 'cryo_vault' | 'overgrown_ruin', targetGroup: THREE.Group) => {
+        const specs = getEnvBreakableBarriers(envId, mode, effectiveLayout);
+        specs.forEach((b) => {
+          const rw = b.r * ARENA_SCALE;
+          const g = new THREE.Group();
+          g.position.set(toWorldX(b.x), 0, toWorldZ(b.y));
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: b.kind === 'cryo_crystal' ? 0x38bdf8 : 0xfbbf24,
+            transparent: true,
+            opacity: 0.45,
+            side: THREE.DoubleSide,
+          });
+          const ring = new THREE.Mesh(new THREE.RingGeometry(rw * 0.9, rw * 1.05, 18), ringMat);
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.025;
+          g.add(ring);
+
+          let core: THREE.Mesh;
+          if (b.kind === 'cryo_crystal') {
+            const cMat = new THREE.MeshPhysicalMaterial({
+              color: 0x7dd3fc,
+              emissive: 0x0369a1,
+              emissiveIntensity: 0.45,
+              roughness: 0.12,
+              metalness: 0.15,
+              clearcoat: 0.9,
+              transparent: true,
+              opacity: 0.88,
+            });
+            core = new THREE.Mesh(new THREE.OctahedronGeometry(rw * 0.98, 0), cMat);
+            core.scale.set(1, 1.65, 1);
+            core.position.y = 0.72;
+            core.castShadow = true;
+            for (let s = 0; s < 3; s++) {
+              const ang = (s * Math.PI * 2) / 3;
+              const shard = new THREE.Mesh(new THREE.ConeGeometry(rw * 0.36, 1.05, 5), cMat);
+              shard.position.set(Math.cos(ang) * rw * 0.48, 0.48, Math.sin(ang) * rw * 0.48);
+              shard.rotation.set(Math.sin(ang) * 0.28, ang, -Math.cos(ang) * 0.28);
+              shard.castShadow = true;
+              g.add(shard);
+            }
+          } else {
+            const sMat = new THREE.MeshStandardMaterial({
+              map: textures.ruinFloorMap,
+              bumpMap: textures.ruinFloorBump,
+              bumpScale: 0.03,
+              roughness: 0.9,
+              metalness: 0.05,
+            });
+            core = new THREE.Mesh(new THREE.BoxGeometry(rw * 1.65, 1.05, rw * 1.55), sMat);
+            core.position.y = 0.52;
+            core.rotation.y = 0.35;
+            core.castShadow = true;
+            core.receiveShadow = true;
+            const mossCap = new THREE.Mesh(
+              new THREE.BoxGeometry(rw * 1.3, 0.22, rw * 1.2),
+              new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.92 })
+            );
+            mossCap.position.set(0.05, 1.08, -0.05);
+            mossCap.rotation.y = 0.2;
+            g.add(mossCap);
+          }
+          g.add(core);
+          stadium.addContactShadow(toWorldX(b.x), toWorldZ(b.y), rw * 2.8, g);
+          targetGroup.add(g);
+          barrierMeshes.set(b.id, { group: g, core, ringMat, kind: b.kind });
+        });
+      };
+      buildBreakableVisuals('cryo_vault', cryoArenaGroup);
+      buildBreakableVisuals('overgrown_ruin', ruinArenaGroup);
+
+      // 2. Orbital Deck: Orbiting Armored Cargo Containers + Magnetic Tether Pylons
+      if (mode !== 'sumo') {
+        const railPts: THREE.Vector3[] = [];
+        for (let k = 0; k <= 64; k++) {
+          const th = (k / 64) * Math.PI * 2;
+          railPts.push(new THREE.Vector3(toWorldX(ARENA_CENTER_X + Math.cos(th) * 265), 0.022, toWorldZ(ARENA_CENTER_Y + Math.sin(th) * 185)));
+        }
+        const railLine = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(railPts),
+          new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32 })
+        );
+        orbitalArenaGroup.add(railLine);
+      }
+
+      const cargoPodMeshes: THREE.Group[] = [];
+      for (let i = 0; i < (mode === 'sumo' ? 0 : 2); i++) {
+        const pod = new THREE.Group();
+        const hull = new THREE.Mesh(
+          new THREE.BoxGeometry(1.42, 0.88, 1.06),
+          new THREE.MeshStandardMaterial({ color: 0x334155, bumpMap: textures.brushedBump, roughness: 0.35, metalness: 0.82 })
+        );
+        hull.position.y = 0.56;
+        hull.castShadow = true;
+        hull.receiveShadow = true;
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.2, 1.1), hazardMat);
+        stripe.position.y = 0.42;
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false }));
+        beacon.position.set(0, 1.05, 0);
+        const hoverGlow = new THREE.Mesh(
+          new THREE.RingGeometry(0.45, 0.72, 20),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+        );
+        hoverGlow.rotation.x = -Math.PI / 2;
+        hoverGlow.position.y = 0.03;
+        pod.add(hull, stripe, beacon, hoverGlow);
+        orbitalArenaGroup.add(pod);
+        cargoPodMeshes.push(pod);
+      }
+
+      const magnetPylonVisuals: { stator: THREE.Mesh; fieldRing: THREE.Mesh }[] = [];
+      getEnvMagnetPylons('orbital_deck', mode, effectiveLayout).forEach((mag) => {
+        const pg = new THREE.Group();
+        pg.position.set(toWorldX(mag.x), 0, toWorldZ(mag.y));
+        const cr = mag.coreRadius * ARENA_SCALE;
+        const base = new THREE.Mesh(
+          new THREE.CylinderGeometry(cr * 1.05, cr * 1.25, 1.35, 14),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.85 })
+        );
+        base.position.y = 0.675;
+        base.castShadow = true;
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(cr * 0.65, 14, 14),
+          new THREE.MeshBasicMaterial({ color: mag.polarity > 0 ? 0x38bdf8 : 0xf59e0b, toneMapped: false })
+        );
+        core.position.y = 1.48;
+        const stator = new THREE.Mesh(
+          new THREE.TorusGeometry(cr * 1.15, 0.07, 8, 22),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.9, roughness: 0.2 })
+        );
+        stator.position.y = 1.18;
+        stator.rotation.x = Math.PI / 3;
+        const pr = mag.pullRadius * ARENA_SCALE;
+        const fieldRing = new THREE.Mesh(
+          new THREE.RingGeometry(pr * 0.88, pr * 0.96, 40),
+          new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.24, side: THREE.DoubleSide })
+        );
+        fieldRing.rotation.x = -Math.PI / 2;
+        fieldRing.position.y = 0.025;
+        pg.add(base, core, stator, fieldRing);
+        orbitalArenaGroup.add(pg);
+        magnetPylonVisuals.push({ stator, fieldRing });
+      });
+
+      // 3. Jungle Ruin: Carved Sandstone Pressure-Plate Kinetic Shock Traps
+      const plateMeshes = new Map<string, { slab: THREE.Mesh; ringMat: THREE.MeshBasicMaterial; basePlateY: number }>();
+      getEnvPressurePlates('overgrown_ruin', mode).forEach((pl) => {
+        const rw = pl.r * ARENA_SCALE;
+        const pg = new THREE.Group();
+        pg.position.set(toWorldX(pl.x), 0, toWorldZ(pl.y));
+        const socket = new THREE.Mesh(
+          new THREE.CylinderGeometry(rw * 1.12, rw * 1.2, 0.06, 8),
+          new THREE.MeshStandardMaterial({ color: 0x4b4133, roughness: 0.92 })
+        );
+        socket.position.y = 0.02;
+        const slab = new THREE.Mesh(
+          new THREE.BoxGeometry(rw * 1.48, 0.09, rw * 1.48),
+          new THREE.MeshStandardMaterial({ map: textures.ruinFloorMap, roughness: 0.85, metalness: 0.08 })
+        );
+        slab.position.y = 0.065;
+        slab.receiveShadow = true;
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+        const runeRing = new THREE.Mesh(new THREE.RingGeometry(rw * 0.78, rw * 0.95, 24), ringMat);
+        runeRing.rotation.x = -Math.PI / 2;
+        runeRing.position.y = 0.115;
+        pg.add(socket, slab, runeRing);
+        ruinArenaGroup.add(pg);
+        plateMeshes.set(pl.id, { slab, ringMat, basePlateY: 0.065 });
+      });
+
+      let localEnvBarriers: EnvBreakableBarrierSnapshot[] = [];
+      let localEnvPlates: EnvPressurePlateSnapshot[] = [];
+      const syncEnvGroupVisibility = (envId: ArenaEnvironmentId) => {
+        cryoArenaGroup.visible = envId === 'cryo_vault';
+        orbitalArenaGroup.visible = envId === 'orbital_deck';
+        ruinArenaGroup.visible = envId === 'overgrown_ruin';
+      };
+      syncEnvGroupVisibility(themeRef.current);
 
       if (mode === 'sumo') {
         const rWorld = SUMO_INITIAL_RADIUS * ARENA_SCALE;
@@ -908,6 +1140,28 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         if (sumoRingMesh) sumoRingMesh.scale.set(1, 1, 1);
         if (suddenDeathWall) (suddenDeathWall.material as THREE.MeshBasicMaterial).opacity = 0;
         if (flagMesh) flagMesh.position.set(0, 0.7, 0);
+
+        localEnvBarriers = getEnvBreakableBarriers(themeRef.current, mode, effectiveLayout).map((b) => ({
+          id: b.id,
+          x: b.x,
+          y: b.y,
+          r: b.r,
+          hp: b.maxHp,
+          maxHp: b.maxHp,
+          kind: b.kind,
+        }));
+        localEnvPlates = getEnvPressurePlates(themeRef.current, mode).map((p) => ({
+          id: p.id,
+          x: p.x,
+          y: p.y,
+          r: p.r,
+          armingSec: 0,
+          cooldownSec: 0,
+        }));
+        for (const [id, bm] of barrierMeshes.entries()) {
+          bm.group.visible = bm.kind === (themeRef.current === 'cryo_vault' ? 'cryo_crystal' : 'sandstone_ruin');
+          bm.core.scale.setScalar(1);
+        }
 
         [
           { b: p1, ...SPAWN_P1 },
@@ -1340,10 +1594,18 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         return null;
       };
 
+      let lastMpAimSentTs = 0;
       const onPointerMove = (e: PointerEvent) => {
         if (controlModeRef.current === 'manual') {
           reticle.visible = true;
-          updateAimFromPointer(e.clientX, e.clientY);
+          const aimAngle = updateAimFromPointer(e.clientX, e.clientY);
+          if (isMultiplayer && aimAngle !== null && mpRoomRef.current?.status === 'running') {
+            const now = performance.now();
+            if (now - lastMpAimSentTs >= 50) {
+              lastMpAimSentTs = now;
+              callbacksRef.current.onMpAimMove?.(aimAngle);
+            }
+          }
         } else {
           reticle.visible = false;
         }
@@ -1465,6 +1727,24 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           } else if (ev.type === 'flipper') {
             soundEngine.playFlipper();
             vfx.spawnPopup(wx, wz, ev.label || 'FLIPPER!', '#FBBF24');
+          } else if (ev.type === 'pulverizer_arm') {
+            const pv = pulverizers.find((p) => Math.hypot(p.x - ev.x, p.y - ev.y) < 20);
+            if (pv) pv.armingSec = 0.45;
+            vfx.spawnPopup(wx, wz, ev.label || 'CRUSHER!', '#EF4444');
+          } else if (ev.type === 'pulverizer_slam') {
+            const pv = pulverizers.find((p) => Math.hypot(p.x - ev.x, p.y - ev.y) < 20);
+            if (pv) {
+              pv.armingSec = 0;
+              pv.timer = 0.28;
+              pv.cooldownSec = 2.6;
+              pv.ringMat.color.setHex(0xf59e0b);
+              pv.ringMat.opacity = 0.72;
+            }
+            soundEngine.playPulverizer();
+            vfx.shakeIntensity = 0.36;
+            vfx.spawnShockwave(wx, wz, 0xf59e0b, 5.2);
+            vfx.spawnFloorDecal(wx, wz, 0.75, 0x0f172a, 6.0, 0.55);
+            vfx.spawnSparks(wx, 0.3, wz, 0xf59e0b, 18);
           } else if (ev.type === 'overcharge') {
             soundEngine.playOvercharge();
             vfx.spawnShockwave(wx, wz, 0x38bdf8, 4.5);
@@ -1479,11 +1759,34 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           } else if (ev.type === 'capture' || ev.type === 'drop') {
             soundEngine.playCapture();
             vfx.spawnPopup(wx, wz, ev.label || 'FLAG', '#A3E635');
+          } else if (ev.type === 'barrier_break') {
+            soundEngine.playCollision();
+            vfx.spawnSparks(wx, 0.45, wz, ev.label?.includes('ICE') ? 0x7dd3fc : 0xd6b88d, 24);
+            vfx.spawnShockwave(wx, wz, ev.label?.includes('ICE') ? 0x38bdf8 : 0xfbbf24, 4.8);
+            vfx.spawnPopup(wx, wz, ev.label || 'SHATTERED!', ev.label?.includes('ICE') ? '#7DD3FC' : '#FDE68A');
+          } else if (ev.type === 'plate_arm') {
+            vfx.spawnPopup(wx, wz, ev.label || 'TRAP ARMED!', '#F59E0B');
+          } else if (ev.type === 'plate_trigger') {
+            soundEngine.playExplosion();
+            vfx.shakeIntensity = 0.28;
+            vfx.spawnShockwave(wx, wz, 0xfbbf24, 6.2);
+            vfx.spawnSparks(wx, 0.25, wz, 0x4ade80, 18);
           }
         },
       };
 
-      const mpRigs = new Map<string, { rig: Combat3DRig; x: number; y: number; angle: number; hp: number }>();
+      const mpRigs = new Map<
+        string,
+        {
+          rig: Combat3DRig;
+          x: number;
+          y: number;
+          angle: number;
+          hp: number;
+          lastSnapElapsed: number;
+          samples: { t: number; x: number; y: number; angle: number }[];
+        }
+      >();
       const mpProjMeshes: { mesh: THREE.Mesh; kind: string }[] = [];
 
       if (!isMultiplayer) {
@@ -1861,14 +2164,63 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
         }
 
-        // Integrate Kinematics + Wall Slam + Pillars + Pads + Hazards
+        // Integrate Kinematics + Wall Slam + Pillars + Pads + Environment Obstacles
+        const activeEnv = themeRef.current;
+        if (activeEnv === 'cryo_vault' || activeEnv === 'overgrown_ruin') {
+          const expectedKind = activeEnv === 'cryo_vault' ? 'cryo_crystal' : 'sandstone_ruin';
+          if (localEnvBarriers.length === 0 || localEnvBarriers[0].kind !== expectedKind) {
+            localEnvBarriers = getEnvBreakableBarriers(activeEnv, mode, effectiveLayout).map((b) => ({
+              id: b.id,
+              x: b.x,
+              y: b.y,
+              r: b.r,
+              hp: b.maxHp,
+              maxHp: b.maxHp,
+              kind: b.kind,
+            }));
+          }
+        }
+        if (activeEnv === 'overgrown_ruin' && localEnvPlates.length === 0) {
+          localEnvPlates = getEnvPressurePlates('overgrown_ruin', mode).map((p) => ({
+            id: p.id,
+            x: p.x,
+            y: p.y,
+            r: p.r,
+            armingSec: 0,
+            cooldownSec: 0,
+          }));
+        }
+
         [
           { b: p1, thr: p1Throttle, str: p1Strafe, turn: p1Turn, cap: p1Cap, isP1: true },
           { b: p2, thr: p2Throttle, str: p2Strafe, turn: 0, cap: p2Cap, isP1: false },
         ].forEach(({ b, thr, str, turn, cap, isP1 }) => {
           b.lastThrottle = thr;
           b.lastTurn = turn;
-          const { wallSlamDmg } = integrateBotKinematics(b, { throttle: thr, strafe: str, speedCapPct: cap }, dt, pillars, pads);
+          const { wallSlamDmg, inCryoPool, brokenBarriers } = integrateBotKinematics(
+            b,
+            { throttle: thr, strafe: str, speedCapPct: cap },
+            dt,
+            pillars,
+            pads,
+            {
+              environment: activeEnv,
+              mode,
+              layout: effectiveLayout,
+              elapsedSec,
+              barriers: localEnvBarriers,
+            }
+          );
+          if (inCryoPool && b.burnSec > 0) {
+            b.burnSec = Math.max(0, b.burnSec - dt * 2.5);
+          }
+          for (const br of brokenBarriers) {
+            soundEngine.playCollision();
+            vfx.spawnSparks(toWorldX(br.x), 0.45, toWorldZ(br.y), br.kind === 'cryo_crystal' ? 0x7dd3fc : 0xd6b88d, 24);
+            vfx.spawnShockwave(toWorldX(br.x), toWorldZ(br.y), br.kind === 'cryo_crystal' ? 0x38bdf8 : 0xfbbf24, 4.8);
+            vfx.spawnPopup(toWorldX(br.x), toWorldZ(br.y), br.kind === 'cryo_crystal' ? 'ICE SHATTERED!' : 'RUIN COLLAPSED!', '#7DD3FC');
+            logMsg(`${br.kind === 'cryo_crystal' ? 'Cryo monolith shattered' : 'Sandstone cover collapsed'}!`);
+          }
           if (isP1) {
             const spd = Math.hypot(b.vx, b.vy);
             if (spd > telemetry.peakSpeed) telemetry.peakSpeed = Math.round(spd);
@@ -1985,13 +2337,39 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               const triggered = [p1, p2].some((tgt) => Math.hypot(tgt.x - pv.x, tgt.y - pv.y) <= pv.r + 16);
               if (triggered) {
                 pv.armingSec = 0.45;
-                vfx.spawnPopup(toWorldX(pv.x), toWorldZ(pv.y), 'CRUSHER!', '#EF4444');
+              vfx.spawnPopup(toWorldX(pv.x), toWorldZ(pv.y), 'CRUSHER!', '#EF4444');
               }
             }
           }
         }
 
-        // Tire Drift / Skid Decals
+        // Overgrown Ruin: Pressure-Plate Kinetic Shock Traps
+        if (activeEnv === 'overgrown_ruin' && localEnvPlates.length > 0) {
+          const plateRes = stepPressurePlates(localEnvPlates, [p1, p2], dt);
+          for (const ap of plateRes.armedPlates) {
+            vfx.spawnPopup(toWorldX(ap.x), toWorldZ(ap.y), 'TRAP ARMED!', '#F59E0B');
+          }
+          for (const tp of plateRes.triggeredPlates) {
+            soundEngine.playExplosion();
+            vfx.shakeIntensity = 0.28;
+            vfx.spawnShockwave(toWorldX(tp.plate.x), toWorldZ(tp.plate.y), 0xfbbf24, 6.2);
+            vfx.spawnSparks(toWorldX(tp.plate.x), 0.25, toWorldZ(tp.plate.y), 0x4ade80, 18);
+            for (const h of tp.hits) {
+              const tgt = h.botIndex === 0 ? p1 : p2;
+              tgt.hitFlashSec = 0.14;
+              checkDebrisDrop(tgt);
+              if (h.botIndex === 0) telemetry.damageTaken += h.dmg;
+              else {
+                telemetry.damageDealt += h.dmg;
+                p1.score += 55;
+              }
+              vfx.spawnPopup(toWorldX(tgt.x), toWorldZ(tgt.y), `SHOCK TRAP -${h.dmg}`, '#4ADE80');
+              logMsg(`${tgt.name} triggered ancient shock trap (-${h.dmg})`);
+            }
+          }
+        }
+
+        // Tire Drift / Ice Spray Decals
         skidTimer += dt;
         if (skidTimer >= 0.055) {
           skidTimer = 0;
@@ -1999,7 +2377,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             const radB = (b.angle * Math.PI) / 180;
             const latSpd = Math.abs(-Math.sin(radB) * b.vx + Math.cos(radB) * b.vy);
             if (latSpd > 88 || b.knockbackLockSec > 0) {
-              vfx.spawnFloorDecal(toWorldX(b.x), toWorldZ(b.y), 0.22, 0x090d14, 2.2, 0.42);
+              const onIce =
+                activeEnv === 'cryo_vault' &&
+                cryoPoolSpecs.some((pool) => Math.hypot(b.x - pool.x, b.y - pool.y) <= pool.r);
+              vfx.spawnFloorDecal(toWorldX(b.x), toWorldZ(b.y), 0.22, onIce ? 0xbae6fd : 0x090d14, 2.2, onIce ? 0.5 : 0.42);
             }
           }
         }
@@ -2103,6 +2484,44 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                 hitPillar = true;
                 rm = true;
                 break;
+              }
+            }
+          }
+          if (!rm && localEnvBarriers.length > 0) {
+            for (const bar of localEnvBarriers) {
+              if (bar.hp <= 0) continue;
+              if (Math.hypot(lb.x - bar.x, lb.y - bar.y) <= bar.r + 4) {
+                bar.hp = Math.max(0, bar.hp - Math.round(lb.damage * 1.1));
+                vfx.spawnSparks(toWorldX(lb.x), 0.36, toWorldZ(lb.y), bar.kind === 'cryo_crystal' ? 0x7dd3fc : 0xd6b88d, 10);
+                if (bar.hp <= 0) {
+                  vfx.spawnShockwave(toWorldX(bar.x), toWorldZ(bar.y), bar.kind === 'cryo_crystal' ? 0x38bdf8 : 0xfbbf24, 4.8);
+                  vfx.spawnPopup(toWorldX(bar.x), toWorldZ(bar.y), bar.kind === 'cryo_crystal' ? 'ICE SHATTERED!' : 'RUIN COLLAPSED!', '#7DD3FC');
+                }
+                hitPillar = true;
+                rm = true;
+                break;
+              }
+            }
+          }
+          if (!rm && activeEnv === 'orbital_deck') {
+            const pods = getEnvCargoPods('orbital_deck', mode, elapsedSec);
+            const mags = getEnvMagnetPylons('orbital_deck', mode, effectiveLayout);
+            for (const pod of pods) {
+              if (Math.hypot(lb.x - pod.x, lb.y - pod.y) <= pod.r + 4) {
+                vfx.spawnSparks(toWorldX(lb.x), 0.36, toWorldZ(lb.y), 0xfbbf24, 9);
+                hitPillar = true;
+                rm = true;
+                break;
+              }
+            }
+            if (!rm) {
+              for (const mag of mags) {
+                if (Math.hypot(lb.x - mag.x, lb.y - mag.y) <= mag.coreRadius + 4) {
+                  vfx.spawnSparks(toWorldX(lb.x), 0.36, toWorldZ(lb.y), 0x38bdf8, 9);
+                  hitPillar = true;
+                  rm = true;
+                  break;
+                }
               }
             }
           }
@@ -2336,6 +2755,72 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         bloomPass.strength = 0.34 + vfx.hitFlashBoost * 0.24;
         stadium.stepAmbient(dt, vfx.hitFlashBoost);
 
+        const activeEnvRender = normalizeArenaEnvironment(
+          isMultiplayer ? mpRoomRef.current?.environment || themeRef.current : themeRef.current
+        );
+        syncEnvGroupVisibility(activeEnvRender);
+
+        // Animate Environment-Specific Obstacles & Traps (Solo + MP parity)
+        const envTime = isMultiplayer ? mpRoomRef.current?.elapsedSec || 0 : elapsedSec;
+        if (activeEnvRender === 'orbital_deck') {
+          const pods = getEnvCargoPods('orbital_deck', isMultiplayer ? mpRoomRef.current?.mode || mode : mode, envTime);
+          cargoPodMeshes.forEach((mesh, i) => {
+            const pSpec = pods[i];
+            if (pSpec) {
+              mesh.visible = true;
+              mesh.position.set(toWorldX(pSpec.x), Math.sin(envTime * 3 + i) * 0.04, toWorldZ(pSpec.y));
+              mesh.rotation.y = arenaAngleToThreeY(pSpec.angle);
+            } else {
+              mesh.visible = false;
+            }
+          });
+          magnetPylonVisuals.forEach((mv, i) => {
+            mv.stator.rotation.y += dt * (i % 2 === 0 ? 3.2 : -3.2);
+            const pulse = 0.2 + 0.16 * (0.5 + 0.5 * Math.sin(performance.now() * 0.005 + i));
+            (mv.fieldRing.material as THREE.MeshBasicMaterial).opacity = pulse;
+          });
+        } else if (activeEnvRender === 'cryo_vault' || activeEnvRender === 'overgrown_ruin') {
+          const curBarriers = isMultiplayer ? mpRoomRef.current?.envBarriers || [] : localEnvBarriers;
+          const expectedKind = activeEnvRender === 'cryo_vault' ? 'cryo_crystal' : 'sandstone_ruin';
+          for (const [id, bm] of barrierMeshes.entries()) {
+            if (bm.kind !== expectedKind) {
+              bm.group.visible = false;
+              continue;
+            }
+            const state = curBarriers.find((b) => b.id === id);
+            if (!state) {
+              bm.group.visible = true;
+              bm.core.scale.set(1, bm.kind === 'cryo_crystal' ? 1.65 : 1, 1);
+            } else if (state.hp <= 0) {
+              bm.group.visible = false;
+            } else {
+              bm.group.visible = true;
+              const frac = Math.max(0.45, state.hp / Math.max(1, state.maxHp));
+              bm.core.scale.set(frac, (bm.kind === 'cryo_crystal' ? 1.65 : 1) * (0.65 + 0.35 * frac), frac);
+              bm.ringMat.opacity = 0.3 + 0.35 * frac;
+            }
+          }
+          if (activeEnvRender === 'overgrown_ruin') {
+            const curPlates = isMultiplayer ? mpRoomRef.current?.envPlates || [] : localEnvPlates;
+            for (const [id, pm] of plateMeshes.entries()) {
+              const pst = curPlates.find((pl) => pl.id === id);
+              if (pst && pst.armingSec > 0) {
+                pm.slab.position.y = pm.basePlateY - 0.055;
+                pm.ringMat.color.setHex(0xf59e0b);
+                pm.ringMat.opacity = 0.6 + 0.4 * Math.sin(performance.now() * 0.035);
+              } else if (pst && pst.cooldownSec > 0) {
+                pm.slab.position.y = pm.basePlateY - 0.03;
+                pm.ringMat.color.setHex(0x64748b);
+                pm.ringMat.opacity = 0.25;
+              } else {
+                pm.slab.position.y = THREE.MathUtils.lerp(pm.slab.position.y, pm.basePlateY, 10 * dt);
+                pm.ringMat.color.setHex(0x4ade80);
+                pm.ringMat.opacity = 0.58;
+              }
+            }
+          }
+        }
+
         if (sawBlades.length > 0) {
           ambientSparkTimer += dt;
           if (ambientSparkTimer >= 0.45) {
@@ -2403,6 +2888,26 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               mpProjMeshes[idx].mesh.visible = false;
             }
 
+            // Animate pulverizers in MP from received pulverizer_arm / pulverizer_slam events
+            for (const pv of pulverizers) {
+              if (pv.cooldownSec > 0) pv.cooldownSec = Math.max(0, pv.cooldownSec - dt);
+              if (pv.timer > 0) {
+                pv.timer = Math.max(0, pv.timer - dt);
+                pv.arm.rotation.x = THREE.MathUtils.lerp(pv.arm.rotation.x, 0, 18 * dt);
+              } else if (pv.armingSec > 0) {
+                pv.armingSec = Math.max(0, pv.armingSec - dt);
+                pv.arm.rotation.x = THREE.MathUtils.lerp(pv.arm.rotation.x, pv.sideZ * 1.05, 14 * dt);
+                pv.ringMat.color.setHex(0xef4444);
+                pv.ringMat.opacity = 0.55 + 0.45 * Math.sin(performance.now() * 0.035);
+              } else {
+                const restAng = pv.y < ARENA_CENTER_Y ? -0.65 : 0.65;
+                pv.arm.rotation.x = THREE.MathUtils.lerp(pv.arm.rotation.x, restAng, 6 * dt);
+                pv.ringMat.color.setHex(0xf59e0b);
+                pv.ringMat.opacity = 0.72;
+              }
+            }
+
+            const nowMs = performance.now();
             mp.players.forEach((pl, idx) => {
               let entry = mpRigs.get(pl.userId);
               if (!entry) {
@@ -2419,16 +2924,52 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                 rig.root.position.set(toWorldX(pl.x), 0, toWorldZ(pl.y));
                 rig.root.rotation.y = arenaAngleToThreeY(pl.angle);
                 scene.add(rig.root);
-                entry = { rig, x: pl.x, y: pl.y, angle: pl.angle, hp: pl.hp };
+                entry = {
+                  rig,
+                  x: pl.x,
+                  y: pl.y,
+                  angle: pl.angle,
+                  hp: pl.hp,
+                  lastSnapElapsed: mp.elapsedSec,
+                  samples: [{ t: nowMs, x: pl.x, y: pl.y, angle: pl.angle }],
+                };
                 mpRigs.set(pl.userId, entry);
 
                 const bar = createWorldHpBar(idx === 0 ? 0x6ce99e : 0xf87171);
                 scene.add(bar.group);
                 mpHpBars.set(pl.userId, bar);
               }
-              entry.x = THREE.MathUtils.lerp(entry.x, pl.x, Math.min(1, dt * 16));
-              entry.y = THREE.MathUtils.lerp(entry.y, pl.y, Math.min(1, dt * 16));
-              entry.angle = lerpAngleDeg(entry.angle, pl.angle, Math.min(1, dt * 16));
+              if (mp.elapsedSec !== entry.lastSnapElapsed) {
+                entry.lastSnapElapsed = mp.elapsedSec;
+                entry.samples.push({ t: nowMs, x: pl.x, y: pl.y, angle: pl.angle });
+                if (entry.samples.length > 8) entry.samples.shift();
+              }
+
+              // Interpolate buffered snapshots (~55ms render delay) for smooth rival motion
+              const isLocalPlayer = pl.userId === myUserId;
+              const renderTs = nowMs - (isLocalPlayer ? 25 : 55);
+              let targetX = pl.x;
+              let targetY = pl.y;
+              let targetAngle = pl.angle;
+              const s = entry.samples;
+              if (s.length >= 2) {
+                let bIdx = s.length - 1;
+                while (bIdx > 0 && s[bIdx - 1].t > renderTs) bIdx -= 1;
+                if (bIdx > 0) {
+                  const a = s[bIdx - 1];
+                  const b = s[bIdx];
+                  const span = Math.max(1, b.t - a.t);
+                  const alpha = THREE.MathUtils.clamp((renderTs - a.t) / span, 0, 1.25);
+                  targetX = a.x + (b.x - a.x) * alpha;
+                  targetY = a.y + (b.y - a.y) * alpha;
+                  targetAngle = lerpAngleDeg(a.angle, b.angle, Math.min(1, alpha));
+                }
+              }
+
+              const smoothRate = Math.min(1, dt * (isLocalPlayer ? 22 : 16));
+              entry.x = THREE.MathUtils.lerp(entry.x, targetX, smoothRate);
+              entry.y = THREE.MathUtils.lerp(entry.y, targetY, smoothRate);
+              entry.angle = lerpAngleDeg(entry.angle, targetAngle, smoothRate);
               entry.rig.root.position.set(toWorldX(entry.x), 0, toWorldZ(entry.y));
               entry.rig.root.rotation.y = arenaAngleToThreeY(entry.angle);
 
@@ -2485,7 +3026,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               });
             }
 
-            const focusPl = mp.players.find((pl) => pl.userId === myUserId) || mp.players[0];
+            const specChoice = spectateTargetRef.current;
+            const focusPl =
+              specChoice === 'p1'
+                ? mp.players[0]
+                : specChoice === 'p2'
+                  ? mp.players[1] || mp.players[0]
+                  : mp.players.find((pl) => pl.userId === myUserId) || mp.players[0];
             if (focusPl && cameraModeRef.current === 'chase') {
               const rad = (focusPl.angle * Math.PI) / 180;
               desiredCamPos.set(
@@ -2732,7 +3279,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         composer.dispose();
         renderer.dispose();
       };
-    }, [mode, arenaLayout, playerDesignKey, oppDesignKey, isMultiplayer]);
+    }, [mode, effectiveLayout, playerDesignKey, oppDesignKey, isMultiplayer]);
 
     return (
       <div

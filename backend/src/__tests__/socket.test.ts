@@ -80,6 +80,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  server.closeAllConnections?.();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   if (fs.existsSync(TEST_DB_FILE)) {
     fs.unlinkSync(TEST_DB_FILE);
@@ -156,6 +157,70 @@ describe('Authoritative Multiplayer Engine & Socket.IO', () => {
       expect(finished.winnerIndex).toBe(0);
       expect(finished.rewards).toBeTruthy();
       expect(finished.eloDeltas).toBeTruthy();
+    } finally {
+      s1.disconnect();
+      s2.disconnect();
+    }
+  }, 15000);
+
+  it('supports public room listing, room:settings layout updates, room:chat, and strips untrusted client stats', async () => {
+    const s1 = await connectSocket(token1);
+    const s2 = await connectSocket(token2);
+
+    try {
+      const createdPromise = waitForEvent(s1, 'room:updated');
+      s1.emit('room:create', {
+        robotId: 'unknown_bot',
+        robotName: 'Spoofed',
+        chassis: 'tank',
+        speed: 999,
+        durability: 999,
+        stability: 999,
+        mode: 'last_standing',
+        layout: 'open_pit',
+        environment: 'cryo_vault',
+      });
+      const created = await createdPromise;
+      expect(created.layout).toBe('open_pit');
+      expect(created.environment).toBe('cryo_vault');
+      // Client-supplied stat overrides (durability: 999 -> ~531 HP) must be ignored when robot isn't owned in DB
+      expect(created.players[0].hp).toBeGreaterThan(50);
+      expect(created.players[0].hp).toBeLessThan(200);
+
+      const listedPromise = waitForEvent(s2, 'rooms:listed');
+      s2.emit('rooms:list');
+      const listed = await listedPromise;
+      expect(Array.isArray(listed)).toBe(true);
+      expect(
+        listed.some((r: any) => r.roomId === created.roomId && r.layout === 'open_pit' && r.environment === 'cryo_vault')
+      ).toBe(true);
+
+      const settingsPromise = waitForEvent(
+        s1,
+        'room:updated',
+        (r) => r.layout === 'hazard_cross' && r.mode === 'sumo' && r.environment === 'orbital_deck'
+      );
+      s1.emit('room:settings', { roomId: created.roomId, mode: 'sumo', layout: 'hazard_cross', environment: 'orbital_deck' });
+      const updated = await settingsPromise;
+      expect(updated.layout).toBe('hazard_cross');
+      expect(updated.mode).toBe('sumo');
+      expect(updated.environment).toBe('orbital_deck');
+
+      const joinedPromise = waitForEvent(s2, 'room:updated', (r) => r.players.length === 2);
+      s2.emit('room:join', { roomId: created.roomId, robotId: 'r2', robotName: 'Guest' });
+      await joinedPromise;
+
+      const chatPromise = waitForEvent(
+        s2,
+        'room:updated',
+        (r) => Array.isArray(r.logs) && r.logs.some((l: string) => l.includes('Good luck!'))
+      );
+      s1.emit('room:chat', { roomId: created.roomId, text: 'Good luck!' });
+      const chatRoom = await chatPromise;
+      expect(chatRoom.logs.some((l: string) => l.includes('Good luck!'))).toBe(true);
+
+      s1.emit('room:leave', { roomId: created.roomId });
+      s2.emit('room:leave', { roomId: created.roomId });
     } finally {
       s1.disconnect();
       s2.disconnect();

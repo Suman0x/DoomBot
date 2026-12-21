@@ -1,4 +1,4 @@
-import { ArenaLayoutPreset, BattleMode } from '../types';
+import { ArenaEnvironmentId, ArenaLayoutPreset, BattleMode } from '../types';
 
 export const ARENA_WIDTH = 1350;
 export const ARENA_HEIGHT = 780;
@@ -157,4 +157,172 @@ export function getArenaLayoutGeometry(mode: BattleMode, layout: ArenaLayoutPres
   ];
 
   return { pillars, pads, saws, flippers, pulverizers };
+}
+
+export const ARENA_ENVIRONMENTS: {
+  id: ArenaEnvironmentId;
+  label: string;
+  shortLabel: string;
+  tagline: string;
+}[] = [
+  {
+    id: 'battlebox',
+    label: 'BattleBox',
+    shortLabel: 'BattleBox',
+    tagline: 'Bolted titanium stadium • balanced traction & hydraulic crushers',
+  },
+  {
+    id: 'cryo_vault',
+    label: 'Cryo Vault',
+    shortLabel: 'Cryo Vault',
+    tagline: 'Low-friction coolant pools • shatterable ice barriers & cryo vents',
+  },
+  {
+    id: 'orbital_deck',
+    label: 'Orbital Deck',
+    shortLabel: 'Orbital',
+    tagline: 'Orbiting cargo containers • magnetic tether pylons & low-drag drift',
+  },
+  {
+    id: 'overgrown_ruin',
+    label: 'Jungle Ruin',
+    shortLabel: 'Jungle Ruin',
+    tagline: 'Sandstone pressure-plate shock traps • crumbling vine-covered blocks',
+  },
+];
+
+export function normalizeArenaEnvironment(value?: string | null): ArenaEnvironmentId {
+  if (value === 'cryo_vault' || value === 'orbital_deck' || value === 'overgrown_ruin' || value === 'battlebox') {
+    return value;
+  }
+  return 'battlebox';
+}
+
+export interface ArenaIcePoolSpec {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
+export interface ArenaCargoPodSpec {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  angle: number;
+}
+
+export interface ArenaMagnetPylonSpec {
+  id: string;
+  x: number;
+  y: number;
+  pullRadius: number;
+  coreRadius: number;
+  polarity: 1 | -1;
+}
+
+export interface ArenaPressurePlateSpec {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
+export interface ArenaBreakableSpec {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  maxHp: number;
+  kind: 'cryo_crystal' | 'sandstone_ruin';
+}
+
+export function getEnvIcePools(env: ArenaEnvironmentId, mode: BattleMode): ArenaIcePoolSpec[] {
+  if (env !== 'cryo_vault') return [];
+  if (mode === 'sumo') {
+    return [{ id: 'ice_center', x: ARENA_CENTER_X, y: ARENA_CENTER_Y, r: 120 }];
+  }
+  return [
+    { id: 'ice_nw', x: 430, y: 245, r: 108 },
+    { id: 'ice_se', x: 920, y: 535, r: 108 },
+  ];
+}
+
+export function getEnvBreakableBarriers(
+  env: ArenaEnvironmentId,
+  mode: BattleMode,
+  layout: ArenaLayoutPreset
+): ArenaBreakableSpec[] {
+  if (mode === 'sumo' || layout === 'open_pit') return [];
+  if (env === 'cryo_vault') {
+    return [
+      { id: 'cryo_bar_1', x: 455, y: 525, r: 30, maxHp: 38, kind: 'cryo_crystal' },
+      { id: 'cryo_bar_2', x: 895, y: 255, r: 30, maxHp: 38, kind: 'cryo_crystal' },
+    ];
+  }
+  if (env === 'overgrown_ruin') {
+    return [
+      { id: 'ruin_bar_1', x: 520, y: 215, r: 30, maxHp: 44, kind: 'sandstone_ruin' },
+      { id: 'ruin_bar_2', x: 830, y: 565, r: 30, maxHp: 44, kind: 'sandstone_ruin' },
+    ];
+  }
+  return [];
+}
+
+export function getEnvCargoPods(env: ArenaEnvironmentId, mode: BattleMode, elapsedSec: number): ArenaCargoPodSpec[] {
+  if (env !== 'orbital_deck' || mode === 'sumo') return [];
+  const orbitRx = 265;
+  const orbitRy = 185;
+  const omega = 0.52;
+  const pods: ArenaCargoPodSpec[] = [];
+  for (let i = 0; i < 2; i++) {
+    const theta = elapsedSec * omega + i * Math.PI;
+    const x = ARENA_CENTER_X + Math.cos(theta) * orbitRx;
+    const y = ARENA_CENTER_Y + Math.sin(theta) * orbitRy;
+    const vx = -Math.sin(theta) * orbitRx * omega;
+    const vy = Math.cos(theta) * orbitRy * omega;
+    pods.push({
+      id: `pod_${i}`,
+      x,
+      y,
+      vx,
+      vy,
+      r: 30,
+      angle: (Math.atan2(vy, vx) * 180) / Math.PI,
+    });
+  }
+  return pods;
+}
+
+export function getEnvMagnetPylons(
+  env: ArenaEnvironmentId,
+  mode: BattleMode,
+  layout: ArenaLayoutPreset
+): ArenaMagnetPylonSpec[] {
+  if (env !== 'orbital_deck') return [];
+  if (mode === 'sumo' || layout === 'open_pit') {
+    return [{ id: 'mag_center', x: ARENA_CENTER_X, y: ARENA_CENTER_Y, pullRadius: 155, coreRadius: 24, polarity: 1 }];
+  }
+  return [
+    { id: 'mag_n', x: ARENA_CENTER_X, y: 185, pullRadius: 135, coreRadius: 22, polarity: 1 },
+    { id: 'mag_s', x: ARENA_CENTER_X, y: ARENA_HEIGHT - 185, pullRadius: 135, coreRadius: 22, polarity: -1 },
+  ];
+}
+
+export function getEnvPressurePlates(env: ArenaEnvironmentId, mode: BattleMode): ArenaPressurePlateSpec[] {
+  if (env !== 'overgrown_ruin' || mode === 'sumo') return [];
+  if (mode === 'king_of_arena') {
+    return [
+      { id: 'plate_w', x: 390, y: 515, r: 34 },
+      { id: 'plate_e', x: 960, y: 265, r: 34 },
+    ];
+  }
+  return [
+    { id: 'plate_c', x: ARENA_CENTER_X, y: ARENA_CENTER_Y, r: 36 },
+    { id: 'plate_w', x: 390, y: 515, r: 32 },
+    { id: 'plate_e', x: 960, y: 265, r: 32 },
+  ];
 }
