@@ -146,17 +146,15 @@ export function buildArenaStadium(
   rightSpotLight.position.set(14.0, 13.5, 0);
   scene.add(leftSpotLight, rightSpotLight);
 
-  // Shared Floor Mesh (swaps PBR albedo, bump, roughness per environment)
-  const floorMat = new THREE.MeshPhysicalMaterial({
+  // Shared Floor Mesh (swaps PBR albedo, bump, roughness per environment; MeshStandard avoids costly grazing clearcoat pass)
+  const floorMat = new THREE.MeshStandardMaterial({
     color: pal.floorTint,
     map: textures.arenaFloorMap,
     bumpMap: textures.arenaFloorBump,
-    bumpScale: 0.025,
+    bumpScale: 0.024,
     roughnessMap: textures.arenaFloorRoughness,
     roughness: 0.72,
     metalness: 0.72,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.36,
     envMapIntensity: 1.15,
   });
   const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(pitW, 0.3, pitD), floorMat);
@@ -586,84 +584,77 @@ export function buildArenaStadium(
   const orbitalGroup = new THREE.Group();
   scene.add(orbitalGroup);
 
-  // Space Starfield Dome
-  const starCount = 520;
-  const starPos = new Float32Array(starCount * 3);
-  for (let i = 0; i < starCount; i++) {
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
-    const rad = 75 + Math.random() * 18;
-    starPos[i * 3] = rad * Math.sin(phi) * Math.cos(theta);
-    starPos[i * 3 + 1] = Math.abs(rad * Math.cos(phi)) - 14;
-    starPos[i * 3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-  const starsPoints = new THREE.Points(
-    starGeo,
-    new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.42, transparent: true, opacity: 0.88 })
+  // Full 360-degree Space & Nebula Sky Dome (eliminates black voids & Points overdraw)
+  const spaceSkyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(118, 24, 16),
+    new THREE.MeshBasicMaterial({ map: textures.spaceSkyMap, side: THREE.BackSide, fog: false, depthWrite: false })
   );
-  orbitalGroup.add(starsPoints);
+  orbitalGroup.add(spaceSkyDome);
 
   // Curving Planet + Atmospheric Limb Shader below Northern Horizon
   const planetMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(42, 48, 36),
-    new THREE.MeshStandardMaterial({ map: textures.planetMap, roughness: 0.78, metalness: 0.12 })
+    new THREE.SphereGeometry(38, 28, 20),
+    new THREE.MeshStandardMaterial({ map: textures.planetMap, roughness: 0.78, metalness: 0.12, fog: false })
   );
-  planetMesh.position.set(4, -33, -44);
-  const planetLimb = new THREE.Mesh(new THREE.SphereGeometry(43.2, 48, 36), makeAtmosphereLimbShader());
+  planetMesh.position.set(4, -29, -46);
+  const planetLimb = new THREE.Mesh(new THREE.SphereGeometry(39.1, 28, 20), makeAtmosphereLimbShader());
   planetLimb.position.copy(planetMesh.position);
   orbitalGroup.add(planetMesh, planetLimb);
 
-  // Distant Orbital Ring Arc
+  // Distant Full-Perimeter Orbital Station Halo Ring (visible from all 360° camera angles)
   const orbitRing = new THREE.Mesh(
-    new THREE.TorusGeometry(62, 0.35, 10, 96, Math.PI * 0.7),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.25 })
+    new THREE.TorusGeometry(48, 0.32, 8, 64),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.28, emissive: 0x0c4a6e, emissiveIntensity: 0.45, fog: false })
   );
-  orbitRing.position.set(0, -14, -46);
-  orbitRing.rotation.set(Math.PI * 0.42, 0, Math.PI * 0.15);
+  orbitRing.position.set(0, -3.5, 0);
+  orbitRing.rotation.set(Math.PI * 0.48, 0.12, 0.08);
   orbitalGroup.add(orbitRing);
 
-  // Heavy Floating Titanium Deck Apron & Docking Rim (Suspended over Space!)
-  const orbDeckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, bumpMap: textures.brushedBump, bumpScale: 0.015, roughness: 0.34, metalness: 0.85 });
-  const orbApron = new THREE.Mesh(new THREE.BoxGeometry(pitW + 3.2, 0.9, pitD + 2.8), orbDeckMat);
-  orbApron.position.y = -0.62;
+  // Heavy Floating Titanium Deck Apron & Docking Rim (with Perimeter Beacon Strips)
+  const orbDeckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, bumpMap: textures.brushedBump, bumpScale: 0.015, roughness: 0.36, metalness: 0.84 });
+  const orbApron = new THREE.Mesh(new THREE.BoxGeometry(pitW + 3.8, 0.85, pitD + 3.4), orbDeckMat);
+  orbApron.position.y = -0.59;
   orbApron.receiveShadow = true;
-  orbitalGroup.add(orbApron);
+  const orbRimGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(pitW + 3.9, 0.08, pitD + 3.5),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 })
+  );
+  orbRimGlow.position.y = -0.2;
+  orbitalGroup.add(orbApron, orbRimGlow);
 
-  // Pulsing Plasma Containment Forcefields instead of solid walls
+  // Single-Quad Translucent Plasma Containment Forcefields (zero 6-face Box overdraw!)
   const forcefieldMat = makeForcefieldShader(0x38bdf8);
-  wallSpecs.forEach(([wx, wz, bw, bd]) => {
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.2, 0.42, bd * 1.1), orbDeckMat);
+  wallSpecs.forEach(([wx, wz, bw, bd], idx) => {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.2, 0.4, bd * 1.1), orbDeckMat);
     curb.position.set(wx, 0.2, wz);
     curb.castShadow = true;
-    const shield = new THREE.Mesh(new THREE.BoxGeometry(bw, 1.05, bd * 0.22), forcefieldMat);
-    shield.position.set(wx, 0.94, wz);
+    const len = idx < 2 ? bw : bd;
+    const shield = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.96), forcefieldMat);
+    shield.position.set(wx, 0.92, wz);
+    if (idx >= 2) shield.rotation.y = Math.PI / 2;
     const rail = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.1, 0.07, bd * 0.42), orbDeckMat);
-    rail.position.set(wx, 1.5, wz);
+    rail.position.set(wx, 1.46, wz);
     orbitalGroup.add(curb, shield, rail);
   });
 
   corners.forEach(([cx, cz]) => {
     const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 1.9, 6), orbDeckMat);
     pylon.position.set(cx, 0.95, cz);
-    const capGlow = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), new THREE.MeshBasicMaterial({ color: 0x60a5fa, toneMapped: false }));
+    const capGlow = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshBasicMaterial({ color: 0x60a5fa, toneMapped: false }));
     capGlow.position.set(cx, 1.98, cz);
     orbitalGroup.add(pylon, capGlow);
   });
 
   // Left & Right Articulated Solar Array Wings
-  const solarPanelMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0f274c,
-    roughness: 0.16,
+  const solarPanelMat = new THREE.MeshStandardMaterial({
+    color: 0x102d58,
+    roughness: 0.2,
     metalness: 0.85,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.08,
   });
   const solarWings: THREE.Group[] = [];
   [-1, 1].forEach((side) => {
     const wing = new THREE.Group();
-    wing.position.set(side * (pitW * 0.5 + 2.2), -0.35, 0);
+    wing.position.set(side * (pitW * 0.5 + 2.4), -0.42, 0);
     const mast = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.22, 0.35), orbDeckMat);
     mast.position.x = side * 4.7;
     wing.add(mast);
@@ -879,28 +870,24 @@ export function buildArenaStadium(
       floorMat.roughnessMap = textures.cryoFloorRoughness;
       floorMat.roughness = 0.34;
       floorMat.metalness = 0.62;
-      floorMat.clearcoat = 0.72;
     } else if (theme === 'orbital_deck') {
       floorMat.map = textures.orbitalFloorMap;
       floorMat.bumpMap = textures.orbitalFloorBump;
       floorMat.roughnessMap = textures.orbitalFloorRoughness;
-      floorMat.roughness = 0.42;
+      floorMat.roughness = 0.4;
       floorMat.metalness = 0.84;
-      floorMat.clearcoat = 0.38;
     } else if (theme === 'overgrown_ruin') {
       floorMat.map = textures.ruinFloorMap;
       floorMat.bumpMap = textures.ruinFloorBump;
       floorMat.roughnessMap = textures.ruinFloorRoughness;
       floorMat.roughness = 0.9;
       floorMat.metalness = 0.08;
-      floorMat.clearcoat = 0.04;
     } else {
       floorMat.map = textures.arenaFloorMap;
       floorMat.bumpMap = textures.arenaFloorBump;
       floorMat.roughnessMap = textures.arenaFloorRoughness;
       floorMat.roughness = 0.72;
       floorMat.metalness = 0.72;
-      floorMat.clearcoat = 0.28;
     }
     floorMat.needsUpdate = true;
 
@@ -950,9 +937,9 @@ export function buildArenaStadium(
       } else if (currentTheme === 'orbital_deck') {
         forcefieldMat.uniforms.uTime.value = simTime;
         planetMesh.rotation.y += dt * 0.015;
-        starsPoints.rotation.y += dt * 0.004;
+        spaceSkyDome.rotation.y += dt * 0.0025;
         for (let i = 0; i < solarWings.length; i++) {
-          solarWings[i].rotation.x = Math.sin(simTime * 0.35 + i) * 0.08;
+          solarWings[i].rotation.x = Math.sin(simTime * 0.35 + i) * 0.06;
         }
       } else if (currentTheme === 'overgrown_ruin') {
         for (const tf of torchFlames) {

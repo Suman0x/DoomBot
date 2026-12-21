@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Sparkles, Send, Check } from 'lucide-react';
+import { X, Bot, Send, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
@@ -64,7 +64,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({ onClose }) =
       <Panel className="w-full max-w-xl bg-[var(--bg-secondary)] p-5 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[var(--tone-lime)]" />
+            <Bot className="h-4 w-4 text-[var(--tone-lime)]" />
             <h2 className="font-display font-semibold text-sm">DoomBot AI Engineering Assistant</h2>
             <Badge tone="blue">{activeRobot ? activeRobot.name : 'No active bot'}</Badge>
           </div>

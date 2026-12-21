@@ -44,7 +44,7 @@ import {
   RefreshCw,
   MessageSquare,
   Radio,
-  Sparkles,
+  PlusCircle,
 } from 'lucide-react';
 import {
   ARENA_ENVIRONMENTS,
@@ -1837,7 +1837,7 @@ export const BattleArenaPage: React.FC = () => {
                   <Panel className="p-5 h-full flex flex-col justify-between space-y-3">
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 text-[#6CE99E]">
-                        <Sparkles className="h-4 w-4" />
+                        <PlusCircle className="h-4 w-4" />
                         <h3 className="font-display font-semibold text-base">Host Battle Room</h3>
                       </div>
                       <div className="grid grid-cols-2 gap-2">

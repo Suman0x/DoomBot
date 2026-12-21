@@ -11,9 +11,9 @@ import {
   Lock,
   Mail,
   Moon,
-  Sparkles,
   Sun,
   User,
+  UserCheck,
 } from 'lucide-react';
 import { APPEARANCE_PRESETS, loginSchema, PlacedComponent, registerSchema } from '@doombot/shared';
 import { z } from 'zod';
@@ -549,7 +549,7 @@ export const LoginPage: React.FC = () => {
             onClick={fillDemoAccount}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#F6F6F6] hover:bg-[#E8E8E8] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border dark:border-[#202026] text-xs font-medium text-[#0F1B24] dark:text-[#FFFFFF] cursor-pointer transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 dark:text-[#648CFF]" />
+            <UserCheck className="w-3.5 h-3.5 dark:text-[#648CFF]" />
             Fill Demo Pilot
           </button>
           <span className="text-[#0F1B24]/70 dark:text-[#8A8A94]">

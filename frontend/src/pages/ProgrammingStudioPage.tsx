@@ -11,10 +11,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Terminal,
-  Sparkles,
+  Bot,
   Swords,
   Code2,
-  Wand2,
   Copy,
   Check,
   Shield,
@@ -432,7 +431,7 @@ export const ProgrammingStudioPage: React.FC = () => {
             }`}
             title="Describe behavior in plain English to generate blocks"
           >
-            <Wand2 className="h-3.5 w-3.5" />
+            <Terminal className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Text to Blocks</span>
           </button>
         </div>
@@ -456,7 +455,7 @@ export const ProgrammingStudioPage: React.FC = () => {
           </Button>
 
           <Button variant="outline" size="sm" onClick={() => setAssistantOpen(true)} className="hidden sm:inline-flex">
-            <Sparkles className="h-3.5 w-3.5 text-[#3B82F6]" /> Coach
+            <Bot className="h-3.5 w-3.5 text-[#3B82F6]" /> Coach
           </Button>
 
           <Button
@@ -489,7 +488,7 @@ export const ProgrammingStudioPage: React.FC = () => {
           onSubmit={handleGenerateFromPrompt}
           className="px-4 py-2 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-strong)] flex flex-wrap items-center gap-2 shrink-0 shadow-sm"
         >
-          <Wand2 className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
+          <Terminal className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
           <input
             type="text"
             value={nlPrompt}

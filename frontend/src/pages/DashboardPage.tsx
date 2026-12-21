@@ -10,7 +10,7 @@ import {
   Cpu,
   Radar,
   Shield,
-  Sparkles,
+  Bot,
 } from 'lucide-react';
 import { resolveRobotAbility, resolveRobotWeapon, RobotDesign } from '@doombot/shared';
 import { api } from '../services/api';
@@ -158,7 +158,7 @@ export const DashboardPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => setAssistantOpen(true)}>
-            <Sparkles className="h-3.5 w-3.5 text-[#648CFF]" /> AI Coach
+            <Bot className="h-3.5 w-3.5 text-[#648CFF]" /> AI Coach
           </Button>
           <Button variant="secondary" size="sm" onClick={handleBuildNew}>
             <Plus className="h-3.5 w-3.5" /> New Robot

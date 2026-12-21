@@ -24,6 +24,7 @@ export interface ProceduralTextureSet {
   ruinFloorBump: THREE.CanvasTexture;
   ruinFloorRoughness: THREE.CanvasTexture;
   planetMap: THREE.CanvasTexture;
+  spaceSkyMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   dustMoteMap: THREE.CanvasTexture;
   stadiumWallMap: THREE.CanvasTexture;
@@ -768,6 +769,39 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
   planetMap.colorSpace = THREE.SRGBColorSpace;
   planetMap.wrapS = THREE.RepeatWrapping;
 
+  // 13. 360-Degree Deep-Space Orbital Sky Dome Texture (Starfield + Subtle Horizon Nebula)
+  const [skCanvas, skCtx] = makeCanvas(1024, 512);
+  const skGrad = skCtx.createLinearGradient(0, 0, 0, 512);
+  skGrad.addColorStop(0, '#040914');
+  skGrad.addColorStop(0.42, '#081226');
+  skGrad.addColorStop(0.56, '#0d1e3b');
+  skGrad.addColorStop(0.74, '#071020');
+  skGrad.addColorStop(1, '#040812');
+  skCtx.fillStyle = skGrad;
+  skCtx.fillRect(0, 0, 1024, 512);
+  // Subtle galactic nebula glow bands across 360 degrees
+  for (let i = 0; i < 18; i++) {
+    const nx = Math.random() * 1024;
+    const ny = 155 + Math.random() * 200;
+    const neb = skCtx.createRadialGradient(nx, ny, 8, nx, ny, 90 + Math.random() * 90);
+    neb.addColorStop(0, i % 2 === 0 ? 'rgba(56, 189, 248, 0.14)' : 'rgba(99, 102, 241, 0.11)');
+    neb.addColorStop(1, 'rgba(8, 18, 38, 0)');
+    skCtx.fillStyle = neb;
+    skCtx.fillRect(0, 0, 1024, 512);
+  }
+  // Crisp varied-brightness starfield baked directly into sky dome
+  for (let s = 0; s < 950; s++) {
+    const sx = Math.random() * 1024;
+    const sy = Math.random() * 512;
+    const r = s % 25 === 0 ? 1.8 : s % 6 === 0 ? 1.2 : 0.8;
+    const a = 0.35 + Math.random() * 0.6;
+    skCtx.fillStyle = s % 19 === 0 ? `rgba(186,230,253,${a})` : s % 31 === 0 ? `rgba(254,240,138,${a})` : `rgba(241,245,249,${a})`;
+    skCtx.fillRect(sx, sy, r, r);
+  }
+  const spaceSkyMap = new THREE.CanvasTexture(skCanvas);
+  spaceSkyMap.colorSpace = THREE.SRGBColorSpace;
+  spaceSkyMap.wrapS = THREE.RepeatWrapping;
+
   return {
     carbonBump,
     brushedBump,
@@ -792,6 +826,7 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
     ruinFloorBump,
     ruinFloorRoughness,
     planetMap,
+    spaceSkyMap,
     contactShadowMap,
     dustMoteMap,
     stadiumWallMap,
@@ -819,6 +854,7 @@ export function createProceduralTextureSet(): ProceduralTextureSet {
       ruinFloorBump.dispose();
       ruinFloorRoughness.dispose();
       planetMap.dispose();
+      spaceSkyMap.dispose();
       contactShadowMap.dispose();
       dustMoteMap.dispose();
       stadiumWallMap.dispose();

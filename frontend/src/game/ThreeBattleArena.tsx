@@ -365,12 +365,12 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       const height = container.clientHeight || 520;
 
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 200);
+      const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 260);
       camera.position.set(0, 12.6, 15.2);
       camera.lookAt(0, 0.3, 0);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-      const dpr = Math.min(window.devicePixelRatio, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
       renderer.setSize(width, height);
       renderer.setPixelRatio(dpr);
       renderer.shadowMap.enabled = true;
@@ -3036,11 +3036,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             if (focusPl && cameraModeRef.current === 'chase') {
               const rad = (focusPl.angle * Math.PI) / 180;
               desiredCamPos.set(
-                THREE.MathUtils.clamp(toWorldX(focusPl.x) - Math.cos(rad) * 5.2, -16.2, 16.2),
-                3.6,
-                THREE.MathUtils.clamp(toWorldZ(focusPl.y) - Math.sin(rad) * 5.2, -9.2, 9.2)
+                THREE.MathUtils.clamp(toWorldX(focusPl.x) - Math.cos(rad) * 4.9, -15.2, 15.2),
+                3.9,
+                THREE.MathUtils.clamp(toWorldZ(focusPl.y) - Math.sin(rad) * 4.9, -8.4, 8.4)
               );
-              camTarget.set(toWorldX(focusPl.x) + Math.cos(rad) * 2.6, 0.3, toWorldZ(focusPl.y) + Math.sin(rad) * 2.6);
+              camTarget.set(toWorldX(focusPl.x) + Math.cos(rad) * 2.6, 0.35, toWorldZ(focusPl.y) + Math.sin(rad) * 2.6);
             } else if (cameraModeRef.current === 'top') {
               desiredCamPos.set(0, 25.8, 0.2);
               camTarget.set(0, 0, 0);
@@ -3216,7 +3216,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               : cameraModeRef.current === 'chase' && (p1.boosting || p1.overchargeSec > 0)
                 ? 58
                 : 50;
-          if (Math.abs(camera.fov - targetFov) > 0.1) {
+          if (Math.abs(camera.fov - targetFov) > 0.25) {
             camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 7.5 * dt);
             camera.updateProjectionMatrix();
           }
@@ -3226,11 +3226,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           } else if (cameraModeRef.current === 'chase') {
             const rad = (p1.angle * Math.PI) / 180;
             desiredCamPos.set(
-              THREE.MathUtils.clamp(toWorldX(p1.x) - Math.cos(rad) * 5.2, -16.2, 16.2),
-              3.6,
-              THREE.MathUtils.clamp(toWorldZ(p1.y) - Math.sin(rad) * 5.2, -9.2, 9.2)
+              THREE.MathUtils.clamp(toWorldX(p1.x) - Math.cos(rad) * 4.9, -15.2, 15.2),
+              3.9,
+              THREE.MathUtils.clamp(toWorldZ(p1.y) - Math.sin(rad) * 4.9, -8.4, 8.4)
             );
-            camTarget.set(toWorldX(p1.x) + Math.cos(rad) * 2.6, 0.3, toWorldZ(p1.y) + Math.sin(rad) * 2.6);
+            camTarget.set(toWorldX(p1.x) + Math.cos(rad) * 2.6, 0.35, toWorldZ(p1.y) + Math.sin(rad) * 2.6);
           } else if (cameraModeRef.current === 'top') {
             desiredCamPos.set(0, 25.8, 0.2);
             camTarget.set(0, 0, 0);

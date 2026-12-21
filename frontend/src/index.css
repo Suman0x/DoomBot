@@ -133,14 +133,27 @@ html.light {
 
 body {
   margin: 0;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 14px;
-  line-height: 1.5;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: -0.006em;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  text-rendering: optimizeLegibility;
   background-color: var(--bg-main);
   color: var(--text-primary);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   transition: background-color 180ms ease, color 150ms ease;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
 }
 
 .app-canvas {
@@ -176,12 +189,14 @@ body {
 }
 
 .font-display {
-  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-family: 'Space Grotesk', 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -0.02em;
 }
 
 .font-mono-tech {
   font-family: 'JetBrains Mono', monospace;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
 }
 
 .tabular-nums {
@@ -278,7 +293,7 @@ html.light .engineering-grid {
   --ghost: #24242b;
   --sky-400: #648cff;
   --sky-300: #8fafff;
-  --font-bai: 'Bai Jamjuree', 'Space Grotesk', system-ui, sans-serif;
+  --font-bai: 'Bai Jamjuree', 'Plus Jakarta Sans', system-ui, sans-serif;
   --design-inset: clamp(16px, 2.8vw, 40px);
   --design-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
