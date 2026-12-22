@@ -1,3 +1,5 @@
+import bcrypt from 'bcryptjs';
+
 const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_PREFIX = 'pbkdf2_sha256';
 const textEncoder = new TextEncoder();
@@ -72,10 +74,17 @@ export async function hashPassword(password: string): Promise<string> {
   return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(derived)}`;
 }
 
+export function isLegacyBcryptHash(storedHash: string): boolean {
+  return /^\$2[aby]\$\d{2}\$/.test(storedHash);
+}
+
 /**
- * Verify a password against a stored PBKDF2-SHA256 hash in constant time.
+ * Verify a password against either a PBKDF2-SHA256 hash (constant time) or a legacy bcrypt hash.
  */
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  if (isLegacyBcryptHash(storedHash)) {
+    return bcrypt.compare(password, storedHash);
+  }
   const parts = storedHash.split('$');
   if (parts.length !== 4 || parts[0] !== PBKDF2_PREFIX) {
     return false;

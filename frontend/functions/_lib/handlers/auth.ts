@@ -1,6 +1,6 @@
 import { changePasswordSchema, COMPONENT_CATALOG, googleAuthSchema, loginSchema, registerSchema, updateProfileSchema } from '@doombot/shared';
 import type { ApiContext } from '../types';
-import { hashPassword, resolveJwtSecret, signJwt, verifyPassword } from '../crypto';
+import { hashPassword, isLegacyBcryptHash, resolveJwtSecret, signJwt, verifyPassword } from '../crypto';
 import { HttpError, jsonResponse, readJsonBody } from '../http';
 import { ensureStarterSeed, mapMongoRobot, mapMongoUser, sanitizeUser, toObjectId } from '../mongo';
 
@@ -82,16 +82,19 @@ export async function handleLogin(ctx: ApiContext): Promise<Response> {
   }
 
   const user = mapMongoUser(doc);
-  if (user.passwordHash.startsWith('$2')) {
-    throw new HttpError(
-      401,
-      'This account uses a legacy bcrypt password hash not supported on Cloudflare Pages. Please reset your password or sign in via the Node/Express backend to migrate your account.'
-    );
-  }
-
   const valid = await verifyPassword(parsed.password, user.passwordHash);
   if (!valid) {
     throw new HttpError(401, 'Invalid email or password');
+  }
+
+  // Seamlessly migrate legacy bcrypt accounts to native Web Crypto PBKDF2-SHA256 on successful sign-in.
+  if (isLegacyBcryptHash(user.passwordHash)) {
+    const migratedHash = await hashPassword(parsed.password);
+    await usersCol.updateOne(
+      { _id: doc._id },
+      { $set: { passwordHash: migratedHash, updatedAt: new Date() } }
+    );
+    user.passwordHash = migratedHash;
   }
 
   const token = await signJwt({ userId: user.id, username: user.username }, jwtSecret, ctx.env.JWT_EXPIRES_IN);
@@ -289,12 +292,6 @@ export async function handleChangePassword(ctx: ApiContext): Promise<Response> {
   if (!doc) throw new HttpError(404, 'User not found');
 
   const user = mapMongoUser(doc);
-  if (user.passwordHash.startsWith('$2')) {
-    throw new HttpError(
-      401,
-      'This account uses a legacy bcrypt password hash not supported on Cloudflare Pages. Please reset your password or sign in via the Node/Express backend.'
-    );
-  }
   const valid = await verifyPassword(parsed.currentPassword, user.passwordHash);
   if (!valid) throw new HttpError(401, 'Current password is incorrect');
 

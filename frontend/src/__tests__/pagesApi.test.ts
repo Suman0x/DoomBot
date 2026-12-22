@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { hashPassword, signJwt, verifyJwt, verifyPassword } from '../../functions/_lib/crypto';
+import bcrypt from 'bcryptjs';
+import { hashPassword, isLegacyBcryptHash, signJwt, verifyJwt, verifyPassword } from '../../functions/_lib/crypto';
 import {
   handleChangePassword,
   handleGetMe,
@@ -244,6 +245,63 @@ describe('Cloudflare Pages Functions auth & crypto', () => {
     }
     const errRes = handleApiError(caughtErr);
     expect(errRes.status).toBe(400);
+  });
+
+  it('verifies legacy bcrypt hashes and auto-migrates them to PBKDF2-SHA256 on login', async () => {
+    const db = createMockDb() as unknown as ApiContext['db'];
+    const secret = 'test-jwt-secret-with-at-least-32-chars-012345';
+    const env = { JWT_SECRET: secret, JWT_EXPIRES_IN: '7d' };
+    const legacyHash = await bcrypt.hash('LegacyPass123!', 4);
+    expect(isLegacyBcryptHash(legacyHash)).toBe(true);
+
+    await db.collection('users').insertOne({
+      username: 'legacy_pilot',
+      email: 'legacy@example.com',
+      passwordHash: legacyHash,
+      avatarColor: '#648CFF',
+      xp: 0,
+      level: 1,
+      rank: 'Rookie Engineer',
+      unlockedComponents: [],
+      achievements: [],
+      stats: { totalRobots: 0, challengesCompleted: 0, battleVictories: 0, simulationMinutes: 0, bestEfficiency: 0 },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await expect(
+      handleLogin({
+        request: new Request('https://doombot.pages.dev/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'legacy@example.com', password: 'WrongPassword!' }),
+        }),
+        env,
+        db,
+        userId: null,
+        params: {},
+      })
+    ).rejects.toMatchObject({ status: 401 });
+
+    const loginRes = await handleLogin({
+      request: new Request('https://doombot.pages.dev/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'legacy@example.com', password: 'LegacyPass123!' }),
+      }),
+      env,
+      db,
+      userId: null,
+      params: {},
+    });
+    expect(loginRes.status).toBe(200);
+    const body = (await loginRes.json()) as { token: string; user: { email: string } };
+    expect(body.token).toBeTruthy();
+    expect(body.user.email).toBe('legacy@example.com');
+
+    const storedAfter = await db.collection('users').findOne({ email: 'legacy@example.com' });
+    expect(String(storedAfter?.passwordHash).startsWith('pbkdf2_sha256$')).toBe(true);
+    expect(await verifyPassword('LegacyPass123!', String(storedAfter?.passwordHash))).toBe(true);
   });
 
   it('rejects weak JWT secrets (<32 chars) in non-local environments', async () => {
