@@ -3,11 +3,81 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DoomBot — Build, Program &amp; Battle 3D Robots Online</title>
+    <meta
+      name="description"
+      content="Design custom 3D combat robots, program autonomous AI with visual Blockly logic, and compete in real-time 1v1 multiplayer battles on DoomBot."
+    />
+    <meta
+      name="keywords"
+      content="DoomBot, robot battle game, 3D robot builder, Blockly robotics, autonomous robot simulator, 1v1 multiplayer arena, coding game, STEM robotics"
+    />
+    <meta name="author" content="DoomBot" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#08080A" />
+    <link rel="canonical" href="https://doombot.in/" />
+
     <link rel="icon" type="image/png" href="/img/doombot-favicon.png" />
     <link rel="apple-touch-icon" href="/img/doombot-favicon.png" />
-    <title>DoomBot — Build, Program & Battle Robots</title>
+
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DoomBot" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://doombot.in/" />
+    <meta property="og:title" content="DoomBot — Build, Program &amp; Battle 3D Robots Online" />
+    <meta
+      property="og:description"
+      content="Design custom 3D combat robots, program autonomous AI with visual Blockly logic, and compete in real-time 1v1 multiplayer battles."
+    />
+    <meta property="og:image" content="https://doombot.in/img/hero-desktop.jpg" />
+    <meta property="og:image:alt" content="DoomBot 3D Robot Battle Arena" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://doombot.in/" />
+    <meta name="twitter:title" content="DoomBot — Build, Program &amp; Battle 3D Robots Online" />
+    <meta
+      name="twitter:description"
+      content="Design custom 3D combat robots, program autonomous AI with visual Blockly logic, and compete in real-time 1v1 multiplayer battles."
+    />
+    <meta name="twitter:image" content="https://doombot.in/img/hero-desktop.jpg" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "name": "DoomBot",
+            "url": "https://doombot.in/",
+            "logo": "https://doombot.in/img/doombot-favicon.png"
+          },
+          {
+            "@type": "WebSite",
+            "name": "DoomBot",
+            "url": "https://doombot.in/"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "DoomBot",
+            "url": "https://doombot.in/",
+            "applicationCategory": "GameApplication",
+            "operatingSystem": "Web Browser",
+            "description": "Design custom 3D combat robots, program autonomous AI with visual Blockly logic, and compete in real-time 1v1 multiplayer battles.",
+            "image": "https://doombot.in/img/hero-desktop.jpg",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preload" as="image" href="/img/hero-desktop.jpg" fetchpriority="high" />
-    <link rel="preload" as="image" href="/img/doombot-logo.png" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,6 +87,16 @@
   </head>
   <body class="antialiased selection:bg-[#648CFF]/30 selection:text-[#FFFFFF]">
     <div id="root"></div>
+    <noscript>
+      <main style="max-width: 680px; margin: 48px auto; padding: 0 24px; font-family: sans-serif;">
+        <h1>DoomBot — Build, Program &amp; Battle 3D Robots Online</h1>
+        <p>
+          Design custom 3D combat robots in the modular Workshop, program autonomous AI using visual Blockly blocks,
+          and battle rival engineers live in real-time 1v1 arena matches.
+        </p>
+        <p>Please enable JavaScript to launch the interactive 3D studio and arena.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -15,12 +15,13 @@ import {
   User,
   UserCheck,
 } from 'lucide-react';
-import { APPEARANCE_PRESETS, loginSchema, PlacedComponent, registerSchema } from '@doombot/shared';
+import { APPEARANCE_PRESETS, AvatarIconStyle, loginSchema, PlacedComponent, registerSchema } from '@doombot/shared';
 import { z } from 'zod';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
-import { DoomBotEmblem } from '../components/DoomBotWordmark';
+import { DoomBotEmblem, DoomBotStencilText } from '../components/DoomBotWordmark';
+import { AvatarPicker } from '../components/EngineerAvatar';
 import { Robot3DViewport } from '../components/Robot3DViewport';
 import { getChamferedClipPath, getFeatureCardClipPath, getHeroClipPath } from '../lib/heroPath';
 
@@ -240,6 +241,11 @@ const AuthLayout: React.FC<{
                     background: 'linear-gradient(to bottom, rgba(15,27,36,0.34), rgba(15,27,36,0.12))',
                   }}
                 />
+                <div className="relative z-10 h-full flex flex-col items-center justify-center px-10 pb-4">
+                  <div className="w-[78%] max-w-[440px]">
+                    <DoomBotStencilText />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -373,9 +379,10 @@ const ChamferSubmitButton: React.FC<{
 
 const GoogleSignInButton: React.FC<{
   loading: boolean;
+  avatarIcon?: AvatarIconStyle;
   onSuccess: () => void;
   onError: (msg: string) => void;
-}> = ({ loading, onSuccess, onError }) => {
+}> = ({ loading, avatarIcon, onSuccess, onError }) => {
   const { loginWithGoogle } = useAuthStore();
   const { addToast } = useUiStore();
   const { googleClientId, scriptReady, scriptError } = useGoogleAuthProvider();
@@ -404,7 +411,7 @@ const GoogleSignInButton: React.FC<{
             onError('Google Sign-In was cancelled or failed.');
             return;
           }
-          await loginWithGoogle({ accessToken: resp.access_token });
+          await loginWithGoogle({ accessToken: resp.access_token, avatarIcon });
           addToast({ title: 'Signed in with Google', variant: 'success' });
           onSuccess();
         } catch (err: any) {
@@ -447,6 +454,8 @@ export const LoginPage: React.FC = () => {
   const { addToast } = useUiStore();
   const [serverError, setServerError] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [showGoogleAvatarPicker, setShowGoogleAvatarPicker] = useState(false);
+  const [googleAvatar, setGoogleAvatar] = useState<AvatarIconStyle>('img_robot');
 
   const {
     register,
@@ -478,11 +487,37 @@ export const LoginPage: React.FC = () => {
   return (
     <AuthLayout mode="login" title="Log in" subtitle="Step back into your hangar and queue a 1v1 duel.">
       <div className="space-y-5">
-        <GoogleSignInButton
-          loading={loading}
-          onSuccess={() => navigate('/app/overview')}
-          onError={(msg) => setServerError(msg)}
-        />
+        <div className="space-y-2.5">
+          <GoogleSignInButton
+            loading={loading}
+            avatarIcon={showGoogleAvatarPicker ? googleAvatar : undefined}
+            onSuccess={() => navigate('/app/overview')}
+            onError={(msg) => setServerError(msg)}
+          />
+          <button
+            type="button"
+            onClick={() => setShowGoogleAvatarPicker((v) => !v)}
+            className="text-xs font-medium text-[#334155] dark:text-[#8A8A94] hover:text-[#0F1B24] dark:hover:text-[#FFFFFF] cursor-pointer transition-colors"
+          >
+            {showGoogleAvatarPicker ? 'Hide avatar picker' : 'New via Google? Pick your avatar first'}
+          </button>
+          <AnimatePresence>
+            {showGoogleAvatarPicker && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden pt-1"
+              >
+                <AvatarPicker
+                  value={googleAvatar}
+                  onChange={setGoogleAvatar}
+                  label="New Google account avatar"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         <div className="flex items-center gap-3 text-xs font-medium uppercase tracking-wider text-[#0F1B24]/45 dark:text-[#8A8A94]/70">
           <div className="h-px flex-1 bg-[#E8E8E8] dark:bg-[#202026]" />
@@ -565,6 +600,7 @@ export const RegisterPage: React.FC = () => {
   const { addToast } = useUiStore();
   const [serverError, setServerError] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [selectedAvatar, setSelectedAvatar] = useState<AvatarIconStyle>('img_robot');
 
   const {
     register,
@@ -586,7 +622,7 @@ export const RegisterPage: React.FC = () => {
   const onSubmit = async (values: RegisterForm) => {
     setServerError('');
     try {
-      await registerUser(values.username, values.email, values.password);
+      await registerUser(values.username, values.email, values.password, selectedAvatar);
       addToast({ title: 'Account created', variant: 'success' });
       navigate('/app/overview');
     } catch (err: any) {
@@ -600,8 +636,16 @@ export const RegisterPage: React.FC = () => {
   return (
     <AuthLayout mode="register" title="Sign up" subtitle="Build your custom bot and compete live.">
       <div className="space-y-5">
+        <AvatarPicker
+          value={selectedAvatar}
+          onChange={setSelectedAvatar}
+          label="Select profile avatar"
+          hint="Used for Email & Google"
+        />
+
         <GoogleSignInButton
           loading={loading}
+          avatarIcon={selectedAvatar}
           onSuccess={() => navigate('/app/overview')}
           onError={(msg) => setServerError(msg)}
         />

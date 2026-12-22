@@ -31,7 +31,7 @@ import {
   PlacedComponent,
   resolveRobotWeapon,
 } from '@doombot/shared';
-import { DoomBotEmblem, DoomBotWordmark } from '../components/DoomBotWordmark';
+import { DoomBotEmblem, DoomBotStencilText } from '../components/DoomBotWordmark';
 import { LandingFeatureCard } from '../components/LandingFeatureCard';
 import type { CombatMoveTrigger } from '../components/IsometricBattleDiorama';
 
@@ -640,17 +640,19 @@ export const LandingPage: React.FC = () => {
               )}
             </AnimatePresence>
 
-            {/* HERO TAGLINE OVERLAY */}
+            {/* HERO WORDMARK WITH PARALLAX + STENCIL DRAW-IN */}
             <motion.div
               style={prefersReduced ? undefined : { y: wordmarkY }}
               className="absolute inset-x-0 top-[34%] sm:top-[31%] -translate-y-1/2 px-6 flex flex-col items-center pointer-events-none"
             >
-              <h1 className="sr-only">DoomBot — Build, Program &amp; Battle Robots</h1>
+              <h1 className="w-[82%] sm:w-[59%] max-w-[820px]">
+                <DoomBotStencilText animated={!prefersReduced} />
+              </h1>
               <motion.p
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.55, delay: 0.25, ease: [0.2, 0.7, 0.2, 1] }}
-                className="px-3.5 py-1 rounded-full bg-[#0F1B24]/75 text-white text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em]"
+                transition={{ duration: 0.25, delay: 0.08, ease: [0.2, 0.7, 0.2, 1] }}
+                className="mt-3 px-3.5 py-1 rounded-full bg-[#0F1B24]/75 text-white text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em]"
               >
                 Build • Program • Battle 1v1
               </motion.p>
@@ -1064,8 +1066,11 @@ export const LandingPage: React.FC = () => {
       <footer className="px-[var(--design-inset)] pt-24 pb-12">
         <div className="max-w-[1360px] mx-auto border-t border-[#0F1B24]/10 dark:border-[#202026] pt-14">
           <div className="flex flex-col md:flex-row items-center justify-between gap-8 pb-14">
-            <div className="w-44 sm:w-56 text-[#0F1B24] dark:text-[#FFFFFF]">
-              <DoomBotWordmark dark />
+            <div className="flex items-center gap-3 text-[#0F1B24] dark:text-[#FFFFFF]">
+              <DoomBotEmblem className="h-9 w-9 sm:h-10 sm:w-10 shrink-0" />
+              <div className="w-40 sm:w-52">
+                <DoomBotStencilText dark />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Trophy, Swords, Crown, Medal } from 'lucide-react';
 import { api } from '../services/api';
 import { AnimatedTabs, Badge, Button, Panel, Skeleton } from '../components/ui/Primitives';
+import { EngineerAvatar } from '../components/EngineerAvatar';
 
 type BoardKey = 'global' | 'battle';
 
@@ -66,12 +67,13 @@ export const LeaderboardPage: React.FC = () => {
                   <span>{placeLabel}</span>
                 </div>
                 <div className="p-4 space-y-2">
-                  <div
-                    className="h-11 w-11 mx-auto rounded-full flex items-center justify-center text-xs font-bold text-[#09090B]"
-                    style={{ backgroundColor: podiumRow.avatarColor || '#648CFF' }}
-                  >
-                    {podiumRow.username.slice(0, 2).toUpperCase()}
-                  </div>
+                  <EngineerAvatar
+                    username={podiumRow.username}
+                    color={podiumRow.avatarColor || '#648CFF'}
+                    icon={podiumRow.avatarIcon}
+                    size="md"
+                    className="mx-auto"
+                  />
                   <div>
                     <div className="text-xs font-semibold truncate">@{podiumRow.username}</div>
                     <div className="text-[10px] text-[var(--text-secondary)]">{podiumRow.rank}</div>
@@ -135,12 +137,12 @@ export const LeaderboardPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 font-medium">
                       <div className="flex items-center gap-2.5">
-                        <div
-                          className="h-7 w-7 rounded-full flex items-center justify-center text-[10px] font-bold text-[#111318]"
-                          style={{ backgroundColor: row.avatarColor || '#60A5FA' }}
-                        >
-                          {row.username.slice(0, 2).toUpperCase()}
-                        </div>
+                        <EngineerAvatar
+                          username={row.username}
+                          color={row.avatarColor || '#60A5FA'}
+                          icon={row.avatarIcon}
+                          size="sm"
+                        />
                         <span>@{row.username}</span>
                         {row.level && <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">LV.{row.level}</span>}
                       </div>

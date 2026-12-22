@@ -48,6 +48,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
       username: parsed.username,
       email: parsed.email,
       passwordHash,
+      avatarIcon: parsed.avatarIcon,
     });
 
     const token = signToken(user.id, user.username);
@@ -159,6 +160,7 @@ export async function googleAuth(req: Request, res: Response, next: NextFunction
         email: profile.email,
         googleId: profile.sub,
         passwordHash: `google_oauth$${crypto.randomBytes(24).toString('hex')}`,
+        avatarIcon: parsed.avatarIcon,
       });
       const token = signToken(created.id, created.username);
       return res.status(201).json({ token, user: created });

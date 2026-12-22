@@ -3,6 +3,7 @@ export * from './constants/components';
 export * from './constants/challenges';
 export * from './constants/gamification';
 export * from './constants/arena';
+export * from './constants/avatars';
 export * from './utils/robotStats';
 export * from './utils/robotInterpreter';
 export * from './utils/battleHelpers';

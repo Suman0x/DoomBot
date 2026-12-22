@@ -249,6 +249,7 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
       email,
       password: hashDemoPassword(parsed.data.password),
       avatarColor: '#648CFF',
+      avatarIcon: parsed.data.avatarIcon || 'initials',
       bio: 'Robotics engineer building autonomous machines.',
       xp: 0,
       level: 1,

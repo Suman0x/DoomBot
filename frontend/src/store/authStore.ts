@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { UserProfile } from '@doombot/shared';
+import { AvatarIconStyle, UserProfile } from '@doombot/shared';
 import { api } from '../services/api';
 
 interface AuthState {
@@ -8,8 +8,8 @@ interface AuthState {
   loading: boolean;
   initialized: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string) => Promise<void>;
-  loginWithGoogle: (payload: { credential?: string; accessToken?: string }) => Promise<void>;
+  register: (username: string, email: string, password: string, avatarIcon?: AvatarIconStyle) => Promise<void>;
+  loginWithGoogle: (payload: { credential?: string; accessToken?: string; avatarIcon?: AvatarIconStyle }) => Promise<void>;
   logout: () => void;
   fetchMe: () => Promise<void>;
   setUser: (user: UserProfile) => void;
@@ -51,10 +51,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  register: async (username, email, password) => {
+  register: async (username, email, password, avatarIcon) => {
     set({ loading: true });
     try {
-      const { data } = await api.post('/auth/register', { username, email, password });
+      const { data } = await api.post('/auth/register', { username, email, password, avatarIcon });
       safeSetToken(data.token);
       set({ user: data.user, token: data.token, loading: false, initialized: true });
     } catch (err) {

@@ -254,7 +254,30 @@ export interface RobotDesign {
   updatedAt: string;
 }
 
-export type AvatarIconStyle = 'initials' | 'cpu' | 'bot' | 'swords' | 'zap' | 'shield' | 'crown';
+export type AvatarIconStyle =
+  | 'initials'
+  | 'cpu'
+  | 'bot'
+  | 'swords'
+  | 'zap'
+  | 'shield'
+  | 'crown'
+  | 'img_robot'
+  | 'img_mecha'
+  | 'img_hacker'
+  | 'img_gamer'
+  | 'img_gamer_pro'
+  | 'img_assassin'
+  | 'img_knight'
+  | 'img_swordsman'
+  | 'img_barbarian'
+  | 'img_magician'
+  | 'img_ghost'
+  | 'img_boss'
+  | 'img_pilot'
+  | 'img_character'
+  | 'img_otaku'
+  | 'img_sailor';
 
 export interface UserProfile {
   id: string;

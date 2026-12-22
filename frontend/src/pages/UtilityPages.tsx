@@ -29,7 +29,7 @@ import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
 import { AnimatedTabs, Badge, Button, EmptyState, Input, Panel, Select, Textarea } from '../components/ui/Primitives';
-import { AVATAR_ICON_OPTIONS, EngineerAvatar } from '../components/EngineerAvatar';
+import { AVATAR_ICON_OPTIONS, AvatarPicker, EngineerAvatar } from '../components/EngineerAvatar';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 
 export { SettingsPage } from './SettingsPage';
@@ -490,8 +490,10 @@ export const ProfilePage: React.FC = () => {
               </Select>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-xs text-[var(--text-secondary)]">Badge Accent & Emblem</label>
+            <div className="space-y-3">
+              <AvatarPicker value={avatarIcon} onChange={setAvatarIcon} label="Profile Avatar" />
+
+              <label className="block text-xs text-[var(--text-secondary)]">Badge Accent & Emblem</label>
               <div className="flex items-center gap-2 flex-wrap">
                 {PRESET_ACCENT_COLORS.map((c) => (
                   <button

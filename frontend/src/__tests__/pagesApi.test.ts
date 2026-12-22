@@ -122,6 +122,7 @@ describe('Cloudflare Pages Functions auth & crypto', () => {
           username: 'cloud_pilot',
           email: 'CloudPilot@Example.com',
           password: 'Password123!',
+          avatarIcon: 'img_hacker',
         }),
       }),
       env,
@@ -130,10 +131,11 @@ describe('Cloudflare Pages Functions auth & crypto', () => {
       params: {},
     });
     expect(regRes.status).toBe(201);
-    const regBody = (await regRes.json()) as { token: string; user: { id: string; email: string; username: string } };
+    const regBody = (await regRes.json()) as { token: string; user: { id: string; email: string; username: string; avatarIcon?: string } };
     expect(regBody.token).toBeTruthy();
     expect(regBody.user.email).toBe('cloudpilot@example.com');
     expect(regBody.user.username).toBe('cloud_pilot');
+    expect(regBody.user.avatarIcon).toBe('img_hacker');
 
     await expect(
       handleRegister({

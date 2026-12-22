@@ -19,6 +19,7 @@ import { useRobotStore } from '../store/robotStore';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { Button, Panel, Skeleton } from '../components/ui/Primitives';
 import { AiAssistantPanel } from '../components/AiAssistantPanel';
+import { EngineerAvatar } from '../components/EngineerAvatar';
 
 const CARD_ACCENT_BANDS = [
   { bandBg: '#648CFF', badgeBg: 'bg-[#648CFF]/15 text-[#8FAFFF]' },
@@ -508,12 +509,12 @@ export const DashboardPage: React.FC = () => {
                       className="flex items-center justify-between gap-2.5 py-1 rounded-xl hover:bg-[var(--bg-elevated)]/45 px-1.5 -mx-1.5 cursor-pointer transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className="h-9 w-9 rounded-full flex items-center justify-center text-xs font-bold text-[#0A0A0B] shrink-0"
-                          style={{ backgroundColor: eng.avatarColor || '#60A5FA' }}
-                        >
-                          {eng.username.slice(0, 2).toUpperCase()}
-                        </div>
+                        <EngineerAvatar
+                          username={eng.username}
+                          color={eng.avatarColor || '#60A5FA'}
+                          icon={eng.avatarIcon}
+                          size="sm"
+                        />
                         <div className="min-w-0">
                           <div className="text-xs font-semibold truncate">{eng.username}</div>
                           <div className="font-mono-tech text-[10px] text-[var(--text-secondary)]">

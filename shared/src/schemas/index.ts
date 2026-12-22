@@ -160,13 +160,38 @@ export const usernameSchema = z
   .max(24, 'Username must be at most 24 characters')
   .regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, - and _');
 
+export const avatarIconSchema = z.enum([
+  'initials',
+  'cpu',
+  'bot',
+  'swords',
+  'zap',
+  'shield',
+  'crown',
+  'img_robot',
+  'img_mecha',
+  'img_hacker',
+  'img_gamer',
+  'img_gamer_pro',
+  'img_assassin',
+  'img_knight',
+  'img_swordsman',
+  'img_barbarian',
+  'img_magician',
+  'img_ghost',
+  'img_boss',
+  'img_pilot',
+  'img_character',
+  'img_otaku',
+  'img_sailor',
+]);
+
 export const registerSchema = z.object({
   username: usernameSchema,
   email: z.string().trim().email('Please enter a valid email address').max(254),
   password: z.string().min(6, 'Password must be at least 6 characters').max(100),
+  avatarIcon: avatarIconSchema.optional(),
 });
-
-export const avatarIconSchema = z.enum(['initials', 'cpu', 'bot', 'swords', 'zap', 'shield', 'crown']);
 
 export const updateProfileSchema = z.object({
   username: usernameSchema.optional(),
@@ -185,6 +210,7 @@ export const googleAuthSchema = z
   .object({
     credential: z.string().min(1).max(4096).optional(),
     accessToken: z.string().min(1).max(4096).optional(),
+    avatarIcon: avatarIconSchema.optional(),
   })
   .refine((d) => Boolean(d.credential || d.accessToken), 'Google credential or access token is required');
 

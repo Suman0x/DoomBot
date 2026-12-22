@@ -24,6 +24,7 @@ import { useAuthStore } from '../store/authStore';
 import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { CommandPalette } from '../components/CommandPalette';
+import { DoomBotEmblem } from '../components/DoomBotWordmark';
 import { EngineerAvatar } from '../components/EngineerAvatar';
 
 const MAIN_NAV = [
@@ -100,15 +101,13 @@ export const AppShell: React.FC = () => {
 
           <NavLink
             to="/app/overview"
-            className="flex items-center gap-2 group"
+            className="flex items-center gap-2.5 group"
             title="DoomBot Robotics Platform"
           >
-            <img
-              src="/img/doombot-logo.png"
-              alt="DOOMBOT"
-              draggable={false}
-              className="h-9 sm:h-10 w-auto object-contain select-none transition-transform duration-200 group-hover:scale-105"
-            />
+            <DoomBotEmblem className="h-8 w-8 transition-transform duration-200 group-hover:scale-105" />
+            <span className="hidden sm:inline font-display font-semibold tracking-[0.06em] text-sm text-[var(--text-primary)]">
+              DOOMBOT
+            </span>
           </NavLink>
         </div>
 
@@ -366,12 +365,10 @@ export const AppShell: React.FC = () => {
               >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <img
-                      src="/img/doombot-logo.png"
-                      alt="DOOMBOT"
-                      draggable={false}
-                      className="h-8 w-auto object-contain select-none"
-                    />
+                    <div className="flex items-center gap-2">
+                      <DoomBotEmblem className="h-7 w-7" />
+                      <span className="font-display font-semibold tracking-[0.06em] text-sm">DOOMBOT</span>
+                    </div>
                     <button
                       onClick={() => setMobileMenuOpen(false)}
                       aria-label="Close navigation menu"

@@ -583,7 +583,7 @@ export const dataStore = {
     return localStore.getAll().users.find((u) => u.id === id) || null;
   },
 
-  async createUser(input: { username: string; email: string; passwordHash: string; googleId?: string }): Promise<UserProfile> {
+  async createUser(input: { username: string; email: string; passwordHash: string; googleId?: string; avatarIcon?: UserProfile['avatarIcon'] }): Promise<UserProfile> {
     const level1Components = COMPONENT_CATALOG.filter((c) => c.unlockLevel <= 1).map((c) => c.id);
     const now = new Date().toISOString();
 
@@ -592,6 +592,7 @@ export const dataStore = {
         username: input.username,
         email: input.email.toLowerCase(),
         passwordHash: input.passwordHash,
+        avatarIcon: input.avatarIcon || 'initials',
         ...(input.googleId ? { googleId: input.googleId } : {}),
         unlockedComponents: level1Components,
         achievements: [],
@@ -610,7 +611,7 @@ export const dataStore = {
       passwordHash: input.passwordHash,
       ...(input.googleId ? { googleId: input.googleId } : {}),
       avatarColor: '#A3E635',
-      avatarIcon: 'initials',
+      avatarIcon: input.avatarIcon || 'initials',
       featuredRobotId: '',
       bio: 'Robotics engineer building autonomous machines.',
       xp: 0,
