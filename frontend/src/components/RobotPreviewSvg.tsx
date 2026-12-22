@@ -232,6 +232,31 @@ export const RobotPreviewSvg: React.FC<RobotPreviewSvgProps> = ({
                   <rect x="-4" y="-10" width="8" height="26" rx="2" fill="#475569" />
                   <rect x="-18" y="-22" width="36" height="14" rx="3" fill={color} stroke="#0F172A" strokeWidth="1.5" />
                 </g>
+              ) : def.id === 'weapon_cryo_beam' ? (
+                <g>
+                  <rect x="-12" y="-4" width="24" height="16" rx="3" fill="#0C4A6E" stroke={color} strokeWidth="1.6" />
+                  <rect x="-5" y="-20" width="10" height="16" rx="2" fill={color} />
+                </g>
+              ) : def.id === 'weapon_scatter_flak' ? (
+                <g>
+                  <rect x="-18" y="-4" width="36" height="14" rx="3" fill="#27272A" stroke={color} strokeWidth="1.6" />
+                  {[-12, -4, 4, 12].map((bx) => (
+                    <rect key={bx} x={bx - 2} y="-16" width="4" height="12" rx="1" fill={color} />
+                  ))}
+                </g>
+              ) : def.id === 'weapon_harpoon_winch' ? (
+                <g>
+                  <rect x="-10" y="-2" width="20" height="14" rx="3" fill="#064E3B" stroke={color} strokeWidth="1.5" />
+                  <line x1="0" y1="-2" x2="0" y2="-16" stroke={color} strokeWidth="2.5" />
+                  <polygon points="0,-24 -7,-14 7,-14" fill={color} />
+                </g>
+              ) : def.id === 'weapon_vulcan_gatling' ? (
+                <g>
+                  <rect x="-10" y="0" width="20" height="14" rx="3" fill="#27272A" stroke={color} strokeWidth="1.5" />
+                  {[-6, -2, 2, 6].map((bx) => (
+                    <rect key={bx} x={bx - 1.2} y="-22" width="2.4" height="22" rx="1" fill={color} />
+                  ))}
+                </g>
               ) : def.shape === 'dome' ? (
                 <>
                   <circle cx="0" cy="0" r={def.width / 2} fill={color} stroke="#111318" strokeWidth="2" />

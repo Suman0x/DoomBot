@@ -587,19 +587,25 @@ export function buildCombat3DRobot(opts: {
           bodyTilt.add(motorCan);
         }
       }
-    } else if (def.id === 'sensor_camera' || def.id === 'sensor_radar_dish') {
+    } else if (def.id === 'sensor_camera' || def.id === 'sensor_radar_dish' || def.id === 'sensor_quantum_lidar') {
       const turret = new THREE.Group();
       turret.position.set(px, chassisY + ch / 2 + 0.14, pz);
-      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.14, 14), steelMat);
+      const dome = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.18, 0.14, 14),
+        def.id === 'sensor_quantum_lidar'
+          ? new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x7e22ce, emissiveIntensity: 0.45, metalness: 0.7 })
+          : steelMat
+      );
       const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.16), ledMat);
       eye.position.set(0, 0.04, -0.1);
       turret.add(dome, eye);
       bodyTilt.add(turret);
       lidarTurret = turret;
-    } else if (def.id === 'add_emp_coil') {
+    } else if (def.id === 'add_emp_coil' || def.id === 'add_overclock_core' || def.id === 'add_phase_capacitor') {
+      const coilHex = def.id === 'add_overclock_core' ? 0xf59e0b : def.id === 'add_phase_capacitor' ? 0x2dd4bf : 0xa855f7;
       const coil = new THREE.Mesh(
         new THREE.TorusGeometry(0.16, 0.04, 8, 16),
-        new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0xa855f7, emissiveIntensity: 1.2 })
+        new THREE.MeshStandardMaterial({ color: coilHex, emissive: coilHex, emissiveIntensity: 1.1 })
       );
       coil.rotation.x = Math.PI / 2;
       coil.position.set(px, chassisY + ch / 2 + 0.12, pz);
@@ -658,6 +664,53 @@ export function buildCombat3DRobot(opts: {
         flame.rotation.x = -Math.PI / 2;
         flame.position.z = -0.4;
         wGrp.add(tank, nozzle, flame);
+      } else if (def.id === 'weapon_cryo_beam') {
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.4), steelMat);
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.44, 10), new THREE.MeshBasicMaterial({ color: 0x7dd3fc }));
+        tip.rotation.x = Math.PI / 2;
+        tip.position.z = -0.28;
+        wGrp.add(pod, tip);
+      } else if (def.id === 'weapon_scatter_flak') {
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.32), darkRubberMat);
+        [-0.14, 0, 0.14].forEach((bx) => {
+          const b = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.38, 8), steelMat);
+          b.rotation.x = Math.PI / 2;
+          b.position.set(bx, 0, -0.22);
+          wGrp.add(b);
+        });
+        wGrp.add(housing);
+      } else if (def.id === 'weapon_harpoon_winch') {
+        const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.32, 12), darkRubberMat);
+        spool.rotation.z = Math.PI / 2;
+        const spear = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.48, 6), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+        spear.rotation.x = -Math.PI / 2;
+        spear.position.z = -0.32;
+        wGrp.add(spool, spear);
+      } else if (def.id === 'weapon_cluster_mortar') {
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.56, 12), steelMat);
+        tube.rotation.x = Math.PI / 4;
+        tube.position.set(0, 0.18, -0.1);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 8, 16), new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+        rim.position.set(0, 0.36, -0.28);
+        wGrp.add(tube, rim);
+      } else if (def.id === 'weapon_vulcan_gatling') {
+        const drum = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.28), darkRubberMat);
+        [-0.06, 0.06].forEach((bx) => {
+          [-0.05, 0.05].forEach((by) => {
+            const b = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.58, 8), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+            b.rotation.x = Math.PI / 2;
+            b.position.set(bx, by, -0.32);
+            wGrp.add(b);
+          });
+        });
+        wGrp.add(drum);
+      } else if (def.id === 'weapon_sonic_repulsor') {
+        const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.1, 0.26, 16), steelMat);
+        dish.rotation.x = Math.PI / 2;
+        dish.position.z = -0.16;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 8, 16), new THREE.MeshBasicMaterial({ color: 0xa78bfa }));
+        ring.position.z = -0.3;
+        wGrp.add(dish, ring);
       } else {
         const wedge = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.22), steelMat);
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
@@ -851,6 +904,105 @@ export function buildCombat3DRobot(opts: {
     });
     bodyTilt.add(arcGroup);
     pistonHead = arcGroup;
+  } else if (opts.weaponType === 'cryo_beam') {
+    const cryoGroup = new THREE.Group();
+    const baseZ = frontZ - 0.1;
+    cryoGroup.position.set(0, chassisY + ch * 0.2, baseZ);
+    cryoGroup.userData.baseZ = baseZ;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.62, 0.22, 0.44), steelMat);
+    const tank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.11, cw * 0.52, 12),
+      new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.6, metalness: 0.4 })
+    );
+    tank.rotation.z = Math.PI / 2;
+    tank.position.set(0, 0.15, 0.1);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.56, 12), new THREE.MeshBasicMaterial({ color: 0x7dd3fc }));
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(0, 0, -0.36);
+    cryoGroup.add(housing, tank, muzzle);
+    bodyTilt.add(cryoGroup);
+    pistonHead = cryoGroup;
+  } else if (opts.weaponType === 'scatter_flak') {
+    const flakGroup = new THREE.Group();
+    const baseZ = frontZ - 0.08;
+    flakGroup.position.set(0, chassisY + 0.08, baseZ);
+    flakGroup.userData.baseZ = baseZ;
+    const block = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.9, 0.24, 0.34), darkRubberMat);
+    flakGroup.add(block);
+    [-0.24, -0.08, 0.08, 0.24].forEach((bx) => {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.48, 10), steelMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(bx, 0, -0.26);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.06, 10), new THREE.MeshBasicMaterial({ color: 0xfdba74 }));
+      tip.rotation.x = Math.PI / 2;
+      tip.position.set(bx, 0, -0.5);
+      flakGroup.add(barrel, tip);
+    });
+    bodyTilt.add(flakGroup);
+    pistonHead = flakGroup;
+  } else if (opts.weaponType === 'grapple_harpoon') {
+    const harpGroup = new THREE.Group();
+    const baseZ = frontZ - 0.1;
+    harpGroup.position.set(0, chassisY + 0.12, baseZ);
+    harpGroup.userData.baseZ = baseZ;
+    const winch = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.44, 14), darkRubberMat);
+    winch.rotation.z = Math.PI / 2;
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.68), steelMat);
+    rail.position.z = -0.26;
+    const spear = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.46, 6), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+    spear.rotation.x = -Math.PI / 2;
+    spear.position.z = -0.66;
+    harpGroup.add(winch, rail, spear);
+    bodyTilt.add(harpGroup);
+    pistonHead = harpGroup;
+  } else if (opts.weaponType === 'cluster_mortar') {
+    const mortarGroup = new THREE.Group();
+    const baseZ = -0.06;
+    mortarGroup.position.set(0, chassisY + ch * 0.52, baseZ);
+    mortarGroup.userData.baseZ = baseZ;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.18, 14), darkRubberMat);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.78, 14), steelMat);
+    tube.rotation.x = Math.PI / 4;
+    tube.position.set(0, 0.28, -0.18);
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.035, 8, 16), new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+    glow.position.set(0, 0.54, -0.44);
+    mortarGroup.add(base, tube, glow);
+    bodyTilt.add(mortarGroup);
+    pistonHead = mortarGroup;
+  } else if (opts.weaponType === 'vulcan_burst') {
+    const gunGroup = new THREE.Group();
+    const baseZ = frontZ - 0.1;
+    gunGroup.position.set(0, chassisY + ch * 0.24, baseZ);
+    gunGroup.userData.baseZ = baseZ;
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.38), darkRubberMat);
+    gunGroup.add(receiver);
+    for (let k = 0; k < 6; k++) {
+      const ang = (k * Math.PI * 2) / 6;
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.78, 8), steelMat);
+      b.rotation.x = Math.PI / 2;
+      b.position.set(Math.cos(ang) * 0.095, Math.sin(ang) * 0.095, -0.44);
+      gunGroup.add(b);
+    }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.025, 8, 16), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+    ring.position.set(0, 0, -0.78);
+    gunGroup.add(ring);
+    bodyTilt.add(gunGroup);
+    pistonHead = gunGroup;
+  } else if (opts.weaponType === 'sonic_repulsor') {
+    const sonicGroup = new THREE.Group();
+    const baseZ = frontZ - 0.08;
+    sonicGroup.position.set(0, chassisY + 0.08, baseZ);
+    sonicGroup.userData.baseZ = baseZ;
+    const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.16, 0.36, 18), steelMat);
+    emitter.rotation.x = Math.PI / 2;
+    emitter.position.z = -0.14;
+    const waveRing = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 10, 20), new THREE.MeshBasicMaterial({ color: 0xa78bfa }));
+    waveRing.position.z = -0.32;
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), new THREE.MeshBasicMaterial({ color: 0xc4b5fd }));
+    core.position.z = -0.22;
+    sonicGroup.add(emitter, waveRing, core);
+    bodyTilt.add(sonicGroup);
+    pistonHead = sonicGroup;
   } else {
     // Big Glowing Spinning Saw Disc mounted cleanly ahead of bumper
     const spinner = new THREE.Group();
@@ -891,10 +1043,10 @@ export function buildCombat3DRobot(opts: {
   // Ground Status Aura Ring
   const auraRing = new THREE.Mesh(
     new THREE.RingGeometry(0.85, 0.98, 32),
-    new THREE.MeshBasicMaterial({ color: led, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+    new THREE.MeshBasicMaterial({ color: led, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false })
   );
   auraRing.rotation.x = -Math.PI / 2;
-  auraRing.position.y = 0.03;
+  auraRing.position.y = 0.045;
   root.add(auraRing);
 
   return {
@@ -921,24 +1073,53 @@ export function getBossVisualSpec(name: string): {
 } {
   if (name.includes('Scout')) {
     return {
-      chassisType: 'body_stealth',
+      chassisType: 'body_interceptor',
       components: [
-        { instanceId: 'b1', componentId: 'move_hover_thruster', slotId: 'slot_wl', x: -52, y: 10, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_hover_thruster', slotId: 'slot_wr', x: 52, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'sensor_laser_range', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_vector_jets', slotId: 'slot_wl', x: -58, y: 10, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_vector_jets', slotId: 'slot_wr', x: 58, y: 10, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_vulcan_gatling', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'sensor_infrared', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
       ],
-      appearance: { primaryColor: '#1E293B', secondaryColor: '#0284C7', ledColor: '#60A5FA', skin: 'cyber_grid' },
+      appearance: { primaryColor: '#0F172A', secondaryColor: '#0284C7', ledColor: '#38BDF8', skin: 'cyber_grid' },
     };
   }
   if (name.includes('Ironclad')) {
     return {
-      chassisType: 'body_heavy',
+      chassisType: 'body_brawler',
       components: [
-        { instanceId: 'b1', componentId: 'move_tank_tracks', slotId: 'slot_wl', x: -66, y: 4, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_tank_tracks', slotId: 'slot_wr', x: 66, y: 4, rotation: 0 },
-        { instanceId: 'b3', componentId: 'add_hydraulic_ram', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_quad_tracks', slotId: 'slot_wl', x: -64, y: 0, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_quad_tracks', slotId: 'slot_wr', x: 64, y: 0, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_piston_ram', slotId: 'slot_front', x: 0, y: -66, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_sonic_repulsor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_reactive_thorns', slotId: 'slot_sl', x: -54, y: -32, rotation: 0 },
       ],
       appearance: { primaryColor: '#3F3F46', secondaryColor: '#7F1D1D', ledColor: '#F87171', skin: 'hazard_stripe' },
+    };
+  }
+  if (name.includes('Pyro')) {
+    return {
+      chassisType: 'body_racing',
+      components: [
+        { instanceId: 'b1', componentId: 'move_hover_thruster', slotId: 'slot_wl', x: -54, y: 12, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_hover_thruster', slotId: 'slot_wr', x: 54, y: 12, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_scatter_flak', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_flamethrower', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_nitro_thruster', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+      ],
+      appearance: { primaryColor: '#292524', secondaryColor: '#EA580C', ledColor: '#FB923C', skin: 'hazard_stripe' },
+    };
+  }
+  if (name.includes('Tesla')) {
+    return {
+      chassisType: 'body_orbital',
+      components: [
+        { instanceId: 'b1', componentId: 'move_omni_drive', slotId: 'slot_wl', x: -60, y: 2, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_omni_drive', slotId: 'slot_wr', x: 60, y: 2, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_arc_taser', slotId: 'slot_front', x: 0, y: -68, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_phase_capacitor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_emp_coil', slotId: 'slot_rear', x: 0, y: 68, rotation: 0 },
+      ],
+      appearance: { primaryColor: '#1E1B4B', secondaryColor: '#0E7490', ledColor: '#22D3EE', skin: 'cyber_grid' },
     };
   }
   if (name.includes('Omega')) {
@@ -947,19 +1128,25 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_maglev_skid', slotId: 'slot_wl', x: -70, y: 4, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_maglev_skid', slotId: 'slot_wr', x: 70, y: 4, rotation: 0 },
-        { instanceId: 'b3', componentId: 'add_emp_coil', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_railgun', slotId: 'slot_front', x: 0, y: -78, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_cluster_mortar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_overclock_core', slotId: 'slot_rear', x: 0, y: 76, rotation: 0 },
+        { instanceId: 'b6', componentId: 'add_nano_repair', slotId: 'slot_sl', x: -60, y: -40, rotation: 0 },
       ],
       appearance: { primaryColor: '#18181B', secondaryColor: '#581C87', ledColor: '#C084FC', skin: 'brushed_titanium' },
     };
   }
+  // Valkyrie Apex AI (Freezer / Hunter)
   return {
-    chassisType: 'body_racing',
+    chassisType: 'body_stealth',
     components: [
-      { instanceId: 'b1', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -54, y: 12, rotation: 0 },
-      { instanceId: 'b2', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 54, y: 12, rotation: 0 },
-      { instanceId: 'b3', componentId: 'add_nitro_thruster', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+      { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -52, y: 10, rotation: 0 },
+      { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 52, y: 10, rotation: 0 },
+      { instanceId: 'b3', componentId: 'weapon_cryo_beam', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
+      { instanceId: 'b4', componentId: 'weapon_harpoon_winch', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
+      { instanceId: 'b5', componentId: 'sensor_ballistic_cpu', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
     ],
-    appearance: { primaryColor: '#27272A', secondaryColor: '#D97706', ledColor: '#FBBF24', skin: 'brushed_titanium' },
+    appearance: { primaryColor: '#1E293B', secondaryColor: '#0369A1', ledColor: '#7DD3FC', skin: 'brushed_titanium' },
   };
 }
 

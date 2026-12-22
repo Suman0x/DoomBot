@@ -326,7 +326,8 @@ function startAuthoritativeMatch(io: SocketServer, room: ActiveRoom) {
   room.logs.push('Match live! Authoritative server simulation active.');
   io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
 
-  const dt = 0.05; // 20Hz authoritative tick
+  const subSteps = 3; // 60Hz internal physics substepping (prevents fast-projectile tunneling)
+  const subDt = 0.05 / subSteps;
   room.timer = setInterval(async () => {
     if (room.status !== 'running' || room.players.length < 2) {
       if (room.timer) {
@@ -336,7 +337,17 @@ function startAuthoritativeMatch(io: SocketServer, room: ActiveRoom) {
       return;
     }
 
-    const result = stepMpSimulation(room, dt);
+    let result = { events: [] as ReturnType<typeof stepMpSimulation>['events'], finished: false, winnerIndex: -1, winnerName: 'Draw' };
+    for (let s = 0; s < subSteps; s++) {
+      const stepRes = stepMpSimulation(room, subDt);
+      if (stepRes.events.length > 0) result.events.push(...stepRes.events);
+      if (stepRes.finished) {
+        result.finished = true;
+        result.winnerIndex = stepRes.winnerIndex;
+        result.winnerName = stepRes.winnerName;
+        break;
+      }
+    }
     for (const ev of result.events) {
       io.to(room.roomId).emit('match:event', ev);
     }

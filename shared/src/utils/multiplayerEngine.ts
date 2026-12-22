@@ -36,7 +36,7 @@ import {
   SUMO_MIN_RADIUS,
   SUMO_SHRINK_PER_SEC,
 } from '../constants/arena';
-import { AbilitySpec, resolveRobotAbility, resolveRobotLoadout, WeaponSpec } from './battleHelpers';
+import { AbilitySpec, resolveRobotAbility, resolveRobotLoadout, resolveRobotPassives, RobotPassives, WeaponSpec } from './battleHelpers';
 import {
   clampAngleDelta,
   integrateBotKinematics,
@@ -51,6 +51,16 @@ export const MP_BATTLE_XP = { win: 260, draw: 90, loss: 40 } as const;
 
 const MAX_ROOM_LOGS = 80;
 const MAX_MANUAL_TURN_BUDGET_DEG = 45;
+let nextMpProjId = 1;
+
+function distPointToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq <= 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+  return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+}
 const KINETIC_SHRED_COOLDOWN_SEC = 0.3;
 const KINETIC_SHRED_DAMAGE = 3.3; // 11.0 DPS (tamed from 17.5 DPS)
 
@@ -68,18 +78,27 @@ function clampStat(val: unknown, fallback: number, min: number, max: number): nu
 }
 
 export interface MpProjectileState {
+  id?: number;
   ownerIndex: 0 | 1;
   x: number;
   y: number;
   vx: number;
   vy: number;
   damage: number;
-  kind?: 'plasma' | 'missile';
+  kind?: 'plasma' | 'missile' | 'flak' | 'mortar' | 'vulcan' | 'harpoon';
   knockbackMult?: number;
   armorPiercePct?: number;
   shieldBreakMult?: number;
   isHoming?: boolean;
   splashRadius?: number;
+  ignoresPillars?: boolean;
+  arcHeight?: number;
+  maxLifeSec?: number;
+  landX?: number;
+  landY?: number;
+  pullTarget?: boolean;
+  burnOnHitSec?: number;
+  frostOnHitSec?: number;
   label?: string;
   lifeSec: number;
 }
@@ -115,6 +134,14 @@ export interface MpPlayerState {
   wallSlamCooldownSec: number;
   burnSec: number;
   empSlowSec: number;
+  frostSlowSec: number;
+  lastDamagedSec: number;
+  passives: RobotPassives;
+  energyRegenMult: number;
+  solarEnergyPerSec: number;
+  strafeMult: number;
+  boostSpeedMult: number;
+  wallSlamMult: number;
   knockbackLockSec: number;
   parryWindowSec: number;
   overchargeSec: number;
@@ -216,6 +243,9 @@ function buildRobotCombatProfile(dbRobot: RobotDesign | null) {
   const components = dbRobot?.components || [];
   const ability = resolveRobotAbility(chassisType, components);
   const loadout = resolveRobotLoadout(chassisType, components);
+  const passives = resolveRobotPassives(components);
+  const applyRange = (w: WeaponSpec): WeaponSpec =>
+    passives.weaponRangeMult !== 1.0 ? { ...w, rangePx: Math.round(w.rangePx * passives.weaponRangeMult) } : w;
   return {
     chassisType,
     components,
@@ -232,11 +262,18 @@ function buildRobotCombatProfile(dbRobot: RobotDesign | null) {
         c.componentId === 'add_armor_plate' ||
         c.componentId === 'sensor_touch' ||
         c.componentId === 'add_plasma_shield' ||
-        c.componentId === 'add_hydraulic_ram'
+        c.componentId === 'add_hydraulic_ram' ||
+        c.componentId === 'add_reactive_thorns'
     ),
     ability,
-    weapon: loadout.primary,
-    secondaryWeapon: loadout.secondary,
+    weapon: applyRange(loadout.primary),
+    secondaryWeapon: loadout.secondary ? applyRange(loadout.secondary) : null,
+    passives,
+    energyRegenMult: passives.energyRegenMult,
+    solarEnergyPerSec: passives.solarEnergyPerSec,
+    strafeMult: passives.strafeMult,
+    boostSpeedMult: passives.boostSpeedMult,
+    wallSlamMult: passives.wallSlamMult,
     compiledProgram: dbRobot?.program?.compiled || FALLBACK_PROGRAM,
   };
 }
@@ -269,6 +306,8 @@ export function createMpPlayerState(
     wallSlamCooldownSec: 0,
     burnSec: 0,
     empSlowSec: 0,
+    frostSlowSec: 0,
+    lastDamagedSec: 10,
     knockbackLockSec: 0,
     parryWindowSec: 0,
     overchargeSec: 0,
@@ -469,6 +508,8 @@ export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1, mode: Ba
   p.wallSlamCooldownSec = 0;
   p.burnSec = 0;
   p.empSlowSec = 0;
+  p.frostSlowSec = 0;
+  p.lastDamagedSec = 10;
   p.knockbackLockSec = 0;
   p.parryWindowSec = 0;
   p.overchargeSec = 0;
@@ -530,12 +571,24 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
     repairCrate: room.repairCrate
       ? { x: Math.round(room.repairCrate.x), y: Math.round(room.repairCrate.y), kind: room.repairCrate.kind || 'repair' }
       : null,
-    projectiles: room.projectiles.map((pr) => ({
-      x: Math.round(pr.x),
-      y: Math.round(pr.y),
-      angle: Math.round((Math.atan2(pr.vy, pr.vx) * 180) / Math.PI),
-      kind: pr.kind || (pr.isHoming ? 'missile' : 'plasma'),
-    })),
+    projectiles: room.projectiles.map((pr) => {
+      const z =
+        pr.arcHeight && pr.maxLifeSec
+          ? Number(
+              (0.36 + Math.sin(Math.PI * Math.max(0, Math.min(1, 1 - pr.lifeSec / pr.maxLifeSec))) * pr.arcHeight).toFixed(2)
+            )
+          : undefined;
+      return {
+        id: pr.id,
+        x: Math.round(pr.x),
+        y: Math.round(pr.y),
+        ...(z !== undefined ? { z } : {}),
+        angle: Math.round((Math.atan2(pr.vy, pr.vx) * 180) / Math.PI),
+        kind: pr.kind || (pr.isHoming ? 'missile' : 'plasma'),
+        ...(pr.landX !== undefined ? { landX: Math.round(pr.landX) } : {}),
+        ...(pr.landY !== undefined ? { landY: Math.round(pr.landY) } : {}),
+      };
+    }),
     envBarriers: room.envBarriers?.map((b) => ({ ...b })),
     envPlates: room.envPlates?.map((pl) => ({ ...pl })),
     logs: room.logs.slice(-10),
@@ -570,6 +623,9 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
       boosting: p.boosting,
       throttle: p.inputThrottle,
       empSlowed: p.empSlowSec > 0,
+      frostSlowed: p.frostSlowSec > 0,
+      burning: p.burnSec > 0,
+      overcharged: p.overchargeSec > 0,
       brownout: p.brownout,
       hasFlag: p.hasFlag,
       ready: p.ready,
@@ -763,7 +819,8 @@ function applyMpWeaponDamage(
   actor: MpPlayerState,
   armorPiercePct = 0,
   shieldBreakMult = 1,
-  events?: MpMatchEvent[]
+  events?: MpMatchEvent[],
+  isEnergyDamage = false
 ): number {
   if (target.ability.type === 'kinetic_brace' && target.parryWindowSec > 0) {
     const pushDx = actor.x - target.x;
@@ -784,20 +841,29 @@ function applyMpWeaponDamage(
     return 0;
   }
 
+  const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
   const hitBearing = Math.abs(relativeBearingDeg(target.x, target.y, target.angle, actor.x, actor.y));
-  const dirMult = hitBearing > 115 ? 1.35 : hitBearing >= 60 ? 1.15 : 1.0;
+  let dirMult = hitBearing > 115 ? 1.35 : hitBearing >= 60 ? 1.15 : 1.0;
+  if (dirMult > 1.0 && actor.passives.critBonusMult > 1.0) dirMult *= actor.passives.critBonusMult;
+  if (dist <= 180 && actor.passives.closeRangeDamageMult > 1.0) dirMult *= actor.passives.closeRangeDamageMult;
 
+  const effectivePierce = Math.min(0.9, armorPiercePct + actor.passives.armorPierceBonus);
   const clampedDur = clampStat(target.durabilityStat, 50, 0, 100);
-  const armorFactor = Math.max(0.45, 1 - clampedDur * 0.004 * (1 - armorPiercePct));
+  const armorFactor = Math.max(0.45, 1 - clampedDur * 0.004 * (1 - effectivePierce));
   let dmg = rawDamage * dirMult * armorFactor;
+  if (isEnergyDamage && target.passives.energyDamageTakenMult < 1.0) dmg *= target.passives.energyDamageTakenMult;
   if (target.ability.type === 'kinetic_brace' && target.abilityActiveSec > 0) {
     dmg *= Math.min(0.9, 0.5 * shieldBreakMult);
   }
   dmg = Math.max(4, dmg);
   target.hp = Math.max(0, target.hp - dmg);
+  target.lastDamagedSec = 0;
   target.damageTaken += dmg;
   actor.damageDealt += dmg;
   actor.score += Math.round(dmg * 3);
+  if (actor.passives.siphonEnergyPerHit > 0) {
+    actor.energy = Math.min(100, actor.energy + actor.passives.siphonEnergyPerHit);
+  }
   return dmg;
 }
 
@@ -825,7 +891,7 @@ export function performMpAttack(
   const effectiveCost = actor.overchargeSec > 0 ? 0 : wSpec.energyCost;
   if (cd > 0 || actor.energy < effectiveCost) return { ok: false, events };
 
-  const coolFactor = actor.overchargeSec > 0 ? 0.65 : 1.0;
+  const coolFactor = (actor.overchargeSec > 0 ? 0.65 : 1.0) * actor.passives.cooldownMult;
   if (isSecondary && actor.secondaryWeapon) actor.secondaryStrikeCooldownSec = wSpec.cooldownSec * coolFactor;
   else actor.strikeCooldownSec = wSpec.cooldownSec * coolFactor;
   actor.energy = Math.max(0, actor.energy - effectiveCost);
@@ -873,10 +939,10 @@ export function performMpAttack(
       color: 0xe879f9,
     });
     if (hitEnemy) {
-      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, wSpec.armorPiercePct ?? 0.65, wSpec.shieldBreakMult ?? 1.5, events);
+      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, wSpec.armorPiercePct ?? 0.65, wSpec.shieldBreakMult ?? 1.5, events, true);
       if (dmg > 0) {
-        target.vx += cosRad * 260 * wSpec.knockbackMult;
-        target.vy += sinRad * 260 * wSpec.knockbackMult;
+        target.vx += cosRad * 260 * wSpec.knockbackMult * target.passives.knockbackResist;
+        target.vy += sinRad * 260 * wSpec.knockbackMult * target.passives.knockbackResist;
         target.knockbackLockSec = Math.max(target.knockbackLockSec, 0.18);
         events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `RAIL PIERCE -${Math.round(dmg)}` });
       }
@@ -902,6 +968,7 @@ export function performMpAttack(
     for (const shot of shots) {
       const bRad = (shot.aDeg * Math.PI) / 180;
       room.projectiles.push({
+        id: nextMpProjId++,
         ownerIndex,
         x: actor.x + cosRad * 28 + perpX * shot.latOffset,
         y: actor.y + sinRad * 28 + perpY * shot.latOffset,
@@ -940,7 +1007,7 @@ export function performMpAttack(
       color: 0x22d3ee,
     });
     if (hitArc) {
-      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.25, wSpec.shieldBreakMult ?? 1.25, events);
+      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.25, wSpec.shieldBreakMult ?? 1.25, events, true);
       if (dmg > 0) {
         target.empSlowSec = Math.max(target.empSlowSec, 1.5);
         target.energy = Math.max(0, target.energy - 14);
@@ -986,11 +1053,169 @@ export function performMpAttack(
     const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
     const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
     if (dist <= wSpec.rangePx && bearing <= 55 && !segmentBlockedByPillar(actor.x, actor.y, target.x, target.y, blockers, 2).blocked) {
-      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.2, 0.9, events);
+      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.2, 0.9, events, true);
       if (dmg > 0) {
         target.burnSec = 3.5;
         target.energy = Math.max(0, target.energy - 8);
         events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `BURN -${Math.round(dmg)}` });
+      }
+    }
+    return { ok: true, events };
+  }
+
+  if (wSpec.type === 'cryo_beam') {
+    const startX = actor.x + cosRad * 28;
+    const startY = actor.y + sinRad * 28;
+    const rayEndX = actor.x + cosRad * wSpec.rangePx;
+    const rayEndY = actor.y + sinRad * wSpec.rangePx;
+    const los = segmentBlockedByPillar(startX, startY, rayEndX, rayEndY, blockers, 2);
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
+    const hitCryo = dist <= wSpec.rangePx && bearing <= 26 && !segmentBlockedByPillar(startX, startY, target.x, target.y, blockers, 2).blocked;
+    const endX = hitCryo ? target.x : los.hitX;
+    const endY = hitCryo ? target.y : los.hitY;
+    events.push({ type: 'cryo', x: Math.round(startX), y: Math.round(startY), x2: Math.round(endX), y2: Math.round(endY), color: 0x7dd3fc });
+    if (hitCryo) {
+      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.25, wSpec.shieldBreakMult ?? 1.4, events, true);
+      if (dmg > 0) {
+        target.frostSlowSec = Math.max(target.frostSlowSec, 2.6);
+        target.burnSec = 0;
+        target.boosting = false;
+        events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `FROZEN -${Math.round(dmg)}` });
+      }
+    }
+    return { ok: true, events };
+  }
+
+  if (wSpec.type === 'scatter_flak') {
+    [-20, -10, 0, 10, 20].forEach((spreadDeg) => {
+      const bRad = ((actor.angle + spreadDeg) * Math.PI) / 180;
+      room.projectiles.push({
+        id: nextMpProjId++,
+        ownerIndex,
+        x: actor.x + cosRad * 28,
+        y: actor.y + sinRad * 28,
+        vx: Math.cos(bRad) * 690,
+        vy: Math.sin(bRad) * 690,
+        damage: wSpec.baseDamage,
+        kind: 'flak',
+        knockbackMult: wSpec.knockbackMult,
+        label: 'FLAK',
+        lifeSec: 0.5,
+      });
+    });
+    events.push({ type: 'strike', x: Math.round(actor.x + cosRad * 32), y: Math.round(actor.y + sinRad * 32), color: 0xfdba74 });
+    return { ok: true, events };
+  }
+
+  if (wSpec.type === 'grapple_harpoon') {
+    room.projectiles.push({
+      id: nextMpProjId++,
+      ownerIndex,
+      x: actor.x + cosRad * 30,
+      y: actor.y + sinRad * 30,
+      vx: cosRad * 760,
+      vy: sinRad * 760,
+      damage: wSpec.baseDamage,
+      kind: 'harpoon',
+      armorPiercePct: wSpec.armorPiercePct ?? 0.35,
+      pullTarget: true,
+      label: 'YANK',
+      lifeSec: 0.72,
+    });
+    events.push({ type: 'laser', x: Math.round(actor.x + cosRad * 30), y: Math.round(actor.y + sinRad * 30), color: 0x34d399 });
+    return { ok: true, events };
+  }
+
+  if (wSpec.type === 'cluster_mortar') {
+    const dist = Math.min(wSpec.rangePx, Math.max(160, Math.hypot(target.x - actor.x, target.y - actor.y)));
+    const flightSec = Math.max(0.45, Math.min(1.05, dist / 460));
+    const sx = actor.x + cosRad * 26;
+    const sy = actor.y + sinRad * 26;
+    const vx = cosRad * (dist / flightSec);
+    const vy = sinRad * (dist / flightSec);
+    room.projectiles.push({
+      id: nextMpProjId++,
+      ownerIndex,
+      x: sx,
+      y: sy,
+      vx,
+      vy,
+      damage: wSpec.baseDamage,
+      kind: 'mortar',
+      knockbackMult: wSpec.knockbackMult,
+      ignoresPillars: true,
+      arcHeight: 3.4,
+      maxLifeSec: flightSec,
+      landX: sx + vx * flightSec,
+      landY: sy + vy * flightSec,
+      splashRadius: 92,
+      burnOnHitSec: 2.2,
+      label: 'MORTAR',
+      lifeSec: flightSec,
+    });
+    events.push({ type: 'hammer', x: Math.round(sx), y: Math.round(sy), label: 'MORTAR LAUNCH' });
+    return { ok: true, events };
+  }
+
+  if (wSpec.type === 'vulcan_burst') {
+    [
+      { aDeg: actor.angle - 2.5, distAhead: 24 },
+      { aDeg: actor.angle, distAhead: 46 },
+      { aDeg: actor.angle + 2.5, distAhead: 68 },
+    ].forEach((shot) => {
+      const bRad = (shot.aDeg * Math.PI) / 180;
+      room.projectiles.push({
+        id: nextMpProjId++,
+        ownerIndex,
+        x: actor.x + Math.cos(bRad) * shot.distAhead,
+        y: actor.y + Math.sin(bRad) * shot.distAhead,
+        vx: Math.cos(bRad) * 860,
+        vy: Math.sin(bRad) * 860,
+        damage: wSpec.baseDamage,
+        kind: 'vulcan',
+        knockbackMult: wSpec.knockbackMult,
+        label: 'VULCAN',
+        lifeSec: 0.78,
+      });
+    });
+    events.push({ type: 'strike', x: Math.round(actor.x + cosRad * 32), y: Math.round(actor.y + sinRad * 32), color: 0xfde047 });
+    return { ok: true, events };
+  }
+
+  if (wSpec.type === 'sonic_repulsor') {
+    let deflected = 0;
+    for (let j = room.projectiles.length - 1; j >= 0; j--) {
+      const pr = room.projectiles[j];
+      if (pr.ownerIndex === ownerIndex) continue;
+      const pDist = Math.hypot(pr.x - actor.x, pr.y - actor.y);
+      const pBear = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, pr.x, pr.y));
+      if (pDist <= wSpec.rangePx && pBear <= 62) {
+        room.projectiles.splice(j, 1);
+        deflected++;
+      }
+    }
+    events.push({
+      type: 'sonic',
+      x: Math.round(actor.x + cosRad * 36),
+      y: Math.round(actor.y + sinRad * 36),
+      color: 0xa78bfa,
+      label: deflected > 0 ? `DEFLECTED x${deflected}!` : undefined,
+    });
+    const dx = target.x - actor.x;
+    const dy = target.y - actor.y;
+    const dist = Math.hypot(dx, dy);
+    const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
+    if (dist <= wSpec.rangePx && bearing <= 60) {
+      const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.1, 1.15, events, true);
+      if (dmg > 0) {
+        const nx = dx / Math.max(1, dist);
+        const ny = dy / Math.max(1, dist);
+        const massScale = Math.max(0.7, Math.min(1.5, actor.weightStat / Math.max(14, target.weightStat)));
+        target.vx = nx * 365 * wSpec.knockbackMult * massScale * target.passives.knockbackResist;
+        target.vy = ny * 365 * wSpec.knockbackMult * massScale * target.passives.knockbackResist;
+        target.knockbackLockSec = 0.38;
+        events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `BLAST -${Math.round(dmg)}` });
       }
     }
     return { ok: true, events };
@@ -1040,22 +1265,23 @@ export function triggerMpAbility(room: MpRoomState, userId: string): { ok: boole
   const target = room.players[1 - idx];
   if (actor.hp <= 0 || target.hp <= 0) return { ok: false, events };
 
-  if (actor.abilityCooldownSec > 0 || actor.energy < actor.ability.energyCost) return { ok: false, events };
-  actor.energy = Math.max(0, actor.energy - actor.ability.energyCost);
-  actor.energySpent = (actor.energySpent ?? 0) + actor.ability.energyCost;
-  actor.abilityCooldownSec = actor.ability.cooldownSec;
+  const effectiveAbilityCost = actor.ability.energyCost * actor.passives.abilityCostMult;
+  if (actor.abilityCooldownSec > 0 || actor.energy < effectiveAbilityCost) return { ok: false, events };
+  actor.energy = Math.max(0, actor.energy - effectiveAbilityCost);
+  actor.energySpent = (actor.energySpent ?? 0) + effectiveAbilityCost;
+  actor.abilityCooldownSec = actor.ability.cooldownSec * actor.passives.abilityCooldownMult;
   actor.abilityActiveSec = actor.ability.durationSec;
   actor.abilitiesUsed += 1;
 
   if (actor.ability.type === 'overdrive_dash') {
     const rad = (actor.angle * Math.PI) / 180;
-    actor.vx = Math.cos(rad) * 440;
-    actor.vy = Math.sin(rad) * 440;
+    actor.vx = Math.cos(rad) * 440 * actor.passives.boostSpeedMult;
+    actor.vy = Math.sin(rad) * 440 * actor.passives.boostSpeedMult;
     actor.knockbackLockSec = 0.22;
   } else if (actor.ability.type === 'emp_pulse') {
     const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
-    if (dist <= 175) {
-      target.empSlowSec = actor.ability.durationSec;
+    if (dist <= 175 * actor.passives.empRadiusMult) {
+      target.empSlowSec = actor.ability.durationSec * actor.passives.empRadiusMult;
       target.energy = Math.max(0, target.energy - 18);
     }
   } else if (actor.ability.type === 'kinetic_brace') {
@@ -1109,6 +1335,11 @@ export function stepMpSimulation(
     if (p.flipperCooldownSec > 0) p.flipperCooldownSec = Math.max(0, p.flipperCooldownSec - dt);
     if (p.wallSlamCooldownSec > 0) p.wallSlamCooldownSec = Math.max(0, p.wallSlamCooldownSec - dt);
     if (p.empSlowSec > 0) p.empSlowSec = Math.max(0, p.empSlowSec - dt);
+    if (p.frostSlowSec > 0) p.frostSlowSec = Math.max(0, p.frostSlowSec - dt);
+    p.lastDamagedSec += dt;
+    if (p.passives.hpRegenPerSec > 0 && p.hp > 0 && p.hp < 100 && p.lastDamagedSec >= 2.0) {
+      p.hp = Math.min(100, p.hp + p.passives.hpRegenPerSec * dt);
+    }
     if (p.knockbackLockSec > 0) p.knockbackLockSec = Math.max(0, p.knockbackLockSec - dt);
     if (p.parryWindowSec > 0) p.parryWindowSec = Math.max(0, p.parryWindowSec - dt);
     if (p.overchargeSec > 0) p.overchargeSec = Math.max(0, p.overchargeSec - dt);
@@ -1121,7 +1352,7 @@ export function stepMpSimulation(
     }
 
     if (p.burnSec > 0) {
-      p.burnSec = Math.max(0, p.burnSec - dt);
+      p.burnSec = Math.max(0, p.burnSec - dt * p.passives.burnDecayMult);
       const burnDmg = 3.2 * dt;
       p.hp = Math.max(0, p.hp - burnDmg);
       p.damageTaken += burnDmg;
@@ -1147,7 +1378,7 @@ export function stepMpSimulation(
       if (out.activateAbility) events.push(...triggerMpAbility(room, p.userId).events);
       if (out.performStrike) events.push(...performMpAttack(room, p.userId).events);
     } else {
-      const turnRate = p.inputBoost || p.overchargeSec > 0 ? 240 : 200;
+      const turnRate = (p.inputBoost || p.overchargeSec > 0 ? 240 : 200) * p.passives.turnRateMult;
       p.angle += p.inputTurn * turnRate * dt;
       if (
         (p.overchargeSec > 0 || (p.inputBoost && !p.brownout && p.energy > 4)) &&
@@ -1155,7 +1386,7 @@ export function stepMpSimulation(
       ) {
         p.boosting = true;
         if (p.overchargeSec <= 0) {
-          const boostCost = 8 * dt;
+          const boostCost = 8 * p.passives.boostDrainMult * dt;
           p.energy = Math.max(0, p.energy - boostCost);
           p.energySpent = (p.energySpent ?? 0) + boostCost;
         }
@@ -1292,12 +1523,14 @@ export function stepMpSimulation(
       pr.vy = Math.sin(nextAng) * spd;
     }
 
+    const prevX = pr.x;
+    const prevY = pr.y;
     pr.lifeSec -= dt;
     pr.x += pr.vx * dt;
     pr.y += pr.vy * dt;
     let rm = pr.lifeSec <= 0 || pr.x < 18 || pr.x > ARENA_WIDTH - 18 || pr.y < 18 || pr.y > ARENA_HEIGHT - 18;
     let hitPillar = false;
-    if (!rm) {
+    if (!rm && !pr.ignoresPillars) {
       for (const pil of pillars) {
         if (Math.hypot(pr.x - pil.x, pr.y - pil.y) <= pil.r + 4) {
           hitPillar = true;
@@ -1338,17 +1571,28 @@ export function stepMpSimulation(
         }
       }
     }
-    const directHit = !rm && target.hp > 0 && Math.hypot(pr.x - target.x, pr.y - target.y) <= 28;
+    const directHit = !rm && target.hp > 0 && distPointToSegment(target.x, target.y, prevX, prevY, pr.x, pr.y) <= 28;
     if (directHit || (pr.splashRadius && (rm || hitPillar) && target.hp > 0)) {
       const distToTarget = Math.hypot(pr.x - target.x, pr.y - target.y);
       if (directHit) {
-        const dmg = applyMpWeaponDamage(pr.damage, target, attacker, pr.armorPiercePct ?? 0, pr.shieldBreakMult ?? 1, events);
-        if (dmg > 0 && pr.knockbackMult && pr.knockbackMult >= 0.5) {
-          const spdMag = Math.max(1, Math.hypot(pr.vx, pr.vy));
-          target.vx += (pr.vx / spdMag) * 230 * pr.knockbackMult;
-          target.vy += (pr.vy / spdMag) * 230 * pr.knockbackMult;
-        }
+        const isEnergyProj = pr.kind === 'plasma';
+        const dmg = applyMpWeaponDamage(pr.damage, target, attacker, pr.armorPiercePct ?? 0, pr.shieldBreakMult ?? 1, events, isEnergyProj);
         if (dmg > 0) {
+          if (pr.pullTarget) {
+            const pdx = attacker.x - target.x;
+            const pdy = attacker.y - target.y;
+            const pdist = Math.max(1, Math.hypot(pdx, pdy));
+            target.vx = (pdx / pdist) * 440;
+            target.vy = (pdy / pdist) * 440;
+            target.knockbackLockSec = Math.max(target.knockbackLockSec, 0.36);
+            events.push({ type: 'harpoon', x: Math.round(attacker.x), y: Math.round(attacker.y), x2: Math.round(target.x), y2: Math.round(target.y), color: 0x34d399 });
+          } else if (pr.knockbackMult && pr.knockbackMult >= 0.5) {
+            const spdMag = Math.max(1, Math.hypot(pr.vx, pr.vy));
+            target.vx += (pr.vx / spdMag) * 230 * pr.knockbackMult * target.passives.knockbackResist;
+            target.vy += (pr.vy / spdMag) * 230 * pr.knockbackMult * target.passives.knockbackResist;
+          }
+          if (pr.burnOnHitSec) target.burnSec = Math.max(target.burnSec, pr.burnOnHitSec);
+          if (pr.frostOnHitSec) target.frostSlowSec = Math.max(target.frostSlowSec, pr.frostOnHitSec);
           events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `${pr.label || 'LASER'} -${Math.round(dmg)}` });
         }
         rm = true;
@@ -1356,6 +1600,7 @@ export function stepMpSimulation(
         const falloff = Math.max(0.35, 1 - (distToTarget / pr.splashRadius) * 0.55);
         const dmg = applyMpWeaponDamage(pr.damage * falloff, target, attacker, 0, 1, events);
         if (dmg > 0) {
+          if (pr.burnOnHitSec) target.burnSec = Math.max(target.burnSec, pr.burnOnHitSec);
           events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `SPLASH -${Math.round(dmg)}` });
         }
       }
@@ -1444,6 +1689,35 @@ export function stepMpSimulation(
 
     if (col.p1Parried) events.push({ type: 'collision', x: Math.round(p1.x), y: Math.round(p1.y), label: 'PARRY SLAM!' });
     if (col.p2Parried) events.push({ type: 'collision', x: Math.round(p2.x), y: Math.round(p2.y), label: 'PARRY SLAM!' });
+    if (col.relSpd > 240 && !col.p1Parried && !col.p2Parried) {
+      events.push({ type: 'sonic', x: Math.round((p1.x + p2.x) * 0.5), y: Math.round((p1.y + p2.y) * 0.5), color: 0xfde047, label: 'HEAVY CLASH!' });
+    }
+    if (p1.passives.thornsDamage > 0 && p2.hp > 0) {
+      p2.hp = Math.max(0, p2.hp - p1.passives.thornsDamage);
+      p2.lastDamagedSec = 0;
+      p2.damageTaken += p1.passives.thornsDamage;
+      p1.damageDealt += p1.passives.thornsDamage;
+      events.push({ type: 'collision', x: Math.round(p2.x), y: Math.round(p2.y), label: `THORNS -${p1.passives.thornsDamage}` });
+    }
+    if (p2.passives.thornsDamage > 0 && p1.hp > 0) {
+      p1.hp = Math.max(0, p1.hp - p2.passives.thornsDamage);
+      p1.lastDamagedSec = 0;
+      p1.damageTaken += p2.passives.thornsDamage;
+      p2.damageDealt += p2.passives.thornsDamage;
+      events.push({ type: 'collision', x: Math.round(p1.x), y: Math.round(p1.y), label: `THORNS -${p2.passives.thornsDamage}` });
+    }
+    if (p1.passives.ramDamageMult > 1.0 && col.dmgToP2 > 0 && p2.hp > 0) {
+      const extra = col.dmgToP2 * (p1.passives.ramDamageMult - 1.0);
+      p2.hp = Math.max(0, p2.hp - extra);
+      p2.damageTaken += extra;
+      p1.damageDealt += extra;
+    }
+    if (p2.passives.ramDamageMult > 1.0 && col.dmgToP1 > 0 && p1.hp > 0) {
+      const extra = col.dmgToP1 * (p2.passives.ramDamageMult - 1.0);
+      p1.hp = Math.max(0, p1.hp - extra);
+      p1.damageTaken += extra;
+      p2.damageDealt += extra;
+    }
 
     if (room.mode === 'capture_flag' && col.relSpd > 150) {
       if (p1.hasFlag && col.dmgToP1 > 9) {

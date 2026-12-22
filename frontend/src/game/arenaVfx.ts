@@ -163,11 +163,19 @@ export class ArenaVfxManager {
   public spawnFloorDecal(wx: number, wz: number, radius: number, color: number, life = 5.5, opacity = 0.55): void {
     const mesh = new THREE.Mesh(
       this.sharedDecalGeo,
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
     );
     mesh.scale.setScalar(radius);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(wx, 0.022, wz);
+    mesh.position.set(wx, 0.032, wz);
     this.scene.add(mesh);
     this.floorDecals.push({ mesh, life, maxLife: life });
     if (this.floorDecals.length > 48) {
@@ -182,10 +190,10 @@ export class ArenaVfxManager {
   public spawnShockwave(wx: number, wz: number, color: number, grow = 6.5): void {
     const mesh = new THREE.Mesh(
       this.sharedShockRingGeo,
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false })
     );
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(wx, 0.08, wz);
+    mesh.position.set(wx, 0.09, wz);
     this.scene.add(mesh);
     this.shockwaves.push({ mesh, life: 0.36, maxLife: 0.36, grow });
   }
@@ -401,20 +409,56 @@ export class ArenaVfxManager {
   }
 }
 
-export function createProjectileMesh(kind: 'plasma' | 'missile', angleDeg: number): THREE.Mesh {
-  const isMissile = kind === 'missile';
-  const colorHex = isMissile ? 0xfb7185 : 0x38bdf8;
-  const bolt = new THREE.Mesh(
-    isMissile ? new THREE.ConeGeometry(0.14, 0.52, 8) : new THREE.BoxGeometry(0.14, 0.14, 0.65),
-    new THREE.MeshBasicMaterial({ color: colorHex })
-  );
-  if (isMissile) {
-    const bRad = (angleDeg * Math.PI) / 180;
+export function createProjectileMesh(
+  kind: 'plasma' | 'missile' | 'flak' | 'mortar' | 'vulcan' | 'harpoon',
+  angleDeg: number
+): THREE.Mesh {
+  const bRad = (angleDeg * Math.PI) / 180;
+  if (kind === 'missile') {
+    const bolt = new THREE.Mesh(
+      new THREE.ConeGeometry(0.14, 0.52, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfb7185 })
+    );
     bolt.rotation.x = -Math.PI / 2;
     bolt.rotation.z = -bRad + Math.PI / 2;
-  } else {
-    bolt.rotation.y = arenaAngleToThreeY(angleDeg);
+    return bolt;
   }
+  if (kind === 'flak') {
+    const pellet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfdba74 })
+    );
+    return pellet;
+  }
+  if (kind === 'mortar') {
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xea580c, emissiveIntensity: 0.9, roughness: 0.3 })
+    );
+    return shell;
+  }
+  if (kind === 'vulcan') {
+    const slug = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.08, 0.44),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    slug.rotation.y = arenaAngleToThreeY(angleDeg);
+    return slug;
+  }
+  if (kind === 'harpoon') {
+    const hook = new THREE.Mesh(
+      new THREE.ConeGeometry(0.13, 0.58, 6),
+      new THREE.MeshBasicMaterial({ color: 0x34d399 })
+    );
+    hook.rotation.x = -Math.PI / 2;
+    hook.rotation.z = -bRad + Math.PI / 2;
+    return hook;
+  }
+  const bolt = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.14, 0.65),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  bolt.rotation.y = arenaAngleToThreeY(angleDeg);
   return bolt;
 }
 

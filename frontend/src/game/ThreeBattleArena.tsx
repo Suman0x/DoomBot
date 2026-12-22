@@ -40,12 +40,15 @@ import {
   MpMatchEvent,
   MpRoomSnapshot,
   normalizeArenaEnvironment,
+  PlacedComponent,
   relativeBearingDeg,
   resolveBotToBotCollision,
   resolveRobotAbility,
   resolveRobotLoadout,
+  resolveRobotPassives,
   resolveRobotWeapon,
   RobotDesign,
+  RobotPassives,
   SafeRobotInterpreter,
   segmentBlockedByPillar,
   SPAWN_P1,
@@ -138,6 +141,10 @@ export interface BattleHudState {
   playerSecondaryMaxCooldownSec?: number;
   playerBoosting: boolean;
   playerBrownout: boolean;
+  playerStatus?: string[];
+  opponentStatus?: string[];
+  playerCombo?: number;
+  liveBanner?: string | null;
   suddenDeath: boolean;
   enemyDistancePx?: number;
   enemyAngleDeg?: number;
@@ -158,6 +165,11 @@ export interface BattleResultPayload {
 export interface AiOpponentProfile {
   id?: string;
   name: string;
+  role?: string;
+  difficulty?: 'Easy' | 'Medium' | 'Hard' | 'Boss';
+  aiStyle?: 'skirmisher' | 'brawler' | 'bruiser' | 'hunter' | 'disruptor' | 'boss';
+  loadoutSummary?: string;
+  counterTip?: string;
   speed: number;
   durability: number;
   stability: number;
@@ -196,6 +208,7 @@ interface ThreeBattleArenaProps {
   autoAimAssist?: boolean;
   debugSensors?: boolean;
   cameraMode?: ArenaCameraMode;
+  gauntletBuff?: 'overclock' | 'armor' | 'surge' | null;
   spectateTarget?: 'auto' | 'p1' | 'p2';
   isMultiplayer?: boolean;
   mpRoomState?: MpRoomSnapshot | null;
@@ -243,12 +256,24 @@ interface SimBot {
   wallSlamCooldownSec: number;
   burnSec: number;
   empSlowSec: number;
+  frostSlowSec: number;
+  lastDamagedSec: number;
+  passives: RobotPassives;
+  energyRegenMult: number;
+  solarEnergyPerSec: number;
+  strafeMult: number;
+  boostSpeedMult: number;
+  wallSlamMult: number;
   knockbackLockSec: number;
   parryWindowSec: number;
   overchargeSec: number;
   hitFlashSec: number;
   hitTiltX: number;
   hitTiltZ: number;
+  comboCount: number;
+  comboTimerSec: number;
+  phaseTwoTriggered: boolean;
+  telegraphSec: number;
   debrisStage: number;
   brownout: boolean;
   boosting: boolean;
@@ -269,9 +294,17 @@ interface LaserBolt3D {
   shieldBreakMult?: number;
   isHoming?: boolean;
   splashRadius?: number;
+  ignoresPillars?: boolean;
+  arcHeight?: number;
+  maxLife?: number;
+  pullTarget?: boolean;
+  burnOnHitSec?: number;
+  frostOnHitSec?: number;
   colorHex?: number;
   label?: string;
   life: number;
+  trailTimer?: number;
+  targetRingMesh?: THREE.Mesh;
   mesh: THREE.Mesh;
 }
 
@@ -289,6 +322,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       autoAimAssist = false,
       debugSensors = false,
       cameraMode = 'pit',
+      gauntletBuff = null,
       spectateTarget = 'auto',
       isMultiplayer = false,
       mpRoomState = null,
@@ -318,6 +352,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
     autoAimRef.current = autoAimAssist;
     const debugSensorsRef = useRef(debugSensors);
     debugSensorsRef.current = debugSensors;
+    const gauntletBuffRef = useRef(gauntletBuff);
+    gauntletBuffRef.current = gauntletBuff;
     const cameraModeRef = useRef<ArenaCameraMode>(cameraMode);
     cameraModeRef.current = cameraMode;
     const spectateTargetRef = useRef<'auto' | 'p1' | 'p2'>(spectateTarget);
@@ -401,7 +437,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       const height = container.clientHeight || 520;
 
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 260);
+      const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 180);
       camera.position.set(0, 12.6, 15.2);
       camera.lookAt(0, 0.3, 0);
 
@@ -579,10 +615,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.72,
+          depthWrite: false,
         });
         const padRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.88, 26), ringMat);
         padRing.rotation.x = -Math.PI / 2;
-        padRing.position.y = 0.035;
+        padRing.position.y = 0.04;
         base.add(padRing);
 
         const post = new THREE.Mesh(
@@ -858,10 +895,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         const kr = KING_ZONE_RADIUS * ARENA_SCALE;
         const zoneRing = new THREE.Mesh(
           new THREE.RingGeometry(kr - 0.24, kr, 56),
-          new THREE.MeshBasicMaterial({ color: 0xa3e635, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+          new THREE.MeshBasicMaterial({ color: 0xa3e635, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
         );
         zoneRing.rotation.x = -Math.PI / 2;
-        zoneRing.position.y = 0.025;
+        zoneRing.position.y = 0.036;
         scene.add(zoneRing);
       } else if (mode === 'capture_flag') {
         const bBase = new THREE.Mesh(
@@ -893,10 +930,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
       const reticle = new THREE.Mesh(
         new THREE.RingGeometry(0.34, 0.46, 24),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false })
       );
       reticle.rotation.x = -Math.PI / 2;
-      reticle.position.y = 0.04;
+      reticle.position.y = 0.055;
       reticle.visible = false;
       scene.add(reticle);
 
@@ -978,7 +1015,9 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         weapon: WeaponSpec,
         secondaryWeapon: WeaponSpec | null,
         rig: Combat3DRig
-      ): SimBot => ({
+      ): SimBot => {
+        const passives = resolveRobotPassives(comps as PlacedComponent[]);
+        return {
         name,
         x,
         y,
@@ -997,7 +1036,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         weightStat: weight,
         sensorRange,
         hasFrontArmor: comps.some((c) =>
-          ['add_armor_plate', 'add_plasma_shield', 'add_hydraulic_ram', 'sensor_touch'].includes(c.componentId)
+          ['add_armor_plate', 'add_plasma_shield', 'add_hydraulic_ram', 'add_reactive_thorns', 'sensor_touch'].includes(c.componentId)
         ),
         hasFlag: false,
         ability,
@@ -1014,21 +1053,38 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         wallSlamCooldownSec: 0,
         burnSec: 0,
         empSlowSec: 0,
+        frostSlowSec: 0,
+        lastDamagedSec: 10,
+        passives,
+        energyRegenMult: passives.energyRegenMult,
+        solarEnergyPerSec: passives.solarEnergyPerSec,
+        strafeMult: passives.strafeMult,
+        boostSpeedMult: passives.boostSpeedMult,
+        wallSlamMult: passives.wallSlamMult,
         knockbackLockSec: 0,
         parryWindowSec: 0,
         overchargeSec: 0,
         hitFlashSec: 0,
         hitTiltX: 0,
         hitTiltZ: 0,
+        comboCount: 0,
+        comboTimerSec: 0,
+        phaseTwoTriggered: false,
+        telegraphSec: 0,
         debrisStage: 0,
         brownout: false,
         boosting: false,
         lastThrottle: 0,
         lastTurn: 0,
         rig,
-      });
+      };
+      };
 
       const modeSpawns = getSpawnsForMode(mode);
+      const applyRange = (w: WeaponSpec, comps: { componentId: string }[]): WeaponSpec => {
+        const mult = resolveRobotPassives(comps as PlacedComponent[]).weaponRangeMult;
+        return mult !== 1.0 ? { ...w, rangePx: Math.round(w.rangePx * mult) } : w;
+      };
       const p1 = makeSimBot(
         playerRobot.name,
         modeSpawns.p1.x,
@@ -1043,8 +1099,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         playerRobot.stats.sensorRange || 140,
         playerRobot.components || [],
         p1Ability,
-        p1Weapon,
-        p1Loadout.secondary,
+        applyRange(p1Weapon, playerRobot.components || []),
+        p1Loadout.secondary ? applyRange(p1Loadout.secondary, playerRobot.components || []) : null,
         p1Rig
       );
 
@@ -1062,8 +1118,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         oppDesign?.stats.sensorRange ?? opponent?.sensorRange ?? 180,
         oppSpec.components || [],
         p2Ability,
-        p2Weapon,
-        p2Loadout.secondary,
+        applyRange(p2Weapon, oppSpec.components || []),
+        p2Loadout.secondary ? applyRange(p2Loadout.secondary, oppSpec.components || []) : null,
         p2Rig
       );
 
@@ -1088,6 +1144,36 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       let battleLogs: string[] = [];
       let aiStrafeDir = 1;
       let aiStrafeTimer = 0;
+      let liveBannerText: string | null = null;
+      let liveBannerTimer = 0;
+      const aiStyle = opponent?.aiStyle || (opponent?.name.includes('Omega') ? 'boss' : 'skirmisher');
+      const pushBanner = (msg: string, dur = 1.8) => {
+        liveBannerText = msg;
+        liveBannerTimer = dur;
+      };
+      const applyGauntletBuffToP1 = () => {
+        const buff = gauntletBuffRef.current;
+        if (!buff) return;
+        if (buff === 'overclock') p1.passives = { ...p1.passives, cooldownMult: Math.max(0.55, p1.passives.cooldownMult * 0.85) };
+        else if (buff === 'armor') p1.durabilityStat = Math.min(100, p1.durabilityStat + 12);
+        else if (buff === 'surge') {
+          p1.overchargeSec = 4.0;
+          p1.energyRegenMult = p1.passives.energyRegenMult + 0.25;
+        }
+      };
+      applyGauntletBuffToP1();
+
+      const buildStatusTags = (b: SimBot): string[] => {
+        const tags: string[] = [];
+        if (b.phaseTwoTriggered) tags.push('PHASE 2');
+        if (b.overchargeSec > 0) tags.push('OVERCHARGE');
+        if (b.comboCount >= 3) tags.push(`MOMENTUM x${b.comboCount}`);
+        if (b.abilityActiveSec > 0 && b.ability.type === 'kinetic_brace') tags.push('SHIELD');
+        if (b.frostSlowSec > 0) tags.push('FROST');
+        if (b.burnSec > 0) tags.push('BURN');
+        if (b.empSlowSec > 0) tags.push('EMP');
+        return tags;
+      };
 
       const telemetry: BattleTelemetry = {
         damageDealt: 0,
@@ -1134,6 +1220,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           playerSecondaryMaxCooldownSec: p1.secondaryWeapon?.cooldownSec ?? 0,
           playerBoosting: p1.boosting,
           playerBrownout: p1.brownout,
+          playerStatus: buildStatusTags(p1),
+          opponentStatus: buildStatusTags(p2),
+          playerCombo: p1.comboCount,
+          liveBanner: liveBannerTimer > 0 ? liveBannerText : null,
           suddenDeath,
           enemyDistancePx: Math.round(dEnemy),
           enemyAngleDeg: Math.round(bearingEnemy),
@@ -1167,8 +1257,15 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         for (const lb of laserBolts) {
           scene.remove(lb.mesh);
           disposeObject(lb.mesh);
+          if (lb.targetRingMesh) {
+            scene.remove(lb.targetRingMesh);
+            disposeObject(lb.targetRingMesh);
+          }
         }
         laserBolts.length = 0;
+        liveBannerText = null;
+        liveBannerTimer = 0;
+        applyGauntletBuffToP1();
         vfx.clearTransient();
         hitStopSec = 0;
         koSlowMoTimer = 0;
@@ -1247,12 +1344,18 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           b.wallSlamCooldownSec = 0;
           b.burnSec = 0;
           b.empSlowSec = 0;
+          b.frostSlowSec = 0;
+          b.lastDamagedSec = 10;
           b.knockbackLockSec = 0;
           b.parryWindowSec = 0;
           b.overchargeSec = 0;
           b.hitFlashSec = 0;
           b.hitTiltX = 0;
           b.hitTiltZ = 0;
+          b.comboCount = 0;
+          b.comboTimerSec = 0;
+          b.phaseTwoTriggered = false;
+          b.telegraphSec = 0;
           b.debrisStage = 0;
           b.brownout = false;
           b.boosting = false;
@@ -1304,7 +1407,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         actor: SimBot,
         isPlayer: boolean,
         armorPiercePct = 0,
-        shieldBreakMult = 1
+        shieldBreakMult = 1,
+        isEnergyDamage = false
       ) => {
         if (target.ability.type === 'kinetic_brace' && target.parryWindowSec > 0) {
           const pushDx = actor.x - target.x;
@@ -1322,21 +1426,43 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           vfx.spawnShockwave(toWorldX(target.x), toWorldZ(target.y), 0x38bdf8, 4.5);
           vfx.spawnSparks(toWorldX((actor.x + target.x) * 0.5), 0.42, toWorldZ((actor.y + target.y) * 0.5), 0x38bdf8, 18);
           vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'PARRIED!', '#38BDF8');
+          pushBanner(`${target.name.toUpperCase()} PARRIED!`, 1.5);
+          target.comboCount = Math.max(3, target.comboCount + 1);
+          target.comboTimerSec = 4.0;
           logMsg(`${target.name} PARRIED ${actor.name}!`);
           return 0;
         }
 
+        const hitDist = Math.hypot(target.x - actor.x, target.y - actor.y);
         const hitBearing = Math.abs(relativeBearingDeg(target.x, target.y, target.angle, actor.x, actor.y));
-        const dirMult = hitBearing > 115 ? 1.35 : hitBearing >= 60 ? 1.15 : 1.0;
+        let dirMult = hitBearing > 115 ? 1.35 : hitBearing >= 60 ? 1.15 : 1.0;
+        if (dirMult > 1.0 && actor.passives.critBonusMult > 1.0) dirMult *= actor.passives.critBonusMult;
+        if (hitDist <= 180 && actor.passives.closeRangeDamageMult > 1.0) dirMult *= actor.passives.closeRangeDamageMult;
 
-        const armorFactor = 1 - target.durabilityStat * 0.004 * (1 - armorPiercePct);
+        const effectivePierce = Math.min(0.9, armorPiercePct + actor.passives.armorPierceBonus);
+        const armorFactor = 1 - target.durabilityStat * 0.004 * (1 - effectivePierce);
         let dmg = rawDamage * dirMult * armorFactor;
+        if (isEnergyDamage && target.passives.energyDamageTakenMult < 1.0) dmg *= target.passives.energyDamageTakenMult;
         if (target.ability.type === 'kinetic_brace' && target.abilityActiveSec > 0) {
           dmg *= Math.min(0.9, 0.5 * shieldBreakMult);
         }
         dmg = Math.max(4, dmg);
         target.hp = Math.max(0, target.hp - dmg);
+        target.lastDamagedSec = 0;
         target.hitFlashSec = 0.11;
+        // Combo & Momentum tracking
+        actor.comboCount += 1;
+        actor.comboTimerSec = 3.5;
+        if (isPlayer && actor.comboCount === 3) {
+          pushBanner('MOMENTUM ACTIVE! (+20% ENERGY)', 1.8);
+          vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y) - 0.5, 'MOMENTUM!', '#6CE99E');
+        } else if (isPlayer && actor.comboCount >= 5 && actor.comboCount % 2 === 1) {
+          pushBanner(`UNSTOPPABLE x${actor.comboCount}!`, 1.5);
+        }
+        // Passive Vortex Energy Siphon: restore energy on every landed weapon hit
+        if (actor.passives.siphonEnergyPerHit > 0) {
+          actor.energy = Math.min(100, actor.energy + actor.passives.siphonEnergyPerHit);
+        }
         const hRad = Math.atan2(target.y - actor.y, target.x - actor.x);
         const relAng = hRad - (target.angle * Math.PI) / 180;
         target.hitTiltX = Math.cos(relAng) * 0.22;
@@ -1372,7 +1498,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           if (isPlayer) vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'LOW ENERGY', '#F87171');
           return false;
         }
-        const coolFactor = actor.overchargeSec > 0 ? 0.65 : 1.0;
+        const coolFactor = (actor.overchargeSec > 0 ? 0.65 : 1.0) * actor.passives.cooldownMult;
         if (isSecondary) actor.secondaryStrikeCooldownSec = wSpec.cooldownSec * coolFactor;
         else actor.strikeCooldownSec = wSpec.cooldownSec * coolFactor;
         actor.pistonAnimSec = 0.24;
@@ -1411,10 +1537,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               actor,
               isPlayer,
               wSpec.armorPiercePct ?? 0.65,
-              wSpec.shieldBreakMult ?? 1.5
+              wSpec.shieldBreakMult ?? 1.5,
+              true
             );
-            target.vx += Math.cos(rad) * 260 * wSpec.knockbackMult;
-            target.vy += Math.sin(rad) * 260 * wSpec.knockbackMult;
+            target.vx += Math.cos(rad) * 260 * wSpec.knockbackMult * target.passives.knockbackResist;
+            target.vy += Math.sin(rad) * 260 * wSpec.knockbackMult * target.passives.knockbackResist;
             target.knockbackLockSec = Math.max(target.knockbackLockSec, 0.18);
             soundEngine.playCollision();
             vfx.spawnSparks(toWorldX(target.x), 0.42, toWorldZ(target.y), 0xe879f9, 18);
@@ -1487,7 +1614,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           vfx.spawnBeam(toWorldX(startX), toWorldZ(startY), toWorldX(endX), toWorldZ(endY), 0x22d3ee, 0.12, 0.26);
           vfx.spawnSparks(toWorldX(actor.x + Math.cos(rad) * 34), 0.38, toWorldZ(actor.y + Math.sin(rad) * 34), 0x22d3ee, 16);
           if (hitArc) {
-            const dmg = applyWeaponDamage(wSpec.baseDamage, target, actor, isPlayer, 0.25, wSpec.shieldBreakMult ?? 1.25);
+            const dmg = applyWeaponDamage(wSpec.baseDamage, target, actor, isPlayer, 0.25, wSpec.shieldBreakMult ?? 1.25, true);
             target.empSlowSec = Math.max(target.empSlowSec, 1.5);
             target.energy = Math.max(0, target.energy - 14);
             target.vx *= 0.35;
@@ -1536,10 +1663,205 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
           const los = segmentBlockedByPillar(actor.x, actor.y, target.x, target.y, pillars, 2);
           if (dist <= wSpec.rangePx && bearing <= 55 && !los.blocked) {
-            const dmg = applyWeaponDamage(wSpec.baseDamage, target, actor, isPlayer, 0.2, 0.9);
+            const dmg = applyWeaponDamage(wSpec.baseDamage, target, actor, isPlayer, 0.2, 0.9, true);
             target.burnSec = 3.5;
             target.energy = Math.max(0, target.energy - 8);
             if (dmg > 0) vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), `BURN -${Math.round(dmg)}`, '#F97316');
+          }
+          return true;
+        }
+
+        if (wSpec.type === 'cryo_beam') {
+          soundEngine.playLaser();
+          const startX = actor.x + Math.cos(rad) * 28;
+          const startY = actor.y + Math.sin(rad) * 28;
+          const rayEndX = actor.x + Math.cos(rad) * wSpec.rangePx;
+          const rayEndY = actor.y + Math.sin(rad) * wSpec.rangePx;
+          const los = segmentBlockedByPillar(startX, startY, rayEndX, rayEndY, pillars, 2);
+          const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+          const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
+          const targetBlocked = segmentBlockedByPillar(startX, startY, target.x, target.y, pillars, 2);
+          const hitCryo = dist <= wSpec.rangePx && bearing <= 26 && !targetBlocked.blocked;
+          const endX = hitCryo ? target.x : los.hitX;
+          const endY = hitCryo ? target.y : los.hitY;
+          vfx.spawnBeam(toWorldX(startX), toWorldZ(startY), toWorldX(endX), toWorldZ(endY), 0x7dd3fc, 0.14, 0.34);
+          vfx.spawnSparks(toWorldX(startX), 0.38, toWorldZ(startY), 0x7dd3fc, 12);
+          if (hitCryo) {
+            const dmg = applyWeaponDamage(wSpec.baseDamage, target, actor, isPlayer, 0.25, wSpec.shieldBreakMult ?? 1.4, true);
+            target.frostSlowSec = Math.max(target.frostSlowSec, 2.6);
+            target.burnSec = 0;
+            target.boosting = false;
+            vfx.spawnSparks(toWorldX(target.x), 0.42, toWorldZ(target.y), 0xbae6fd, 16);
+            if (dmg > 0) vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), `FROZEN -${Math.round(dmg)}`, '#7DD3FC');
+          }
+          return true;
+        }
+
+        if (wSpec.type === 'scatter_flak') {
+          soundEngine.playCollision();
+          vfx.shakeIntensity = Math.max(vfx.shakeIntensity, 0.18);
+          vfx.spawnSparks(toWorldX(actor.x + Math.cos(rad) * 32), 0.38, toWorldZ(actor.y + Math.sin(rad) * 32), 0xfdba74, 14);
+          [-20, -10, 0, 10, 20].forEach((spreadDeg) => {
+            const aDeg = actor.angle + spreadDeg;
+            const bRad = (aDeg * Math.PI) / 180;
+            const bx = actor.x + Math.cos(rad) * 28;
+            const by = actor.y + Math.sin(rad) * 28;
+            const pellet = createProjectileMesh('flak', aDeg);
+            pellet.position.set(toWorldX(bx), 0.38, toWorldZ(by));
+            scene.add(pellet);
+            laserBolts.push({
+              owner: isPlayer ? 'p1' : 'p2',
+              x: bx,
+              y: by,
+              vx: Math.cos(bRad) * 690,
+              vy: Math.sin(bRad) * 690,
+              damage: wSpec.baseDamage,
+              knockbackMult: wSpec.knockbackMult,
+              colorHex: 0xfdba74,
+              label: 'FLAK',
+              life: 0.5,
+              mesh: pellet,
+            });
+          });
+          return true;
+        }
+
+        if (wSpec.type === 'grapple_harpoon') {
+          soundEngine.playLaser();
+          const bRad = rad;
+          const bx = actor.x + Math.cos(bRad) * 30;
+          const by = actor.y + Math.sin(bRad) * 30;
+          const hook = createProjectileMesh('harpoon', actor.angle);
+          hook.position.set(toWorldX(bx), 0.4, toWorldZ(by));
+          scene.add(hook);
+          laserBolts.push({
+            owner: isPlayer ? 'p1' : 'p2',
+            x: bx,
+            y: by,
+            vx: Math.cos(bRad) * 760,
+            vy: Math.sin(bRad) * 760,
+            damage: wSpec.baseDamage,
+            knockbackMult: 0,
+            armorPiercePct: wSpec.armorPiercePct ?? 0.35,
+            pullTarget: true,
+            colorHex: 0x34d399,
+            label: 'YANK',
+            life: 0.72,
+            mesh: hook,
+          });
+          return true;
+        }
+
+        if (wSpec.type === 'cluster_mortar') {
+          soundEngine.playCollision();
+          vfx.shakeIntensity = Math.max(vfx.shakeIntensity, 0.22);
+          const dist = Math.min(wSpec.rangePx, Math.max(160, Math.hypot(target.x - actor.x, target.y - actor.y)));
+          const flightSec = Math.max(0.45, Math.min(1.05, dist / 460));
+          const vx = Math.cos(rad) * (dist / flightSec);
+          const vy = Math.sin(rad) * (dist / flightSec);
+          const bx = actor.x + Math.cos(rad) * 26;
+          const by = actor.y + Math.sin(rad) * 26;
+          const landX = bx + vx * flightSec;
+          const landY = by + vy * flightSec;
+          const targetRingMesh = new THREE.Mesh(
+            new THREE.RingGeometry(0.65, 0.85, 28),
+            new THREE.MeshBasicMaterial({ color: 0xfb923c, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+          );
+          targetRingMesh.rotation.x = -Math.PI / 2;
+          targetRingMesh.position.set(toWorldX(landX), 0.06, toWorldZ(landY));
+          scene.add(targetRingMesh);
+          const shell = createProjectileMesh('mortar', actor.angle);
+          shell.position.set(toWorldX(bx), 0.65, toWorldZ(by));
+          scene.add(shell);
+          laserBolts.push({
+            owner: isPlayer ? 'p1' : 'p2',
+            x: bx,
+            y: by,
+            vx,
+            vy,
+            damage: wSpec.baseDamage,
+            knockbackMult: wSpec.knockbackMult,
+            ignoresPillars: true,
+            arcHeight: 3.4,
+            maxLife: flightSec,
+            splashRadius: 92,
+            burnOnHitSec: 2.2,
+            colorHex: 0xfb923c,
+            label: 'MORTAR',
+            life: flightSec,
+            targetRingMesh,
+            mesh: shell,
+          });
+          return true;
+        }
+
+        if (wSpec.type === 'vulcan_burst') {
+          soundEngine.playLaser();
+          vfx.spawnSparks(toWorldX(actor.x + Math.cos(rad) * 32), 0.38, toWorldZ(actor.y + Math.sin(rad) * 32), 0xfde047, 8);
+          [
+            { aDeg: actor.angle - 2.5, distAhead: 24 },
+            { aDeg: actor.angle, distAhead: 46 },
+            { aDeg: actor.angle + 2.5, distAhead: 68 },
+          ].forEach((shot) => {
+            const bRad = (shot.aDeg * Math.PI) / 180;
+            const bx = actor.x + Math.cos(bRad) * shot.distAhead;
+            const by = actor.y + Math.sin(bRad) * shot.distAhead;
+            const slug = createProjectileMesh('vulcan', shot.aDeg);
+            slug.position.set(toWorldX(bx), 0.38, toWorldZ(by));
+            scene.add(slug);
+            laserBolts.push({
+              owner: isPlayer ? 'p1' : 'p2',
+              x: bx,
+              y: by,
+              vx: Math.cos(bRad) * 860,
+              vy: Math.sin(bRad) * 860,
+              damage: wSpec.baseDamage,
+              knockbackMult: wSpec.knockbackMult,
+              colorHex: 0xfde047,
+              label: 'VULCAN',
+              life: 0.78,
+              mesh: slug,
+            });
+          });
+          return true;
+        }
+
+        if (wSpec.type === 'sonic_repulsor') {
+          soundEngine.playEmp();
+          vfx.shakeIntensity = Math.max(vfx.shakeIntensity, 0.28);
+          vfx.spawnShockwave(toWorldX(actor.x + Math.cos(rad) * 36), toWorldZ(actor.y + Math.sin(rad) * 36), 0xa78bfa, 7.2);
+          vfx.spawnSparks(toWorldX(actor.x + Math.cos(rad) * 36), 0.36, toWorldZ(actor.y + Math.sin(rad) * 36), 0xa78bfa, 18);
+          // Vaporize enemy projectiles inside the sonic blast cone
+          let deflected = 0;
+          for (let j = laserBolts.length - 1; j >= 0; j--) {
+            const lb = laserBolts[j];
+            if (lb.owner === (isPlayer ? 'p1' : 'p2')) continue;
+            const pDist = Math.hypot(lb.x - actor.x, lb.y - actor.y);
+            const pBear = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, lb.x, lb.y));
+            if (pDist <= wSpec.rangePx && pBear <= 62) {
+              vfx.spawnSparks(toWorldX(lb.x), 0.4, toWorldZ(lb.y), 0xa78bfa, 6);
+              scene.remove(lb.mesh);
+              disposeObject(lb.mesh);
+              laserBolts.splice(j, 1);
+              deflected++;
+            }
+          }
+          if (deflected > 0) {
+            vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y) - 0.3, `DEFLECTED x${deflected}!`, '#A78BFA');
+          }
+          const dx = target.x - actor.x;
+          const dy = target.y - actor.y;
+          const dist = Math.hypot(dx, dy);
+          const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
+          if (dist <= wSpec.rangePx && bearing <= 60) {
+            const dmg = applyWeaponDamage(wSpec.baseDamage, target, actor, isPlayer, 0.1, 1.15);
+            const nx = dx / Math.max(1, dist);
+            const ny = dy / Math.max(1, dist);
+            const massScale = Math.max(0.7, Math.min(1.5, actor.weightStat / Math.max(14, target.weightStat)));
+            target.vx = nx * 365 * wSpec.knockbackMult * massScale * target.passives.knockbackResist;
+            target.vy = ny * 365 * wSpec.knockbackMult * massScale * target.passives.knockbackResist;
+            target.knockbackLockSec = 0.38;
+            if (dmg > 0) vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), `BLAST -${Math.round(dmg)}`, '#A78BFA');
           }
           return true;
         }
@@ -1594,25 +1916,26 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         actor.secondaryWeapon ? executeWeaponAttack(actor, target, actor.secondaryWeapon, isPlayer, true) : false;
 
       const tryAbility = (actor: SimBot, target: SimBot, isPlayer: boolean) => {
-        if (actor.abilityCooldownSec > 0 || actor.energy < actor.ability.energyCost) return false;
-        actor.energy = Math.max(0, actor.energy - actor.ability.energyCost);
-        actor.abilityCooldownSec = actor.ability.cooldownSec;
+        const effCost = actor.ability.energyCost * actor.passives.abilityCostMult;
+        if (actor.abilityCooldownSec > 0 || actor.energy < effCost) return false;
+        actor.energy = Math.max(0, actor.energy - effCost);
+        actor.abilityCooldownSec = actor.ability.cooldownSec * actor.passives.abilityCooldownMult;
         actor.abilityActiveSec = actor.ability.durationSec;
         if (isPlayer) telemetry.abilitiesUsed += 1;
 
         if (actor.ability.type === 'overdrive_dash') {
           soundEngine.playDash();
           const rad = (actor.angle * Math.PI) / 180;
-          actor.vx = Math.cos(rad) * 460;
-          actor.vy = Math.sin(rad) * 460;
+          actor.vx = Math.cos(rad) * 460 * actor.passives.boostSpeedMult;
+          actor.vy = Math.sin(rad) * 460 * actor.passives.boostSpeedMult;
           actor.knockbackLockSec = 0.22;
           vfx.spawnSparks(toWorldX(actor.x), 0.3, toWorldZ(actor.y), 0x38bdf8, 12);
           vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'DASH!', '#38BDF8');
         } else if (actor.ability.type === 'emp_pulse') {
           soundEngine.playEmp();
-          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0xc084fc, 8.5);
-          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 210) {
-            target.empSlowSec = actor.ability.durationSec;
+          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0xc084fc, 8.5 * actor.passives.empRadiusMult);
+          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 210 * actor.passives.empRadiusMult) {
+            target.empSlowSec = actor.ability.durationSec * actor.passives.empRadiusMult;
             target.energy = Math.max(0, target.energy - 18);
             vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'EMP HIT!', '#C084FC');
           }
@@ -1639,7 +1962,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointerNDC, camera);
         if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
-          reticle.position.set(hitPoint.x, 0.04, hitPoint.z);
+          reticle.position.set(hitPoint.x, 0.055, hitPoint.z);
           const targetAx = toArenaX(hitPoint.x);
           const targetAy = toArenaY(hitPoint.z);
           const myX = isMultiplayer
@@ -1774,6 +2097,19 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             soundEngine.playEmp();
             vfx.spawnBeam(wx, wz, toWorldX(ev.x2), toWorldZ(ev.y2), ev.color || 0x22d3ee, 0.12, 0.26);
             vfx.spawnSparks(wx, 0.38, wz, ev.color || 0x22d3ee, 14);
+          } else if (ev.type === 'cryo' && typeof ev.x2 === 'number' && typeof ev.y2 === 'number') {
+            soundEngine.playLaser();
+            vfx.spawnBeam(wx, wz, toWorldX(ev.x2), toWorldZ(ev.y2), ev.color || 0x7dd3fc, 0.14, 0.34);
+            vfx.spawnSparks(wx, 0.38, wz, ev.color || 0x7dd3fc, 12);
+          } else if (ev.type === 'harpoon' && typeof ev.x2 === 'number' && typeof ev.y2 === 'number') {
+            soundEngine.playLaser();
+            vfx.spawnBeam(wx, wz, toWorldX(ev.x2), toWorldZ(ev.y2), ev.color || 0x34d399, 0.09, 0.32);
+          } else if (ev.type === 'sonic') {
+            soundEngine.playEmp();
+            vfx.shakeIntensity = 0.28;
+            vfx.spawnShockwave(wx, wz, ev.color || 0xa78bfa, 7.2);
+            vfx.spawnSparks(wx, 0.36, wz, ev.color || 0xa78bfa, 16);
+            if (ev.label) vfx.spawnPopup(wx, wz - 0.3, ev.label, '#A78BFA');
           } else if (ev.type === 'hammer') {
             soundEngine.playCollision();
             vfx.shakeIntensity = 0.35;
@@ -1854,6 +2190,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         }
       >();
       const mpProjMeshes: { mesh: THREE.Mesh; kind: string }[] = [];
+      const mpProjMap = new Map<
+        number,
+        { mesh: THREE.Mesh; kind: string; ring?: THREE.Mesh; x: number; y: number; z: number; angle: number; tx: number; ty: number; tz: number; tangle: number; trailTimer: number }
+      >();
 
       if (!isMultiplayer) {
         resetLocalBattle();
@@ -1965,6 +2305,23 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
         elapsedSec += dt;
         if (collisionCooldown > 0) collisionCooldown -= dt;
+        if (liveBannerTimer > 0) liveBannerTimer = Math.max(0, liveBannerTimer - dt);
+
+        // Omega Overlord Boss Phase 2 Enrage below 45% HP
+        if (aiStyle === 'boss' && !p2.phaseTwoTriggered && p2.hp > 0 && p2.hp <= 45) {
+          p2.phaseTwoTriggered = true;
+          p2.overchargeSec = Math.max(p2.overchargeSec, 4.5);
+          p2.strikeCooldownSec = 0;
+          p2.secondaryStrikeCooldownSec = 0;
+          p2.energy = 100;
+          p2.passives = { ...p2.passives, cooldownMult: Math.max(0.55, p2.passives.cooldownMult * 0.82) };
+          soundEngine.playEmp();
+          vfx.shakeIntensity = 0.42;
+          vfx.spawnShockwave(toWorldX(p2.x), toWorldZ(p2.y), 0xc084fc, 9.5);
+          vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y) - 0.5, 'PHASE 2 ENRAGED!', '#C084FC');
+          pushBanner('OMEGA PHASE 2: ENRAGED!', 2.4);
+          logMsg('OMEGA OVERLORD entered Phase 2 Enrage!');
+        }
 
         for (let i = 0; i < 2; i++) {
           const bot = i === 0 ? p1 : p2;
@@ -1978,6 +2335,17 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           if (bot.flipperCooldownSec > 0) bot.flipperCooldownSec = Math.max(0, bot.flipperCooldownSec - dt);
           if (bot.wallSlamCooldownSec > 0) bot.wallSlamCooldownSec = Math.max(0, bot.wallSlamCooldownSec - dt);
           if (bot.empSlowSec > 0) bot.empSlowSec = Math.max(0, bot.empSlowSec - dt);
+          if (bot.frostSlowSec > 0) bot.frostSlowSec = Math.max(0, bot.frostSlowSec - dt);
+          if (bot.telegraphSec > 0) bot.telegraphSec = Math.max(0, bot.telegraphSec - dt);
+          if (bot.comboTimerSec > 0) {
+            bot.comboTimerSec = Math.max(0, bot.comboTimerSec - dt);
+            if (bot.comboTimerSec <= 0) bot.comboCount = 0;
+          }
+          bot.energyRegenMult = bot.passives.energyRegenMult + (bot.comboCount >= 3 ? 0.2 : 0) + (i === 0 && gauntletBuffRef.current === 'surge' ? 0.25 : 0);
+          bot.lastDamagedSec += dt;
+          if (bot.passives.hpRegenPerSec > 0 && bot.hp > 0 && bot.hp < 100 && bot.lastDamagedSec >= 2.0) {
+            bot.hp = Math.min(100, bot.hp + bot.passives.hpRegenPerSec * dt);
+          }
           if (bot.knockbackLockSec > 0) bot.knockbackLockSec = Math.max(0, bot.knockbackLockSec - dt);
           if (bot.parryWindowSec > 0) bot.parryWindowSec = Math.max(0, bot.parryWindowSec - dt);
           if (bot.overchargeSec > 0) bot.overchargeSec = Math.max(0, bot.overchargeSec - dt);
@@ -1985,7 +2353,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           bot.hitTiltX *= Math.exp(-14 * dt);
           bot.hitTiltZ *= Math.exp(-14 * dt);
           if (bot.burnSec > 0) {
-            bot.burnSec = Math.max(0, bot.burnSec - dt);
+            bot.burnSec = Math.max(0, bot.burnSec - dt * bot.passives.burnDecayMult);
             const burnDmg = 3.2 * dt;
             bot.hp = Math.max(0, bot.hp - burnDmg);
             if (i === 1) telemetry.damageDealt += burnDmg * 0.5;
@@ -2018,13 +2386,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           else if (v.turn !== 0) p1Turn = v.turn;
 
           const boost = pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight') || v.boost;
-          p1.angle += p1Turn * (boost || p1.overchargeSec > 0 ? 240 : 200) * dt;
+          p1.angle += p1Turn * (boost || p1.overchargeSec > 0 ? 240 : 200) * p1.passives.turnRateMult * dt;
           if (
             (p1.overchargeSec > 0 || (boost && !p1.brownout && p1.energy > 4)) &&
             (Math.abs(p1Throttle) > 0 || Math.abs(p1Strafe) > 0)
           ) {
             p1.boosting = true;
-            if (p1.overchargeSec <= 0) p1.energy = Math.max(0, p1.energy - 8 * dt);
+            if (p1.overchargeSec <= 0) p1.energy = Math.max(0, p1.energy - 8 * p1.passives.boostDrainMult * dt);
           }
         } else {
           const out = p1Interp.step(dt, {
@@ -2090,10 +2458,28 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           const optMin = activeW.optimalRangeMinPx ?? 48;
           const optMax = activeW.optimalRangeMaxPx ?? Math.max(90, activeW.rangePx * 0.85);
           const isRangedW =
-            activeW.type === 'railgun_slug' || activeW.type === 'plasma_laser' || activeW.type === 'missile_salvo';
+            activeW.type === 'railgun_slug' ||
+            activeW.type === 'plasma_laser' ||
+            activeW.type === 'missile_salvo' ||
+            activeW.type === 'cryo_beam' ||
+            activeW.type === 'grapple_harpoon' ||
+            activeW.type === 'cluster_mortar' ||
+            activeW.type === 'vulcan_burst';
 
           const projSpd =
-            activeW.type === 'plasma_laser' ? 620 : activeW.type === 'missile_salvo' ? 440 : activeW.type === 'railgun_slug' ? 980 : 0;
+            activeW.type === 'plasma_laser'
+              ? 620
+              : activeW.type === 'missile_salvo'
+                ? 440
+                : activeW.type === 'railgun_slug'
+                  ? 980
+                  : activeW.type === 'vulcan_burst'
+                    ? 860
+                    : activeW.type === 'grapple_harpoon'
+                      ? 760
+                      : activeW.type === 'scatter_flak'
+                        ? 690
+                        : 0;
           const leadT = projSpd > 0 ? Math.min(0.45, distToEnemy / projSpd) : 0;
           const aimX = p1.x + p1.vx * leadT;
           const aimY = p1.y + p1.vy * leadT;
@@ -2138,7 +2524,12 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               p2Throttle = 0.95;
               p2Strafe = aiStrafeDir * 0.35;
             }
-          } else if (activeW.type === 'flame_sweep' || activeW.type === 'arc_emitter') {
+          } else if (
+            activeW.type === 'flame_sweep' ||
+            activeW.type === 'arc_emitter' ||
+            activeW.type === 'scatter_flak' ||
+            activeW.type === 'sonic_repulsor'
+          ) {
             if (enemyLineBlocked) {
               p2Strafe = aiStrafeDir * 0.9;
               p2Throttle = 0.85;
@@ -2183,8 +2574,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           const faceTargetX = isRangedW || distToEnemy < optMax + 45 ? aimX : p2.x + steerX * 120;
           const faceTargetY = isRangedW || distToEnemy < optMax + 45 ? aimY : p2.y + steerY * 120;
           const turnDiff = relativeBearingDeg(p2.x, p2.y, p2.angle, faceTargetX, faceTargetY);
-          const turnRate = 175 + Math.min(45, p2.stabilityStat * 0.4);
+          const styleTurnMult = aiStyle === 'skirmisher' ? 0.72 : aiStyle === 'boss' ? 1.25 : aiStyle === 'hunter' ? 1.15 : 1.0;
+          const turnRate = (175 + Math.min(45, p2.stabilityStat * 0.4)) * styleTurnMult;
           p2.angle += Math.sign(turnDiff) * Math.min(Math.abs(turnDiff), turnRate * dt);
+
+          const enemyFrosted = p1.frostSlowSec > 0;
 
           if (p2.abilityCooldownSec <= 0 && p2.energy >= p2.ability.energyCost) {
             if (p2.ability.type === 'kinetic_brace' && distToEnemy < 140 && (p1.strikeCooldownSec <= 0.15 || distToEnemy < 75)) {
@@ -2199,32 +2593,63 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           const fireEnemyLoSBlocked = segmentBlockedByPillar(p2.x, p2.y, p1.x, p1.y, pillars, 2).blocked;
           const aimErrDeg = Math.abs(relativeBearingDeg(p2.x, p2.y, p2.angle, aimX, aimY));
           const maxPrimaryCone =
-            p2.weapon.type === 'railgun_slug'
+            p2.weapon.type === 'railgun_slug' || p2.weapon.type === 'grapple_harpoon'
               ? 10
-              : p2.weapon.type === 'plasma_laser' || p2.weapon.type === 'missile_salvo'
+              : p2.weapon.type === 'plasma_laser' ||
+                  p2.weapon.type === 'missile_salvo' ||
+                  p2.weapon.type === 'vulcan_burst' ||
+                  p2.weapon.type === 'cluster_mortar'
                 ? 16
                 : p2.weapon.type === 'seismic_hammer'
                   ? 180
-                  : 46;
+                  : p2.weapon.type === 'cryo_beam'
+                    ? 24
+                    : 46;
           const primaryNeedsLoS =
             p2.weapon.type === 'railgun_slug' ||
             p2.weapon.type === 'plasma_laser' ||
             p2.weapon.type === 'arc_emitter' ||
-            p2.weapon.type === 'flame_sweep';
+            p2.weapon.type === 'flame_sweep' ||
+            p2.weapon.type === 'cryo_beam' ||
+            p2.weapon.type === 'vulcan_burst' ||
+            p2.weapon.type === 'grapple_harpoon' ||
+            p2.weapon.type === 'scatter_flak';
           if (
             p2.strikeCooldownSec <= 0 &&
             distToEnemy <= p2.weapon.rangePx &&
             aimErrDeg <= maxPrimaryCone &&
             (!primaryNeedsLoS || !fireEnemyLoSBlocked)
           ) {
-            tryStrike(p2, p1, false);
+            const needsTelegraph = p2.weapon.type === 'railgun_slug' || p2.weapon.type === 'grapple_harpoon';
+            if (needsTelegraph && p2.telegraphSec <= 0) {
+              p2.telegraphSec = 0.3;
+              const tRad = (p2.angle * Math.PI) / 180;
+              vfx.spawnBeam(
+                toWorldX(p2.x + Math.cos(tRad) * 28),
+                toWorldZ(p2.y + Math.sin(tRad) * 28),
+                toWorldX(p2.x + Math.cos(tRad) * Math.min(p2.weapon.rangePx, 650)),
+                toWorldZ(p2.y + Math.sin(tRad) * Math.min(p2.weapon.rangePx, 650)),
+                0xef4444,
+                0.04,
+                0.28
+              );
+            } else if (!needsTelegraph || p2.telegraphSec <= 0.06) {
+              p2.telegraphSec = 0;
+              tryStrike(p2, p1, false);
+            }
           }
 
           if (p2.secondaryWeapon && p2.secondaryStrikeCooldownSec <= 0) {
             const secW = p2.secondaryWeapon;
-            const secCone = secW.type === 'seismic_hammer' ? 180 : secW.type === 'railgun_slug' ? 11 : 38;
-            const secNeedsLoS = secW.type !== 'missile_salvo' && secW.type !== 'seismic_hammer';
-            if (distToEnemy <= secW.rangePx && aimErrDeg <= secCone && (!secNeedsLoS || !fireEnemyLoSBlocked)) {
+            const secCone =
+              secW.type === 'seismic_hammer'
+                ? 180
+                : secW.type === 'railgun_slug' || secW.type === 'grapple_harpoon'
+                  ? 11
+                  : 38;
+            const secNeedsLoS = secW.type !== 'missile_salvo' && secW.type !== 'seismic_hammer' && secW.type !== 'cluster_mortar';
+            const hunterWait = aiStyle === 'hunter' && secW.type === 'grapple_harpoon' && !enemyFrosted && p2.strikeCooldownSec < 0.8;
+            if (!hunterWait && distToEnemy <= secW.rangePx && aimErrDeg <= secCone && (!secNeedsLoS || !fireEnemyLoSBlocked)) {
               trySecondaryStrike(p2, p1, false);
             }
           }
@@ -2493,6 +2918,35 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             soundEngine.playParry();
             vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y), 'PARRY SLAM!', '#38BDF8');
           }
+          // Head-on Clash feedback when both bots collide at high speed
+          if (col.relSpd > 240 && !col.p1Parried && !col.p2Parried) {
+            soundEngine.playParry();
+            vfx.spawnShockwave(toWorldX((p1.x + p2.x) * 0.5), toWorldZ((p1.y + p2.y) * 0.5), 0xfde047, 5.2);
+            pushBanner('HEAVY CLASH!', 1.2);
+          }
+          // Passive Spiked Capacitor Plating (Thorns damage reflect on collision)
+          if (p1.passives.thornsDamage > 0 && p2.hp > 0) {
+            p2.hp = Math.max(0, p2.hp - p1.passives.thornsDamage);
+            p2.lastDamagedSec = 0;
+            telemetry.damageDealt += p1.passives.thornsDamage;
+            vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y) - 0.3, `THORNS -${p1.passives.thornsDamage}`, '#F43F5E');
+          }
+          if (p2.passives.thornsDamage > 0 && p1.hp > 0) {
+            p1.hp = Math.max(0, p1.hp - p2.passives.thornsDamage);
+            p1.lastDamagedSec = 0;
+            telemetry.damageTaken += p2.passives.thornsDamage;
+            vfx.spawnPopup(toWorldX(p1.x), toWorldZ(p1.y) - 0.3, `THORNS -${p2.passives.thornsDamage}`, '#F43F5E');
+          }
+          if (p1.passives.ramDamageMult > 1.0 && col.dmgToP2 > 0 && p2.hp > 0) {
+            const extra = col.dmgToP2 * (p1.passives.ramDamageMult - 1.0);
+            p2.hp = Math.max(0, p2.hp - extra);
+            telemetry.damageDealt += Math.round(extra);
+          }
+          if (p2.passives.ramDamageMult > 1.0 && col.dmgToP1 > 0 && p1.hp > 0) {
+            const extra = col.dmgToP1 * (p2.passives.ramDamageMult - 1.0);
+            p1.hp = Math.max(0, p1.hp - extra);
+            telemetry.damageTaken += Math.round(extra);
+          }
 
           // Capture the Flag drop on heavy collision (matching MP)
           if (mode === 'capture_flag' && col.relSpd > 150) {
@@ -2539,11 +2993,26 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           lb.life -= dt;
           lb.x += lb.vx * dt;
           lb.y += lb.vy * dt;
-          lb.mesh.position.set(toWorldX(lb.x), 0.36, toWorldZ(lb.y));
+          const arcY =
+            lb.arcHeight && lb.maxLife
+              ? 0.36 + Math.sin(Math.PI * Math.max(0, Math.min(1, 1 - lb.life / lb.maxLife))) * lb.arcHeight
+              : 0.36;
+          lb.mesh.position.set(toWorldX(lb.x), arcY, toWorldZ(lb.y));
+          if (lb.targetRingMesh && lb.maxLife) {
+            const progress = Math.max(0, Math.min(1, 1 - lb.life / lb.maxLife));
+            const pulse = 0.9 + Math.sin(progress * Math.PI * 10) * 0.12;
+            const scale = (1.6 - progress * 0.65) * pulse;
+            lb.targetRingMesh.scale.setScalar(scale);
+          }
+          lb.trailTimer = (lb.trailTimer ?? 0) + dt;
+          if (lb.trailTimer >= 0.045 && (lb.isHoming || lb.label === 'MORTAR' || lb.label === 'VULCAN' || lb.label === 'YANK')) {
+            lb.trailTimer = 0;
+            vfx.spawnSparks(toWorldX(lb.x), arcY, toWorldZ(lb.y), lb.colorHex || 0xfb7185, 2);
+          }
 
           let rm = lb.life <= 0 || lb.x < 18 || lb.x > ARENA_WIDTH - 18 || lb.y < 18 || lb.y > ARENA_HEIGHT - 18;
           let hitPillar = false;
-          if (!rm) {
+          if (!rm && !lb.ignoresPillars) {
             for (const pil of pillars) {
               if (Math.hypot(lb.x - pil.x, lb.y - pil.y) <= pil.r + 4) {
                 vfx.spawnSparks(toWorldX(lb.x), 0.36, toWorldZ(lb.y), lb.colorHex || 0x38bdf8, 8);
@@ -2603,11 +3072,21 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                 lb.armorPiercePct ?? 0,
                 lb.shieldBreakMult ?? 1
               );
-              if (lb.knockbackMult && lb.knockbackMult >= 0.5) {
+              if (lb.pullTarget) {
+                const pdx = attacker.x - target.x;
+                const pdy = attacker.y - target.y;
+                const pdist = Math.max(1, Math.hypot(pdx, pdy));
+                target.vx = (pdx / pdist) * 440;
+                target.vy = (pdy / pdist) * 440;
+                target.knockbackLockSec = Math.max(target.knockbackLockSec, 0.36);
+                vfx.spawnBeam(toWorldX(attacker.x), toWorldZ(attacker.y), toWorldX(target.x), toWorldZ(target.y), 0x34d399, 0.09, 0.32);
+              } else if (lb.knockbackMult && lb.knockbackMult >= 0.5) {
                 const spdMag = Math.max(1, Math.hypot(lb.vx, lb.vy));
                 target.vx += (lb.vx / spdMag) * 230 * lb.knockbackMult;
                 target.vy += (lb.vy / spdMag) * 230 * lb.knockbackMult;
               }
+              if (lb.burnOnHitSec) target.burnSec = Math.max(target.burnSec, lb.burnOnHitSec);
+              if (lb.frostOnHitSec) target.frostSlowSec = Math.max(target.frostSlowSec, lb.frostOnHitSec);
               soundEngine.playCollision();
               const hitColor = lb.colorHex || 0x38bdf8;
               const hexCss = `#${hitColor.toString(16).padStart(6, '0')}`;
@@ -2621,14 +3100,19 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             } else if (lb.splashRadius && distToTarget <= lb.splashRadius) {
               const falloff = Math.max(0.35, 1 - (distToTarget / lb.splashRadius) * 0.55);
               const dmg = applyWeaponDamage(lb.damage * falloff, target, attacker, lb.owner === 'p1', 0, 1);
-              vfx.spawnShockwave(toWorldX(lb.x), toWorldZ(lb.y), 0xfb7185, 3.0);
+              if (lb.burnOnHitSec) target.burnSec = Math.max(target.burnSec, lb.burnOnHitSec);
+              vfx.spawnShockwave(toWorldX(lb.x), toWorldZ(lb.y), lb.colorHex || 0xfb7185, 3.0);
               vfx.spawnFloorDecal(toWorldX(lb.x), toWorldZ(lb.y), 0.75, 0x090d14, 7.5, 0.65);
-              if (dmg > 0) vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), `SPLASH -${Math.round(dmg)}`, '#FB7185');
+              if (dmg > 0) vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), `SPLASH -${Math.round(dmg)}`, lb.label === 'MORTAR' ? '#FB923C' : '#FB7185');
             }
           }
           if (rm) {
             scene.remove(lb.mesh);
             disposeObject(lb.mesh);
+            if (lb.targetRingMesh) {
+              scene.remove(lb.targetRingMesh);
+              disposeObject(lb.targetRingMesh);
+            }
             laserBolts.splice(i, 1);
           }
         }
@@ -2940,32 +3424,118 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             }
 
             const mpProj = mp.projectiles || [];
-            mpProj.forEach((pr, idx) => {
-              const kind = pr.kind || 'plasma';
-              if (!mpProjMeshes[idx]) {
-                const m = createProjectileMesh(kind, pr.angle);
-                scene.add(m);
-                mpProjMeshes.push({ mesh: m, kind });
-              } else if (mpProjMeshes[idx].kind !== kind) {
-                scene.remove(mpProjMeshes[idx].mesh);
-                disposeObject(mpProjMeshes[idx].mesh);
-                const m = createProjectileMesh(kind, pr.angle);
-                scene.add(m);
-                mpProjMeshes[idx] = { mesh: m, kind };
+            const usesIds = mpProj.length > 0 && mpProj.every((p) => typeof p.id === 'number');
+            if (usesIds) {
+              for (const legacy of mpProjMeshes) legacy.mesh.visible = false;
+              const seenIds = new Set<number>();
+              for (const pr of mpProj) {
+                const id = pr.id!;
+                const kind = pr.kind || 'plasma';
+                const tz = typeof pr.z === 'number' ? pr.z : 0.36;
+                seenIds.add(id);
+                let pEntry = mpProjMap.get(id);
+                if (!pEntry || pEntry.kind !== kind) {
+                  if (pEntry) {
+                    scene.remove(pEntry.mesh);
+                    disposeObject(pEntry.mesh);
+                    if (pEntry.ring) {
+                      scene.remove(pEntry.ring);
+                      disposeObject(pEntry.ring);
+                    }
+                  }
+                  const m = createProjectileMesh(kind, pr.angle);
+                  m.position.set(toWorldX(pr.x), tz, toWorldZ(pr.y));
+                  scene.add(m);
+                  let ring: THREE.Mesh | undefined;
+                  if (kind === 'mortar' && typeof pr.landX === 'number' && typeof pr.landY === 'number') {
+                    ring = new THREE.Mesh(
+                      new THREE.RingGeometry(0.65, 0.85, 28),
+                      new THREE.MeshBasicMaterial({ color: 0xfb923c, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+                    );
+                    ring.rotation.x = -Math.PI / 2;
+                    ring.position.set(toWorldX(pr.landX), 0.06, toWorldZ(pr.landY));
+                    scene.add(ring);
+                  }
+                  pEntry = { mesh: m, kind, ring, x: pr.x, y: pr.y, z: tz, angle: pr.angle, tx: pr.x, ty: pr.y, tz, tangle: pr.angle, trailTimer: 0 };
+                  mpProjMap.set(id, pEntry);
+                } else {
+                  pEntry.tx = pr.x;
+                  pEntry.ty = pr.y;
+                  pEntry.tz = tz;
+                  pEntry.tangle = pr.angle;
+                }
+                const lerpAmt = 1 - Math.exp(-22 * dt);
+                pEntry.x += (pEntry.tx - pEntry.x) * lerpAmt;
+                pEntry.y += (pEntry.ty - pEntry.y) * lerpAmt;
+                pEntry.z += (pEntry.tz - pEntry.z) * lerpAmt;
+                pEntry.angle = lerpAngleDeg(pEntry.angle, pEntry.tangle, lerpAmt);
+                pEntry.mesh.position.set(toWorldX(pEntry.x), pEntry.z, toWorldZ(pEntry.y));
+                if (kind === 'missile' || kind === 'harpoon') {
+                  const radA = (pEntry.angle * Math.PI) / 180;
+                  pEntry.mesh.rotation.x = -Math.PI / 2;
+                  pEntry.mesh.rotation.z = -radA + Math.PI / 2;
+                } else {
+                  pEntry.mesh.rotation.y = arenaAngleToThreeY(pEntry.angle);
+                }
+                if (pEntry.ring) {
+                  const pulse = 0.95 + Math.sin(performance.now() * 0.015) * 0.12;
+                  pEntry.ring.scale.setScalar(pulse);
+                }
+                pEntry.trailTimer += dt;
+                if (pEntry.trailTimer >= 0.05 && (kind === 'missile' || kind === 'mortar' || kind === 'vulcan' || kind === 'harpoon')) {
+                  pEntry.trailTimer = 0;
+                  const tCol = kind === 'mortar' ? 0xfb923c : kind === 'vulcan' ? 0xfde047 : kind === 'harpoon' ? 0x34d399 : 0xfb7185;
+                  vfx.spawnSparks(toWorldX(pEntry.x), pEntry.z, toWorldZ(pEntry.y), tCol, 2);
+                }
               }
-              const entry = mpProjMeshes[idx];
-              entry.mesh.visible = true;
-              entry.mesh.position.set(toWorldX(pr.x), 0.36, toWorldZ(pr.y));
-              if (kind === 'missile') {
-                const radA = (pr.angle * Math.PI) / 180;
-                entry.mesh.rotation.x = -Math.PI / 2;
-                entry.mesh.rotation.z = -radA + Math.PI / 2;
-              } else {
-                entry.mesh.rotation.y = arenaAngleToThreeY(pr.angle);
+              for (const [id, pEntry] of mpProjMap.entries()) {
+                if (!seenIds.has(id)) {
+                  scene.remove(pEntry.mesh);
+                  disposeObject(pEntry.mesh);
+                  if (pEntry.ring) {
+                    scene.remove(pEntry.ring);
+                    disposeObject(pEntry.ring);
+                  }
+                  mpProjMap.delete(id);
+                }
               }
-            });
-            for (let idx = mpProj.length; idx < mpProjMeshes.length; idx++) {
-              mpProjMeshes[idx].mesh.visible = false;
+            } else {
+              for (const [, pEntry] of mpProjMap.entries()) {
+                scene.remove(pEntry.mesh);
+                disposeObject(pEntry.mesh);
+                if (pEntry.ring) {
+                  scene.remove(pEntry.ring);
+                  disposeObject(pEntry.ring);
+                }
+              }
+              mpProjMap.clear();
+              mpProj.forEach((pr, idx) => {
+                const kind = pr.kind || 'plasma';
+                if (!mpProjMeshes[idx]) {
+                  const m = createProjectileMesh(kind, pr.angle);
+                  scene.add(m);
+                  mpProjMeshes.push({ mesh: m, kind });
+                } else if (mpProjMeshes[idx].kind !== kind) {
+                  scene.remove(mpProjMeshes[idx].mesh);
+                  disposeObject(mpProjMeshes[idx].mesh);
+                  const m = createProjectileMesh(kind, pr.angle);
+                  scene.add(m);
+                  mpProjMeshes[idx] = { mesh: m, kind };
+                }
+                const entry = mpProjMeshes[idx];
+                entry.mesh.visible = true;
+                entry.mesh.position.set(toWorldX(pr.x), typeof pr.z === 'number' ? pr.z : 0.36, toWorldZ(pr.y));
+                if (kind === 'missile' || kind === 'harpoon') {
+                  const radA = (pr.angle * Math.PI) / 180;
+                  entry.mesh.rotation.x = -Math.PI / 2;
+                  entry.mesh.rotation.z = -radA + Math.PI / 2;
+                } else {
+                  entry.mesh.rotation.y = arenaAngleToThreeY(pr.angle);
+                }
+              });
+              for (let idx = mpProj.length; idx < mpProjMeshes.length; idx++) {
+                mpProjMeshes[idx].mesh.visible = false;
+              }
             }
 
             // Animate pulverizers in MP from received pulverizer_arm / pulverizer_slam events
@@ -3099,7 +3669,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                   toWorldX(entry.x),
                   toWorldZ(entry.y),
                   pl.hp,
-                  pl.empSlowed ? 'EMP' : pl.abilityActive && pl.abilityType === 'kinetic_brace' ? 'SHIELD' : undefined
+                  pl.frostSlowed
+                    ? 'FROST'
+                    : pl.empSlowed
+                      ? 'EMP'
+                      : pl.abilityActive && pl.abilityType === 'kinetic_brace'
+                        ? 'SHIELD'
+                        : undefined
                 );
                 bar.group.quaternion.copy(camera.quaternion);
               }
@@ -3235,13 +3811,29 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             toWorldX(p1.x),
             toWorldZ(p1.y),
             p1.hp,
-            p1.burnSec > 0 ? 'BURN' : p1.empSlowSec > 0 ? 'EMP' : p1.abilityActiveSec > 0 && p1.ability.type === 'kinetic_brace' ? 'SHIELD' : undefined
+            p1.frostSlowSec > 0
+              ? 'FROST'
+              : p1.burnSec > 0
+                ? 'BURN'
+                : p1.empSlowSec > 0
+                  ? 'EMP'
+                  : p1.abilityActiveSec > 0 && p1.ability.type === 'kinetic_brace'
+                    ? 'SHIELD'
+                    : undefined
           );
           p2HpBar.update(
             toWorldX(p2.x),
             toWorldZ(p2.y),
             p2.hp,
-            p2.burnSec > 0 ? 'BURN' : p2.empSlowSec > 0 ? 'EMP' : p2.abilityActiveSec > 0 && p2.ability.type === 'kinetic_brace' ? 'SHIELD' : undefined
+            p2.frostSlowSec > 0
+              ? 'FROST'
+              : p2.burnSec > 0
+                ? 'BURN'
+                : p2.empSlowSec > 0
+                  ? 'EMP'
+                  : p2.abilityActiveSec > 0 && p2.ability.type === 'kinetic_brace'
+                    ? 'SHIELD'
+                    : undefined
           );
           p1HpBar.group.quaternion.copy(camera.quaternion);
           p2HpBar.group.quaternion.copy(camera.quaternion);
@@ -3328,8 +3920,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               : cameraModeRef.current === 'chase' && (p1.boosting || p1.overchargeSec > 0)
                 ? 58
                 : 50;
-          if (Math.abs(camera.fov - targetFov) > 0.25) {
-            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 7.5 * dt);
+          if (Math.abs(camera.fov - targetFov) > 0.05) {
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-7.5 * dt));
             camera.updateProjectionMatrix();
           }
           if (koFocusBot && koSlowMoTimer > 0) {
@@ -3356,15 +3948,27 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
         }
 
-        camera.position.lerp(desiredCamPos, Math.min(1, dt * 6.5));
+        // Frame-rate independent smoothing + render-only shake offset (prevents cumulative camera jitter/drift)
+        camera.position.lerp(desiredCamPos, 1 - Math.exp(-7.5 * dt));
+        let shakeOx = 0;
+        let shakeOy = 0;
         if (vfx.shakeIntensity > 0.005) {
-          camera.position.x += (Math.random() - 0.5) * vfx.shakeIntensity;
-          camera.position.y += (Math.random() - 0.5) * vfx.shakeIntensity;
-          vfx.shakeIntensity *= 0.85;
+          shakeOx = (Math.random() - 0.5) * vfx.shakeIntensity;
+          shakeOy = (Math.random() - 0.5) * vfx.shakeIntensity;
+          camera.position.x += shakeOx;
+          camera.position.y += shakeOy;
+          vfx.shakeIntensity *= Math.exp(-9.5 * dt);
+        } else {
+          vfx.shakeIntensity = 0;
         }
         camera.lookAt(camTarget);
 
         composer.render();
+
+        if (shakeOx !== 0 || shakeOy !== 0) {
+          camera.position.x -= shakeOx;
+          camera.position.y -= shakeOy;
+        }
       };
 
       animate();
@@ -3393,6 +3997,15 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         mpRigs.clear();
         mpHpBars.forEach((b) => b.dispose());
         mpHpBars.clear();
+        mpProjMap.forEach((pEntry) => {
+          scene.remove(pEntry.mesh);
+          disposeObject(pEntry.mesh);
+          if (pEntry.ring) {
+            scene.remove(pEntry.ring);
+            disposeObject(pEntry.ring);
+          }
+        });
+        mpProjMap.clear();
         envRT.dispose();
         textures.dispose();
         disposeObject(scene);

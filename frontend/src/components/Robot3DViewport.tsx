@@ -805,7 +805,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     const hasDistanceSensor =
       showCones &&
       components.some((c) =>
-        ['sensor_ultrasonic', 'sensor_infrared', 'sensor_camera', 'sensor_radar_dish', 'sensor_thermal', 'sensor_laser_range'].includes(
+        ['sensor_ultrasonic', 'sensor_infrared', 'sensor_camera', 'sensor_radar_dish', 'sensor_thermal', 'sensor_laser_range', 'sensor_quantum_lidar', 'sensor_ballistic_cpu'].includes(
           c.componentId
         )
       );

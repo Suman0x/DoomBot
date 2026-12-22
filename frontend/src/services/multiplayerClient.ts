@@ -322,6 +322,9 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
   });
 
   let pingTimer: number | null = null;
+  let hasConnectedOnce = false;
+  let activeRoomId: string | null = null;
+  let activeRole: 'player' | 'spectator' = 'player';
   const startPing = () => {
     if (pingTimer !== null) window.clearInterval(pingTimer);
     pingTimer = window.setInterval(() => {
@@ -334,9 +337,16 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
     }, 4000);
   };
 
+  socket.on('room:updated', (room: { roomId?: string }) => {
+    if (room?.roomId) activeRoomId = String(room.roomId);
+  });
   socket.on('connect', () => {
     options.onStatus('connected');
     startPing();
+    if (hasConnectedOnce && activeRoomId) {
+      socket.emit(activeRole === 'spectator' ? 'room:spectate' : 'room:rejoin', { roomId: activeRoomId });
+    }
+    hasConnectedOnce = true;
   });
   socket.on('disconnect', () => {
     if (pingTimer !== null) window.clearInterval(pingTimer);
@@ -349,6 +359,16 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
   return {
     transport: 'socketio',
     emit(event, data) {
+      if (event === 'room:leave') {
+        activeRoomId = null;
+        activeRole = 'player';
+      } else if (event === 'room:join' && data?.roomId) {
+        activeRoomId = String(data.roomId);
+        activeRole = 'player';
+      } else if (event === 'room:spectate' && data?.roomId) {
+        activeRoomId = String(data.roomId);
+        activeRole = 'spectator';
+      }
       socket.emit(event, data);
     },
     on(event, handler) {

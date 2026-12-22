@@ -73,6 +73,12 @@ export interface KinematicBotState {
   ability: AbilitySpec;
   abilityActiveSec: number;
   empSlowSec: number;
+  frostSlowSec?: number;
+  energyRegenMult?: number;
+  solarEnergyPerSec?: number;
+  strafeMult?: number;
+  boostSpeedMult?: number;
+  wallSlamMult?: number;
   knockbackLockSec: number;
   parryWindowSec: number;
   wallSlamCooldownSec: number;
@@ -155,16 +161,24 @@ export function integrateBotKinematics(
   else if (b.energy > 18) b.brownout = false;
 
   const drainScale = 160 / Math.max(100, b.maxEnergy);
+  const regenMult = b.energyRegenMult ?? 1.0;
+  if (b.solarEnergyPerSec && b.solarEnergyPerSec > 0) {
+    b.energy = Math.min(100, b.energy + b.solarEnergyPerSec * dt);
+  }
   if (Math.abs(throttle) > 0.05 || Math.abs(strafe) > 0.05) {
     b.energy = Math.max(0, b.energy - (Math.abs(throttle) + Math.abs(strafe) * 0.6) * 2.0 * drainScale * dt);
+    if (regenMult > 1.0) {
+      b.energy = Math.min(100, b.energy + 2.4 * (regenMult - 1.0) * dt);
+    }
   } else {
-    b.energy = Math.min(100, b.energy + 4.0 * dt);
+    b.energy = Math.min(100, b.energy + 4.0 * regenMult * dt);
   }
 
   let mult = speedCapPct / 100;
   if (b.brownout) mult *= 0.45;
   if (b.empSlowSec > 0) mult *= 0.48;
-  if (b.boosting) mult *= 1.42;
+  if (b.frostSlowSec && b.frostSlowSec > 0) mult *= 0.55;
+  if (b.boosting) mult *= 1.42 * (b.boostSpeedMult ?? 1.0);
   if (b.ability.type === 'overdrive_dash' && b.abilityActiveSec > 0) mult *= 1.55;
 
   const inCryoPool =
@@ -193,7 +207,7 @@ export function integrateBotKinematics(
 
   if (b.knockbackLockSec <= 0) {
     const desiredFwd = throttle * maxSpd;
-    const desiredLat = strafe * maxSpd;
+    const desiredLat = strafe * maxSpd * (b.strafeMult ?? 1.0);
     const curFwd = b.vx * fwdX + b.vy * fwdY;
     const curLat = b.vx * perpX + b.vy * perpY;
     const fwdGrip = Math.min(1, (5.8 + b.accelStat * 0.09) * fwdGripMult * dt);
@@ -292,7 +306,8 @@ export function integrateBotKinematics(
         const armorFactor = safeArmorFactor(b.durabilityStat, 0.004, 0.45);
         let dmg = (5 + wallImpactSpeed * 0.025) * armorFactor;
         if (b.ability.type === 'kinetic_brace' && b.abilityActiveSec > 0) dmg *= 0.5;
-        wallSlamDmg = Math.max(2, Math.min(14, Math.round(dmg)));
+        dmg *= b.wallSlamMult ?? 1.0;
+        wallSlamDmg = Math.max(1, Math.min(14, Math.round(dmg)));
         b.hp = Math.max(0, b.hp - wallSlamDmg);
       }
     }

@@ -121,6 +121,9 @@ export interface MpPlayerSnapshot {
   rematchRequested?: boolean;
   disconnected?: boolean;
   empSlowed?: boolean;
+  frostSlowed?: boolean;
+  burning?: boolean;
+  overcharged?: boolean;
   brownout?: boolean;
   hasFlag?: boolean;
   x: number;
@@ -152,7 +155,16 @@ export interface MpRoomSnapshot {
   suddenDeath?: boolean;
   spectatorCount?: number;
   repairCrate?: { x: number; y: number; kind?: 'repair' | 'overcharge' } | null;
-  projectiles?: { x: number; y: number; angle: number; kind?: 'plasma' | 'missile' }[];
+  projectiles?: {
+    id?: number;
+    x: number;
+    y: number;
+    z?: number;
+    angle: number;
+    kind?: 'plasma' | 'missile' | 'flak' | 'mortar' | 'vulcan' | 'harpoon';
+    landX?: number;
+    landY?: number;
+  }[];
   envBarriers?: EnvBreakableBarrierSnapshot[];
   envPlates?: EnvPressurePlateSnapshot[];
   logs?: string[];
@@ -405,7 +417,13 @@ export type BattleWeaponType =
   | 'railgun_slug'
   | 'missile_salvo'
   | 'seismic_hammer'
-  | 'arc_emitter';
+  | 'arc_emitter'
+  | 'cryo_beam'
+  | 'scatter_flak'
+  | 'grapple_harpoon'
+  | 'cluster_mortar'
+  | 'vulcan_burst'
+  | 'sonic_repulsor';
 
 export interface BattleReplayFrame {
   t: number;

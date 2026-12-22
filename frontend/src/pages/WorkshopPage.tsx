@@ -521,15 +521,15 @@ export const WorkshopPage: React.FC = () => {
                     className="w-full h-7.5 pl-8 pr-3 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent-sky)]"
                   />
                 </div>
-                <div className="flex gap-1 overflow-x-auto pb-0.5">
+                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[var(--bg-panel)] border border-[var(--border-subtle)] p-1">
                   {CATEGORY_TABS.map((t) => (
                     <button
                       key={t.id}
                       onClick={() => setCategory(t.id)}
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium cursor-pointer shrink-0 transition-colors ${
+                      className={`px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer text-center truncate transition-colors ${
                         category === t.id
-                          ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)]'
-                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                       }`}
                     >
                       {t.label}

@@ -441,7 +441,8 @@ export class BattleRoomDO extends DurableObject<Env> {
       this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
     }
 
-    const dt = 0.05;
+    const subSteps = 3;
+    const subDt = 0.05 / subSteps;
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => {
       if (!this.room || this.room.status !== 'running' || this.room.players.length < 2) {
@@ -451,7 +452,17 @@ export class BattleRoomDO extends DurableObject<Env> {
         }
         return;
       }
-      const res = stepMpSimulation(this.room, dt);
+      let res = { events: [] as ReturnType<typeof stepMpSimulation>['events'], finished: false, winnerIndex: -1, winnerName: 'Draw' };
+      for (let s = 0; s < subSteps; s++) {
+        const stepRes = stepMpSimulation(this.room, subDt);
+        if (stepRes.events.length > 0) res.events.push(...stepRes.events);
+        if (stepRes.finished) {
+          res.finished = true;
+          res.winnerIndex = stepRes.winnerIndex;
+          res.winnerName = stepRes.winnerName;
+          break;
+        }
+      }
       for (const ev of res.events) {
         this.broadcast('match:event', ev);
       }

@@ -137,7 +137,8 @@ export function buildArenaStadium(
   keyLight.shadow.camera.right = 20;
   keyLight.shadow.camera.top = 14;
   keyLight.shadow.camera.bottom = -14;
-  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.normalBias = 0.035;
   scene.add(keyLight);
 
   const leftSpotLight = new THREE.SpotLight(pal.leftSpot, 26, 44, Math.PI / 4, 0.48);
@@ -162,26 +163,62 @@ export function buildArenaStadium(
   floorMesh.receiveShadow = true;
   scene.add(floorMesh);
 
-  // Arena Floor Center Rings & Team Spawn Docks (shared combat readability)
-  const ringMat = new THREE.MeshBasicMaterial({ color: pal.ringHex, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+  // Arena Floor Center Rings & Team Spawn Docks (staggered Y + depthWrite:false + polygonOffset to eliminate Z-fighting)
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: pal.ringHex,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const centerOuterRing = new THREE.Mesh(new THREE.RingGeometry(3.45, 3.6, 56), ringMat);
   centerOuterRing.rotation.x = -Math.PI / 2;
-  centerOuterRing.position.y = 0.012;
+  centerOuterRing.position.y = 0.018;
 
-  const trimRingMat = new THREE.MeshBasicMaterial({ color: pal.trimHex, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+  const trimRingMat = new THREE.MeshBasicMaterial({
+    color: pal.trimHex,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
   const centerInnerRing = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.35, 36), trimRingMat);
   centerInnerRing.rotation.x = -Math.PI / 2;
-  centerInnerRing.position.y = 0.012;
+  centerInnerRing.position.y = 0.022;
 
   const midDivider = new THREE.Mesh(
     new THREE.PlaneGeometry(0.07, pitD - 1.0),
-    new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({
+      color: 0x475569,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
   );
   midDivider.rotation.x = -Math.PI / 2;
-  midDivider.position.y = 0.01;
+  midDivider.position.y = 0.014;
   const horizDivider = new THREE.Mesh(
     new THREE.PlaneGeometry(pitW - 1.4, 0.06),
-    new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({
+      color: 0x334155,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
   );
   horizDivider.rotation.x = -Math.PI / 2;
   horizDivider.position.y = 0.01;
@@ -193,11 +230,20 @@ export function buildArenaStadium(
   ].forEach(({ x, col }) => {
     const dockRing = new THREE.Mesh(
       new THREE.RingGeometry(1.05, 1.2, 4),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.56, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.56,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      })
     );
     dockRing.rotation.x = -Math.PI / 2;
     dockRing.rotation.z = Math.PI / 4;
-    dockRing.position.set(x, 0.014, 0);
+    dockRing.position.set(x, 0.026, 0);
     scene.add(dockRing);
   });
 

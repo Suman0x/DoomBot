@@ -164,7 +164,237 @@ export const BATTLE_WEAPON_SPECS: Record<BattleWeaponType, WeaponSpec> = {
     optimalRangeMinPx: 140,
     optimalRangeMaxPx: 245,
   },
+  cryo_beam: {
+    type: 'cryo_beam',
+    label: 'Cryo Beam',
+    shortDesc: 'Sub-zero beam slowing rival 45% for 2.6s & breaking shields',
+    cooldownSec: 1.9,
+    energyCost: 11,
+    rangePx: 360,
+    baseDamage: 10,
+    knockbackMult: 0.5,
+    color: '#7DD3FC',
+    shieldBreakMult: 1.4,
+    optimalRangeMinPx: 160,
+    optimalRangeMaxPx: 320,
+  },
+  scatter_flak: {
+    type: 'scatter_flak',
+    label: 'Flak Scatter',
+    shortDesc: '5-pellet wide shrapnel blast punishing close-range foes',
+    cooldownSec: 1.6,
+    energyCost: 10,
+    rangePx: 340,
+    baseDamage: 4,
+    knockbackMult: 0.45,
+    color: '#FDBA74',
+    recoilSpeed: 65,
+    optimalRangeMinPx: 70,
+    optimalRangeMaxPx: 185,
+  },
+  grapple_harpoon: {
+    type: 'grapple_harpoon',
+    label: 'Grapple Hook',
+    shortDesc: 'Tethered magnetic harpoon yanking rivals into melee range',
+    cooldownSec: 2.5,
+    energyCost: 12,
+    rangePx: 520,
+    baseDamage: 11,
+    knockbackMult: -1.6,
+    color: '#34D399',
+    armorPiercePct: 0.35,
+    optimalRangeMinPx: 180,
+    optimalRangeMaxPx: 460,
+  },
+  cluster_mortar: {
+    type: 'cluster_mortar',
+    label: 'Cluster Mortar',
+    shortDesc: 'Arcs OVER pillars with a massive 92px splash & burn blast',
+    cooldownSec: 2.6,
+    energyCost: 13,
+    rangePx: 680,
+    baseDamage: 16,
+    knockbackMult: 1.15,
+    color: '#FB923C',
+    recoilSpeed: 55,
+    optimalRangeMinPx: 250,
+    optimalRangeMaxPx: 560,
+  },
+  vulcan_burst: {
+    type: 'vulcan_burst',
+    label: 'Vulcan Burst',
+    shortDesc: 'Rapid 3-round kinetic burst with tight tracking & low cost',
+    cooldownSec: 1.1,
+    energyCost: 7,
+    rangePx: 640,
+    baseDamage: 4,
+    knockbackMult: 0.28,
+    color: '#FDE047',
+    recoilSpeed: 28,
+    optimalRangeMinPx: 180,
+    optimalRangeMaxPx: 420,
+  },
+  sonic_repulsor: {
+    type: 'sonic_repulsor',
+    label: 'Sonic Blaster',
+    shortDesc: '2.15x knockback shock cone that vaporizes enemy projectiles',
+    cooldownSec: 2.0,
+    energyCost: 10,
+    rangePx: 240,
+    baseDamage: 8,
+    knockbackMult: 2.15,
+    color: '#A78BFA',
+    recoilSpeed: 50,
+    optimalRangeMinPx: 65,
+    optimalRangeMaxPx: 195,
+  },
 };
+
+export interface RobotPassives {
+  hpRegenPerSec: number;
+  energyRegenMult: number;
+  solarEnergyPerSec: number;
+  cooldownMult: number;
+  abilityCooldownMult: number;
+  abilityCostMult: number;
+  boostDrainMult: number;
+  boostSpeedMult: number;
+  strafeMult: number;
+  turnRateMult: number;
+  knockbackResist: number;
+  wallSlamMult: number;
+  burnDecayMult: number;
+  thornsDamage: number;
+  siphonEnergyPerHit: number;
+  ramDamageMult: number;
+  energyDamageTakenMult: number;
+  critBonusMult: number;
+  closeRangeDamageMult: number;
+  armorPierceBonus: number;
+  weaponRangeMult: number;
+  empRadiusMult: number;
+}
+
+export function resolveRobotPassives(components: PlacedComponent[] | undefined): RobotPassives {
+  const ids = new Set((components || []).map((c) => c.componentId));
+  let hpRegenPerSec = 0;
+  let energyRegenMult = 1.0;
+  let solarEnergyPerSec = 0;
+  let cooldownMult = 1.0;
+  let abilityCooldownMult = 1.0;
+  let abilityCostMult = 1.0;
+  let boostDrainMult = 1.0;
+  let boostSpeedMult = 1.0;
+  let strafeMult = 1.0;
+  let turnRateMult = 1.0;
+  let knockbackResist = 1.0;
+  let wallSlamMult = 1.0;
+  let burnDecayMult = 1.0;
+  let thornsDamage = 0;
+  let siphonEnergyPerHit = 0;
+  let ramDamageMult = 1.0;
+  let energyDamageTakenMult = 1.0;
+  let critBonusMult = 1.0;
+  let closeRangeDamageMult = 1.0;
+  let armorPierceBonus = 0;
+  let weaponRangeMult = 1.0;
+  let empRadiusMult = 1.0;
+
+  // Utility & Energy Modules
+  if (ids.has('add_nano_repair')) hpRegenPerSec += 1.3;
+  if (ids.has('add_solar_array')) solarEnergyPerSec += 2.2;
+  if (ids.has('add_battery_lipo')) boostDrainMult *= 0.85;
+  if (ids.has('add_supercap_bank')) {
+    energyRegenMult += 0.15;
+    abilityCooldownMult *= 0.8;
+  }
+  if (ids.has('add_overclock_core')) {
+    energyRegenMult += 0.35;
+    cooldownMult *= 0.9;
+  }
+  if (ids.has('add_cooling_fan')) {
+    cooldownMult *= 0.9;
+    burnDecayMult = Math.max(burnDecayMult, 1.65);
+  }
+  if (ids.has('add_led_bar')) abilityCostMult *= 0.8;
+  if (ids.has('add_phase_capacitor')) siphonEnergyPerHit += 5;
+
+  // Armor, Defense & Thruster Modules
+  if (ids.has('add_plasma_shield')) energyDamageTakenMult *= 0.85;
+  if (ids.has('add_hydraulic_ram')) ramDamageMult *= 1.18;
+  if (ids.has('add_reactive_thorns')) thornsDamage += 4;
+  if (ids.has('add_gyro_fin')) knockbackResist *= 0.78;
+  if (ids.has('add_nitro_thruster')) boostSpeedMult *= 1.18;
+  if (ids.has('add_emp_coil')) empRadiusMult = 1.25;
+
+  // Drives & Mobility
+  if (ids.has('move_quad_tracks')) knockbackResist *= 0.7;
+  else if (ids.has('move_maglev_skid')) knockbackResist *= 0.76;
+  else if (ids.has('move_tank_tracks')) knockbackResist *= 0.78;
+
+  if (ids.has('move_mecanum')) {
+    strafeMult = Math.max(strafeMult, 1.25);
+    turnRateMult *= 1.12;
+  }
+  if (ids.has('move_omni_drive')) {
+    strafeMult = Math.max(strafeMult, 1.25);
+    turnRateMult *= 1.2;
+  }
+  if (ids.has('move_gyro_spheres')) {
+    strafeMult = Math.max(strafeMult, 1.22);
+    turnRateMult *= 1.22;
+  }
+  if (ids.has('move_hover_thruster') || ids.has('move_vector_jets')) {
+    boostDrainMult *= 0.75;
+    boostSpeedMult *= 1.12;
+  }
+  if (ids.has('move_turbo_motor')) boostSpeedMult *= 1.1;
+  if (ids.has('move_hydraulic_leg')) {
+    wallSlamMult *= 0.6;
+    knockbackResist *= 0.85;
+  }
+
+  // Sensors & Targeting Computers
+  if (ids.has('sensor_ballistic_cpu')) cooldownMult *= 0.88;
+  if (ids.has('sensor_thermal')) critBonusMult *= 1.15;
+  if (ids.has('sensor_imu')) {
+    knockbackResist *= 0.82;
+    turnRateMult *= 1.12;
+  }
+  if (ids.has('sensor_infrared')) closeRangeDamageMult *= 1.15;
+  if (ids.has('sensor_light')) abilityCooldownMult *= 0.8;
+  if (ids.has('sensor_touch')) thornsDamage += 3;
+  if (ids.has('sensor_laser_range')) armorPierceBonus += 0.1;
+  if (ids.has('sensor_ultrasonic')) armorPierceBonus += 0.08;
+  if (ids.has('sensor_quantum_lidar')) weaponRangeMult *= 1.12;
+  else if (ids.has('sensor_radar_dish')) weaponRangeMult *= 1.1;
+  else if (ids.has('sensor_camera')) weaponRangeMult *= 1.08;
+
+  return {
+    hpRegenPerSec,
+    energyRegenMult,
+    solarEnergyPerSec,
+    cooldownMult: Math.max(0.68, cooldownMult),
+    abilityCooldownMult: Math.max(0.6, abilityCooldownMult),
+    abilityCostMult: Math.max(0.65, abilityCostMult),
+    boostDrainMult: Math.max(0.55, boostDrainMult),
+    boostSpeedMult: Math.min(1.4, boostSpeedMult),
+    strafeMult: Math.min(1.4, strafeMult),
+    turnRateMult: Math.min(1.38, turnRateMult),
+    knockbackResist: Math.max(0.48, knockbackResist),
+    wallSlamMult: Math.max(0.5, wallSlamMult),
+    burnDecayMult,
+    thornsDamage,
+    siphonEnergyPerHit,
+    ramDamageMult: Math.min(1.35, ramDamageMult),
+    energyDamageTakenMult: Math.max(0.7, energyDamageTakenMult),
+    critBonusMult: Math.min(1.3, critBonusMult),
+    closeRangeDamageMult: Math.min(1.25, closeRangeDamageMult),
+    armorPierceBonus: Math.min(0.25, armorPierceBonus),
+    weaponRangeMult: Math.min(1.2, weaponRangeMult),
+    empRadiusMult,
+  };
+}
 
 export function resolveRobotAbility(
   chassisType: string | undefined,
@@ -179,8 +409,10 @@ export function resolveRobotAbility(
     ids.has('add_armor_plate') ||
     ids.has('add_plasma_shield') ||
     ids.has('add_hydraulic_ram') ||
+    ids.has('add_reactive_thorns') ||
     chassisType === 'body_heavy' ||
-    chassisType === 'body_juggernaut'
+    chassisType === 'body_juggernaut' ||
+    chassisType === 'body_brawler'
   ) {
     return BATTLE_ABILITY_SPECS.kinetic_brace;
   }
@@ -188,7 +420,8 @@ export function resolveRobotAbility(
     ids.has('sensor_camera') ||
     ids.has('sensor_ultrasonic') ||
     ids.has('sensor_radar_dish') ||
-    ids.has('sensor_laser_range')
+    ids.has('sensor_laser_range') ||
+    ids.has('sensor_quantum_lidar')
   ) {
     return BATTLE_ABILITY_SPECS.emp_pulse;
   }
@@ -204,6 +437,12 @@ const EXPLICIT_COMPONENT_WEAPONS: Record<string, BattleWeaponType> = {
   weapon_flamethrower: 'flame_sweep',
   weapon_piston_ram: 'piston_ram',
   weapon_saw_blade: 'kinetic_spinner',
+  weapon_cryo_beam: 'cryo_beam',
+  weapon_scatter_flak: 'scatter_flak',
+  weapon_harpoon_winch: 'grapple_harpoon',
+  weapon_cluster_mortar: 'cluster_mortar',
+  weapon_vulcan_gatling: 'vulcan_burst',
+  weapon_sonic_repulsor: 'sonic_repulsor',
 };
 
 export function resolveRobotLoadout(

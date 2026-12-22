@@ -403,6 +403,155 @@ export const ComponentThumbnailSvg: React.FC<Props> = ({ component, size = 40 })
             <polyline points="-8,-14 0,-10 8,-14" fill="none" stroke="#E0F2FE" strokeWidth="1.8" />
           </g>
         );
+      case 'body_interceptor':
+        return (
+          <g>
+            <polygon points="0,-21 17,6 11,20 -11,20 -17,6" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.8" />
+            <polygon points="0,-13 6,8 -6,8" fill="#1E293B" />
+            <line x1="-15" y1="6" x2="15" y2="6" stroke="#38BDF8" strokeWidth="1.4" />
+          </g>
+        );
+      case 'body_brawler':
+        return (
+          <g>
+            <polygon points="-14,-18 14,-18 19,-6 19,12 13,19 -13,19 -19,12 -19,-6" fill="#3F3F46" stroke="#F87171" strokeWidth="2" />
+            <rect x="-11" y="-8" width="22" height="16" rx="2" fill="#18181B" />
+            <rect x="-14" y="-16" width="28" height="4" rx="1" fill="#F87171" />
+          </g>
+        );
+      case 'body_orbital':
+        return (
+          <g>
+            <polygon points="0,-20 15,-10 15,10 0,20 -15,10 -15,-10" fill="#1E1B4B" stroke="#A78BFA" strokeWidth="2" />
+            <circle cx="0" cy="0" r="7" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.8" />
+            <circle cx="0" cy="0" r="3" fill="#7DD3FC" />
+          </g>
+        );
+      case 'move_quad_tracks':
+        return (
+          <g>
+            <rect x="-12" y="-20" width="24" height="40" rx="5" fill="#1E293B" stroke="#94A3B8" strokeWidth="2" />
+            {[-14, -7, 0, 7, 14].map((y) => (
+              <line key={y} x1="-10" y1={y} x2="10" y2={y} stroke="#475569" strokeWidth="2.4" />
+            ))}
+          </g>
+        );
+      case 'move_vector_jets':
+        return (
+          <g>
+            <rect x="-10" y="-16" width="20" height="24" rx="5" fill="#0F172A" stroke="#06B6D4" strokeWidth="2" />
+            <polygon points="-7,8 7,8 4,20 -4,20" fill="#22D3EE" opacity="0.85" />
+            <circle cx="0" cy="-4" r="4" fill="#67E8F9" />
+          </g>
+        );
+      case 'move_gyro_spheres':
+        return (
+          <g>
+            <circle cx="0" cy="0" r="14" fill="#2E1065" stroke="#A78BFA" strokeWidth="2" />
+            <ellipse cx="0" cy="0" rx="14" ry="5" fill="none" stroke="#C4B5FD" strokeWidth="1.4" />
+            <circle cx="0" cy="0" r="4" fill="#DDD6FE" />
+          </g>
+        );
+      case 'sensor_quantum_lidar':
+        return (
+          <g>
+            <circle cx="0" cy="0" r="14" fill="#3B0764" stroke="#C084FC" strokeWidth="2" />
+            <circle cx="0" cy="0" r="8" fill="none" stroke="#E879F9" strokeWidth="1.4" strokeDasharray="3 2" />
+            <circle cx="0" cy="0" r="3" fill="#F0ABFC" />
+          </g>
+        );
+      case 'sensor_ballistic_cpu':
+        return (
+          <g>
+            <rect x="-14" y="-12" width="28" height="24" rx="3" fill="#18181B" stroke="#FACC15" strokeWidth="1.8" />
+            <line x1="0" y1="-8" x2="0" y2="8" stroke="#FACC15" strokeWidth="1.4" />
+            <line x1="-8" y1="0" x2="8" y2="0" stroke="#FACC15" strokeWidth="1.4" />
+            <circle cx="0" cy="0" r="4" fill="none" stroke="#FEF08A" strokeWidth="1.4" />
+          </g>
+        );
+      case 'add_nano_repair':
+        return (
+          <g>
+            <rect x="-15" y="-12" width="30" height="24" rx="4" fill="#064E3B" stroke="#34D399" strokeWidth="1.8" />
+            <rect x="-3" y="-8" width="6" height="16" rx="1" fill="#6EE7B7" />
+            <rect x="-8" y="-3" width="16" height="6" rx="1" fill="#6EE7B7" />
+          </g>
+        );
+      case 'add_overclock_core':
+        return (
+          <g>
+            <circle cx="0" cy="0" r="13" fill="#451A03" stroke="#F59E0B" strokeWidth="2" />
+            <polygon points="-2,-10 5,-1 0,-1 2,10 -5,1 0,1" fill="#FDE047" />
+          </g>
+        );
+      case 'add_reactive_thorns':
+        return (
+          <g>
+            <rect x="-16" y="-2" width="32" height="12" rx="2" fill="#4C0519" stroke="#F43F5E" strokeWidth="1.6" />
+            <polygon points="-12,-2 -8,-14 -4,-2" fill="#FB7185" />
+            <polygon points="-4,-2 0,-16 4,-2" fill="#FB7185" />
+            <polygon points="4,-2 8,-14 12,-2" fill="#FB7185" />
+          </g>
+        );
+      case 'add_phase_capacitor':
+        return (
+          <g>
+            <circle cx="0" cy="0" r="13" fill="#042F2E" stroke="#2DD4BF" strokeWidth="2" />
+            <circle cx="0" cy="0" r="7" fill="none" stroke="#5EEAD4" strokeWidth="1.8" strokeDasharray="4 2" />
+            <circle cx="0" cy="0" r="3" fill="#99F6E4" />
+          </g>
+        );
+      case 'weapon_cryo_beam':
+        return (
+          <g>
+            <rect x="-11" y="-2" width="22" height="16" rx="3" fill="#0C4A6E" stroke="#7DD3FC" strokeWidth="1.8" />
+            <rect x="-5" y="-17" width="10" height="16" rx="2" fill="#BAE6FD" />
+            <line x1="0" y1="-15" x2="0" y2="-5" stroke="#0284C7" strokeWidth="1.8" />
+          </g>
+        );
+      case 'weapon_scatter_flak':
+        return (
+          <g>
+            <rect x="-15" y="0" width="30" height="14" rx="3" fill="#27272A" stroke="#FDBA74" strokeWidth="1.8" />
+            {[-10, -3.3, 3.3, 10].map((bx) => (
+              <rect key={bx} x={bx - 2} y="-14" width="4" height="14" rx="1" fill="#FDBA74" />
+            ))}
+          </g>
+        );
+      case 'weapon_harpoon_winch':
+        return (
+          <g>
+            <rect x="-11" y="4" width="22" height="12" rx="3" fill="#064E3B" stroke="#34D399" strokeWidth="1.8" />
+            <line x1="0" y1="4" x2="0" y2="-10" stroke="#6EE7B7" strokeWidth="2.5" />
+            <polygon points="0,-19 -7,-8 0,-11 7,-8" fill="#34D399" />
+          </g>
+        );
+      case 'weapon_cluster_mortar':
+        return (
+          <g>
+            <circle cx="0" cy="6" r="11" fill="#431407" stroke="#FB923C" strokeWidth="2" />
+            <circle cx="0" cy="6" r="6" fill="#0F172A" stroke="#FDBA74" strokeWidth="1.4" />
+            <line x1="0" y1="-5" x2="0" y2="-16" stroke="#FB923C" strokeWidth="4" strokeLinecap="round" />
+          </g>
+        );
+      case 'weapon_vulcan_gatling':
+        return (
+          <g>
+            <rect x="-9" y="4" width="18" height="12" rx="3" fill="#27272A" stroke="#FDE047" strokeWidth="1.6" />
+            {[-6, -2, 2, 6].map((bx) => (
+              <rect key={bx} x={bx - 1.2} y="-18" width="2.4" height="22" rx="1" fill="#FDE047" />
+            ))}
+            <rect x="-9" y="-12" width="18" height="3" rx="1" fill="#CA8A04" />
+          </g>
+        );
+      case 'weapon_sonic_repulsor':
+        return (
+          <g>
+            <polygon points="-13,6 13,6 16,-4 -16,-4" fill="#2E1065" stroke="#A78BFA" strokeWidth="1.8" />
+            <path d="M -10 -10 Q 0 -18 10 -10" fill="none" stroke="#C4B5FD" strokeWidth="2" strokeLinecap="round" />
+            <path d="M -6 -14 Q 0 -20 6 -14" fill="none" stroke="#DDD6FE" strokeWidth="1.6" strokeLinecap="round" />
+          </g>
+        );
       default:
         return <rect x="-14" y="-14" width="28" height="28" rx="4" fill={defaultColor} />;
     }
