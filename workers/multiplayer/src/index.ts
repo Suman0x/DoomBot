@@ -28,6 +28,16 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
     .filter((s) => Boolean(s) && s !== '*');
 
   let allowed = configured.includes(origin);
+  if (!allowed) {
+    try {
+      const originHost = new URL(origin).hostname.toLowerCase();
+      if (originHost.endsWith('.doombot.pages.dev') && origin.startsWith('https://')) {
+        allowed = true;
+      }
+    } catch {
+      // ignore invalid origin header
+    }
+  }
   if (!allowed && isLocalRequestUrl(request.url)) {
     allowed = isLocalRequestUrl(origin);
   }
@@ -54,9 +64,13 @@ async function authenticateRequest(
   }
 
   const url = new URL(request.url);
+  const protoHeader = request.headers.get('Sec-WebSocket-Protocol') || '';
+  const protoParts = protoHeader.split(',').map((p) => p.trim()).filter(Boolean);
+  const protoTokenPart = protoParts.find((p) => p.startsWith('bearer.'));
+  const protoToken = protoTokenPart ? protoTokenPart.slice('bearer.'.length) : '';
   const queryToken = url.searchParams.get('token') || '';
   const authHeader = request.headers.get('Authorization') || '';
-  const token = queryToken || authHeader.replace(/^Bearer\s+/i, '').trim();
+  const token = protoToken || authHeader.replace(/^Bearer\s+/i, '').trim() || queryToken;
   if (!token) return { claims: null };
   const claims = await verifyJwt(token, secret);
   return { claims };

@@ -3,6 +3,17 @@ import { handleLocalDemoRequest } from './localDemoApi';
 
 const rawApiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
 const baseURL = rawApiOrigin ? `${rawApiOrigin}/api` : '/api';
+const demoModeExplicit = import.meta.env.VITE_DEMO_MODE === 'true';
+
+function isLocalBrowserHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname.toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
+function canUseLocalDemoFallback(): boolean {
+  return !rawApiOrigin && (demoModeExplicit || isLocalBrowserHost());
+}
 
 function isHtmlPayload(data: unknown): boolean {
   return typeof data === 'string' && data.trimStart().startsWith('<');
@@ -27,7 +38,7 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (res) => {
-    if (!rawApiOrigin && isHtmlPayload(res.data) && res.config) {
+    if (canUseLocalDemoFallback() && isHtmlPayload(res.data) && res.config) {
       return handleLocalDemoRequest(res.config);
     }
     return res;
@@ -35,7 +46,7 @@ api.interceptors.response.use(
   (err) => {
     const status = err?.response?.status;
     if (
-      !rawApiOrigin &&
+      canUseLocalDemoFallback() &&
       err?.config &&
       (!err.response || isHtmlPayload(err.response.data))
     ) {

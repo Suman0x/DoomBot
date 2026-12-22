@@ -455,7 +455,8 @@ export const LoginPage: React.FC = () => {
   const [serverError, setServerError] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [showGoogleAvatarPicker, setShowGoogleAvatarPicker] = useState(false);
-  const [googleAvatar, setGoogleAvatar] = useState<AvatarIconStyle>('img_robot');
+  const [googleAvatar, setGoogleAvatar] = useState<AvatarIconStyle>('img_hacker');
+  const showDemoLogin = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
 
   const {
     register,
@@ -574,14 +575,18 @@ export const LoginPage: React.FC = () => {
         </form>
 
         <div className="pt-4 border-t border-[#CBD5E1] dark:border-[#202026] flex items-center justify-between gap-2 text-[14px]">
-          <button
-            type="button"
-            onClick={fillDemoAccount}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-xs font-medium text-[#0B1220] dark:text-[#FFFFFF] cursor-pointer transition-colors"
-          >
-            <UserCheck className="w-3.5 h-3.5 dark:text-[#648CFF]" />
-            Fill Demo Pilot
-          </button>
+          {showDemoLogin ? (
+            <button
+              type="button"
+              onClick={fillDemoAccount}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-xs font-medium text-[#0B1220] dark:text-[#FFFFFF] cursor-pointer transition-colors"
+            >
+              <UserCheck className="w-3.5 h-3.5 dark:text-[#648CFF]" />
+              Fill Demo Pilot
+            </button>
+          ) : (
+            <span />
+          )}
           <span className="text-[#0F1B24]/70 dark:text-[#8A8A94]">
             New pilot?{' '}
             <Link to="/register" className="text-[#0F1B24] dark:text-[#FFFFFF] font-bold hover:underline">
@@ -600,7 +605,7 @@ export const RegisterPage: React.FC = () => {
   const { addToast } = useUiStore();
   const [serverError, setServerError] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [selectedAvatar, setSelectedAvatar] = useState<AvatarIconStyle>('img_robot');
+  const [selectedAvatar, setSelectedAvatar] = useState<AvatarIconStyle>('img_hacker');
 
   const {
     register,

@@ -42,6 +42,7 @@ async function ensureUserIndexes(db: Db): Promise<void> {
           { username: 1 },
           { unique: true, name: 'uniq_users_username', collation: { locale: 'en', strength: 2 } }
         ),
+        db.collection('ai_usage').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'ttl_ai_usage' }),
       ]);
       indexesReady = true;
     })().catch((err) => {

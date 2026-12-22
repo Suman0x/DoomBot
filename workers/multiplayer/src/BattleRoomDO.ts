@@ -337,7 +337,15 @@ export class BattleRoomDO extends DurableObject<Env> {
       this.sendTo(server, 'room:updated', sanitizeMpRoom(this.room, true));
     }
 
-    return new Response(null, { status: 101, webSocket: client });
+    const wantsProto = (request.headers.get('Sec-WebSocket-Protocol') || '')
+      .split(',')
+      .map((p) => p.trim())
+      .includes('doombot');
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      ...(wantsProto ? { headers: { 'Sec-WebSocket-Protocol': 'doombot' } } : {}),
+    });
   }
 
   private async finalizeMatch(winnerIndex: number, winnerName: string): Promise<void> {

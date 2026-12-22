@@ -38,6 +38,6 @@
   //   wrangler secret put MONGODB_URI
   // Configure allowed CORS origins via CLIENT_URL (comma-separated).
   "vars": {
-    "CLIENT_URL": ""
+    "CLIENT_URL": "https://doombot.in,https://www.doombot.in,https://doombot.pages.dev"
   }
 }

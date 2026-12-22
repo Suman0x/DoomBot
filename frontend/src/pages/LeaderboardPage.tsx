@@ -7,10 +7,23 @@ import { EngineerAvatar } from '../components/EngineerAvatar';
 
 type BoardKey = 'global' | 'battle';
 
+interface LeaderboardRow {
+  userId: string;
+  username: string;
+  avatarColor?: string;
+  avatarIcon?: string;
+  position: number;
+  rank: string;
+  level?: number;
+  xp?: number;
+  elo?: number;
+  battleVictories?: number;
+}
+
 export const LeaderboardPage: React.FC = () => {
   const navigate = useNavigate();
   const [tab, setTab] = useState<BoardKey>('global');
-  const [boards, setBoards] = useState<Record<BoardKey, any[]>>({
+  const [boards, setBoards] = useState<Record<BoardKey, LeaderboardRow[]>>({
     global: [],
     battle: [],
   });
@@ -23,7 +36,7 @@ export const LeaderboardPage: React.FC = () => {
       .finally(() => setLoading(false));
   }, []);
 
-  const tabs: { key: BoardKey; label: string; icon: any }[] = [
+  const tabs: { key: BoardKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { key: 'global', label: 'Global XP', icon: Trophy },
     { key: 'battle', label: 'Battle Arena', icon: Swords },
   ];

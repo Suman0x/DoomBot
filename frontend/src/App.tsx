@@ -105,6 +105,52 @@ const AnimatedRoutes: React.FC = () => {
   );
 };
 
+const ROUTE_META: Record<string, { title: string; description: string }> = {
+  '/': {
+    title: 'DoomBot — Build, Program & Battle 3D Robots Online',
+    description: 'Design custom 3D combat robots, program autonomous AI with visual Blockly logic, and compete in real-time 1v1 multiplayer battles.',
+  },
+  '/explore': {
+    title: 'Explore Robot Blueprints — DoomBot',
+    description: 'Browse, like, and clone community-built 3D combat robots and autonomous battle programs on DoomBot.',
+  },
+  '/login': {
+    title: 'Log in — DoomBot',
+    description: 'Sign in to your DoomBot engineering hangar to customize robots and battle live.',
+  },
+  '/register': {
+    title: 'Create Account — DoomBot',
+    description: 'Join DoomBot to build custom 3D combat robots, program AI logic, and climb the 1v1 arena rankings.',
+  },
+  '/app/overview': { title: 'Dashboard — DoomBot', description: 'Your DoomBot hangar, robot readiness, and live rankings.' },
+  '/app/workshop': { title: '3D Workshop — DoomBot', description: 'Customize chassis, weapons, sensors, and skins in 3D.' },
+  '/app/studio': { title: 'Programming Studio — DoomBot', description: 'Program autonomous robot AI with visual Blockly blocks.' },
+  '/app/arena': { title: 'Battle Arena — DoomBot', description: 'Battle rival engineers live in real-time 3D 1v1 arena matches.' },
+  '/app/explore': { title: 'Explore Blueprints — DoomBot', description: 'Discover and remix community robot blueprints.' },
+  '/app/leaderboard': { title: 'Rankings — DoomBot', description: 'Top DoomBot engineers by XP and Battle Arena ELO.' },
+  '/app/settings': { title: 'Settings — DoomBot', description: 'Configure theme, contrast, audio, graphics, and shortcuts.' },
+  '/app/profile': { title: 'Engineer Profile — DoomBot', description: 'Manage your DoomBot pilot profile, avatar, and featured robot.' },
+};
+
+const RouteMetadata: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    let meta = ROUTE_META[pathname];
+    if (!meta && pathname.startsWith('/u/')) {
+      const handle = decodeURIComponent(pathname.slice(3)).replace(/\/$/, '');
+      meta = {
+        title: `@${handle} — Engineer Profile | DoomBot`,
+        description: `View @${handle}'s published robots, arena rank, and match history on DoomBot.`,
+      };
+    }
+    const target = meta || ROUTE_META['/'];
+    document.title = target.title;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) descEl.setAttribute('content', target.description);
+  }, [pathname]);
+  return null;
+};
+
 export const App: React.FC = () => {
   const fetchMe = useAuthStore((s) => s.fetchMe);
   const motionPreference = useUiStore((s) => s.motionPreference);
@@ -120,6 +166,7 @@ export const App: React.FC = () => {
     <ErrorBoundary>
       <MotionConfig reducedMotion={reducedMotion}>
         <BrowserRouter>
+          <RouteMetadata />
           <AnimatedRoutes />
           <ToastContainer />
         </BrowserRouter>

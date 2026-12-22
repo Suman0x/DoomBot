@@ -9,6 +9,13 @@ import { dataStore } from '../services/dataStore';
 import { AuthRequest } from '../middleware/authMiddleware';
 
 const pbkdf2Async = promisify(crypto.pbkdf2);
+const PBKDF2_ITERATIONS = 100_000;
+
+export async function hashPbkdf2Password(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16);
+  const derived = await pbkdf2Async(password, salt, PBKDF2_ITERATIONS, 32, 'sha256');
+  return `pbkdf2_sha256$${PBKDF2_ITERATIONS}$${salt.toString('hex')}$${derived.toString('hex')}`;
+}
 
 export async function verifyPbkdf2Hash(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split('$');
@@ -43,7 +50,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
       return res.status(409).json({ message: 'This username is already taken' });
     }
 
-    const passwordHash = await bcrypt.hash(parsed.password, 10);
+    const passwordHash = await hashPbkdf2Password(parsed.password);
     const user = await dataStore.createUser({
       username: parsed.username,
       email: parsed.email,
@@ -71,6 +78,12 @@ export async function login(req: Request, res: Response, next: NextFunction) {
       : await bcrypt.compare(parsed.password, user.passwordHash);
     if (!valid) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    // Migrate legacy bcrypt hashes to unified PBKDF2-SHA256 for compatibility with Cloudflare Pages.
+    if (user.passwordHash.startsWith('$2')) {
+      const migratedHash = await hashPbkdf2Password(parsed.password);
+      await dataStore.updateUser(user.id, { passwordHash: migratedHash });
     }
 
     const token = signToken(user.id, user.username);
@@ -242,7 +255,7 @@ export async function changePassword(req: AuthRequest, res: Response, next: Next
       return res.status(401).json({ message: 'Current password is incorrect' });
     }
 
-    const passwordHash = await bcrypt.hash(parsed.newPassword, 10);
+    const passwordHash = await hashPbkdf2Password(parsed.newPassword);
     await dataStore.updateUser(req.userId, { passwordHash });
     res.json({ updated: true });
   } catch (err) {

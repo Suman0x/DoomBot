@@ -423,8 +423,31 @@ export async function handleLeaderboards(ctx: ApiContext): Promise<Response> {
   return jsonResponse({ global, challenge, battle, efficiency });
 }
 
+const AI_QUOTA_PER_HOUR = 30;
+
+async function enforcePerUserAiQuota(ctx: ApiContext): Promise<void> {
+  if (!ctx.userId) return;
+  const now = new Date();
+  const windowId = now.toISOString().slice(0, 13); // YYYY-MM-DDTHH
+  const key = `${ctx.userId}:${windowId}`;
+  const expiresAt = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  const res = await ctx.db.collection('ai_usage').findOneAndUpdate(
+    { _id: key as unknown as any },
+    {
+      $inc: { count: 1 },
+      $setOnInsert: { userId: ctx.userId, windowId, expiresAt },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  const count = Number((res as { count?: number } | null)?.count ?? 1);
+  if (count > AI_QUOTA_PER_HOUR) {
+    throw new HttpError(429, `AI rate limit reached (${AI_QUOTA_PER_HOUR} requests/hour). Please try again shortly.`);
+  }
+}
+
 export async function handleAssistant(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  await enforcePerUserAiQuota(ctx);
   const body = await readJsonBody(ctx.request);
   const parsed = assistantRequestSchema.parse(body);
 
@@ -435,6 +458,7 @@ export async function handleAssistant(ctx: ApiContext): Promise<Response> {
 
 export async function handleStudioNlToBlocks(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  await enforcePerUserAiQuota(ctx);
   const body = await readJsonBody(ctx.request);
   const parsed = studioNlToBlocksRequestSchema.parse(body);
 
@@ -445,6 +469,7 @@ export async function handleStudioNlToBlocks(ctx: ApiContext): Promise<Response>
 
 export async function handleStudioAnalyze(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  await enforcePerUserAiQuota(ctx);
   const body = await readJsonBody(ctx.request);
   const parsed = studioAnalyzeRequestSchema.parse(body);
 
@@ -461,6 +486,7 @@ export async function handleStudioAnalyze(ctx: ApiContext): Promise<Response> {
 
 export async function handleBattleAnalyze(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  await enforcePerUserAiQuota(ctx);
   const body = await readJsonBody(ctx.request);
   const parsed = battleAnalyzeRequestSchema.parse(body);
 

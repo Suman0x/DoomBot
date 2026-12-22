@@ -199,7 +199,15 @@ export class MatchmakerDO extends DurableObject<Env> {
     };
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(attachment);
-    return new Response(null, { status: 101, webSocket: client });
+    const wantsProto = (request.headers.get('Sec-WebSocket-Protocol') || '')
+      .split(',')
+      .map((p) => p.trim())
+      .includes('doombot');
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      ...(wantsProto ? { headers: { 'Sec-WebSocket-Protocol': 'doombot' } } : {}),
+    });
   }
 
   async webSocketMessage(ws: WebSocket, rawMessage: string | ArrayBuffer): Promise<void> {

@@ -163,9 +163,9 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
       prev.onclose = null;
       prev.close(1000, 'Switching room');
     }
-    const url = `${wsOrigin}/ws/room/${encodeURIComponent(roomId)}?token=${encodeURIComponent(options.token)}&role=${role}`;
+    const url = `${wsOrigin}/ws/room/${encodeURIComponent(roomId)}?role=${role}`;
     options.onStatus('connecting');
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, ['doombot', `bearer.${options.token}`]);
     roomWs = ws;
     wireSocket(ws, 'room', () => {
       if (onOpenSend) {
@@ -212,7 +212,7 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
           matchWs.close(1000, 'Restarting search');
           matchWs = null;
         }
-        const ws = new WebSocket(`${wsOrigin}/ws/matchmaking?token=${encodeURIComponent(options.token)}`);
+        const ws = new WebSocket(`${wsOrigin}/ws/matchmaking`, ['doombot', `bearer.${options.token}`]);
         matchWs = ws;
         wireSocket(ws, 'matchmaking', () => {
           ws.send(JSON.stringify({ event: 'matchmaking:join', data }));

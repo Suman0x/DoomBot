@@ -27,12 +27,27 @@ const CARD_ACCENT_BANDS = [
   { bandBg: '#6CE99E', badgeBg: 'bg-[#6CE99E]/15 text-[#6CE99E]' },
 ];
 
+interface DashboardPayload {
+  user?: Record<string, unknown>;
+  robots?: RobotDesign[];
+}
+
+interface TopEngineerRow {
+  userId: string;
+  username: string;
+  avatarColor?: string;
+  avatarIcon?: string;
+  position: number;
+  rank: string;
+  xp?: number;
+}
+
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { user, setUser } = useAuthStore();
   const { selectRobot, createNewDraft } = useRobotStore();
-  const [data, setData] = useState<any>(null);
-  const [topEngineers, setTopEngineers] = useState<any[]>([]);
+  const [data, setData] = useState<DashboardPayload | null>(null);
+  const [topEngineers, setTopEngineers] = useState<TopEngineerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [robotSearch, setRobotSearch] = useState('');
   const [chartRange, setChartRange] = useState<'weekly' | 'season'>('weekly');
