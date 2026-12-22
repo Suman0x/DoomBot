@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   const isZod =
     err instanceof ZodError ||
     (typeof err === 'object' &&
@@ -15,7 +15,18 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       errors: issues,
     });
   }
-  console.error('[API Error]', err);
-  const message = err instanceof Error ? err.message : 'Internal server error';
-  return res.status(500).json({ message });
+
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      msg: 'Unhandled API error',
+      path: req.path,
+      method: req.method,
+      err:
+        err instanceof Error
+          ? { name: err.name, message: err.message, stack: err.stack }
+          : String(err),
+    })
+  );
+  return res.status(500).json({ message: 'Internal server error' });
 }

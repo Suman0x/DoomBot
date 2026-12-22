@@ -290,6 +290,7 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<{ id: number; move: CombatMoveTrigger } | null>(null);
+  const lastHandledTriggerRef = useRef(0);
   const [hits, setHits] = useState<FloatingHit[]>([]);
   const [hp, setHp] = useState({ striker: 94, titan: 88 });
   const [webglFailed, setWebglFailed] = useState(false);
@@ -324,6 +325,17 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     container.appendChild(renderer.domElement);
+
+    let contextLost = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+    };
+    const onContextRestored = () => {
+      contextLost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
 
@@ -460,6 +472,7 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
     };
 
     let hitId = 1;
+    const hitTimers = new Set<number>();
     const emitHitLabel = (worldPos: THREE.Vector3, label: string, color: string) => {
       const projected = worldPos.clone();
       diorama.localToWorld(projected);
@@ -468,9 +481,11 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
       const yPct = Math.max(16, Math.min(72, ((-projected.y + 1) / 2) * 100));
       const id = hitId++;
       setHits((prev) => [...prev.slice(-2), { id, label, xPct, yPct, color }]);
-      window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
+        hitTimers.delete(timerId);
         setHits((prev) => prev.filter((item) => item.id !== id));
       }, 900);
+      hitTimers.add(timerId);
     };
 
     // Mouse Parallax Tilt
@@ -505,7 +520,6 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
 
     const clock = new THREE.Clock();
     let cycleTime = 0;
-    let lastHandledTrigger = 0;
     let shockRadius = 0;
     let shockActive = false;
     let lastEventStage = -1;
@@ -521,12 +535,13 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (contextLost) return;
       const dt = Math.min(0.05, clock.getDelta());
       const elapsed = clock.elapsedTime;
       cycleTime = (cycleTime + dt) % 7.5;
 
-      if (triggerRef.current && triggerRef.current.id !== lastHandledTrigger) {
-        lastHandledTrigger = triggerRef.current.id;
+      if (triggerRef.current && triggerRef.current.id !== lastHandledTriggerRef.current) {
+        lastHandledTriggerRef.current = triggerRef.current.id;
         if (triggerRef.current.move === 'saw') {
           cycleTime = 1.65;
           lastEventStage = -1;
@@ -539,9 +554,10 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
         }
       }
 
+      const tiltAlpha = 1 - Math.exp(-5 * dt);
       diorama.position.y = Math.sin(elapsed * 1.4) * 0.1;
-      diorama.rotation.x += (targetTiltX - diorama.rotation.x) * 0.08;
-      diorama.rotation.z += (targetTiltZ - diorama.rotation.z) * 0.08;
+      diorama.rotation.x += (targetTiltX - diorama.rotation.x) * tiltAlpha;
+      diorama.rotation.z += (targetTiltZ - diorama.rotation.z) * tiltAlpha;
 
       if (striker.weaponSpinTarget) {
         striker.weaponSpinTarget.rotation.y += dt * 16;
@@ -621,13 +637,14 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
         if (cycleTime < 1.0) lastEventStage = -1;
       }
 
-      striker.root.position.x += (sx - striker.root.position.x) * 0.22;
-      striker.root.position.z += (sz - striker.root.position.z) * 0.22;
+      const moveAlpha = 1 - Math.exp(-15 * dt);
+      striker.root.position.x += (sx - striker.root.position.x) * moveAlpha;
+      striker.root.position.z += (sz - striker.root.position.z) * moveAlpha;
       striker.root.lookAt(titan.root.position.x, 0.15, titan.root.position.z);
       striker.root.rotateX(sLean);
 
-      titan.root.position.x += (tx - titan.root.position.x) * 0.22;
-      titan.root.position.z += (tz - titan.root.position.z) * 0.22;
+      titan.root.position.x += (tx - titan.root.position.x) * moveAlpha;
+      titan.root.position.z += (tz - titan.root.position.z) * moveAlpha;
       titan.root.lookAt(striker.root.position.x, 0.15, striker.root.position.z);
       titan.root.rotateX(tLean);
 
@@ -664,9 +681,14 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      hitTimers.forEach((tid) => window.clearTimeout(tid));
+      hitTimers.clear();
+      setHits([]);
       resizeObserver.disconnect();
       container.removeEventListener('pointermove', onPointerMove);
       container.removeEventListener('pointerleave', onPointerLeave);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       deckTexture.dispose();
       sparkGeo.dispose();
       scene.traverse((obj) => {

@@ -180,7 +180,7 @@ const AuthLayout: React.FC<{
         <Link
           ref={backRef}
           to="/"
-          className="h-11 px-4 bg-[#F6F6F6] hover:bg-[#E8E8E8] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border dark:border-[#202026] text-[#0F1B24] dark:text-[#FFFFFF] text-[14px] font-medium inline-flex items-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3"
+          className="h-11 px-4 bg-[#EEF2F7] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-[#0B1220] dark:text-[#FFFFFF] text-[14px] font-medium inline-flex items-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3"
           style={{ clipPath: backClip }}
         >
           <ArrowLeft className="w-4 h-4 dark:text-[#648CFF]" />
@@ -192,7 +192,7 @@ const AuthLayout: React.FC<{
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="h-10 w-10 rounded-xl bg-[#F6F6F6] hover:bg-[#E8E8E8] dark:bg-[#131317] dark:hover:bg-[#1B1B20] border border-transparent dark:border-[#202026] text-[#0F1B24] dark:text-[#FFFFFF] flex items-center justify-center cursor-pointer transition-colors"
+            className="h-10 w-10 rounded-xl bg-[#EEF2F7] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-[#0B1220] dark:text-[#FFFFFF] flex items-center justify-center cursor-pointer transition-colors"
             title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -200,7 +200,7 @@ const AuthLayout: React.FC<{
 
           <Link to="/" className="inline-flex items-center gap-2.5 lg:hidden">
             <DoomBotEmblem className="w-7 h-7" />
-            <span className="font-bold tracking-tight uppercase text-sm">DOOMBOT</span>
+            <span className="font-display font-semibold tracking-[0.04em] uppercase text-sm">DOOMBOT</span>
           </Link>
         </div>
       </header>
@@ -241,7 +241,7 @@ const AuthLayout: React.FC<{
                   }}
                 />
                 <div className="relative z-10 h-full flex flex-col items-center justify-center px-10 pb-4">
-                  <div className="w-[78%] max-w-[440px]">
+                  <div className="w-[68%] max-w-[300px]">
                     <DoomBotWordmark />
                   </div>
                 </div>
@@ -253,7 +253,7 @@ const AuthLayout: React.FC<{
               <div
                 ref={cardRef}
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 top-[48px] bg-[#F6F6F6] dark:bg-[#131317] dark:border dark:border-[#202026]"
+                className="absolute inset-x-0 bottom-0 top-[48px] bg-[#F1F5F9] border border-[#CBD5E1] shadow-[0_10px_28px_-14px_rgba(15,23,42,0.16)] dark:bg-[#131317] dark:border-[#202026] dark:shadow-none"
                 style={{ clipPath: cardClip }}
               />
 
@@ -271,10 +271,10 @@ const AuthLayout: React.FC<{
                   />
                 </div>
                 <div className="col-span-7 space-y-2">
-                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#0F1B24]/60 dark:text-[#648CFF]">
+                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] dark:text-[#648CFF]">
                     {APPEARANCE_PRESETS[presetIdx].name}
                   </span>
-                  <h2 className="text-[28px] font-bold leading-none uppercase tracking-[-0.01em] text-[#0F1B24] dark:text-[#FFFFFF]">
+                  <h2 className="font-display text-[28px] font-bold leading-none uppercase tracking-[-0.025em] text-[#0F1B24] dark:text-[#FFFFFF]">
                     Build &amp; Battle 1v1
                   </h2>
                   <p className="text-[14px] font-medium leading-[1.35] text-[#0F1B24]/75 dark:text-[#8A8A94]">
@@ -296,13 +296,13 @@ const AuthLayout: React.FC<{
               {/* Heading + Segmented Mode Switcher */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-[36px] font-bold uppercase leading-none tracking-[-0.01em] text-[#0F1B24] dark:text-[#FFFFFF]">
+                  <h1 className="font-display text-[36px] font-bold uppercase leading-none tracking-[-0.025em] text-[#0F1B24] dark:text-[#FFFFFF]">
                     {title}
                   </h1>
                   <p className="text-[15px] font-medium text-[#0F1B24]/70 dark:text-[#8A8A94] mt-2">{subtitle}</p>
                 </div>
 
-                <div className="inline-flex items-center p-1 rounded-[12px] bg-[#F6F6F6] dark:bg-[#131317] dark:border dark:border-[#202026] self-start shrink-0">
+                <div className="inline-flex items-center p-1 rounded-[12px] bg-[#EEF2F7] border border-[#CBD5E1] dark:bg-[#131317] dark:border-[#202026] self-start shrink-0">
                   <Link
                     to="/login"
                     className={`relative px-4 py-2 rounded-[9px] text-[14px] font-medium transition-colors ${
@@ -435,7 +435,7 @@ const GoogleSignInButton: React.FC<{
       type="button"
       disabled={loading || googlePending}
       onClick={handleGoogleClick}
-      className="w-full h-[51px] px-5 rounded-[12px] bg-[#F6F6F6] hover:bg-[#E8E8E8] dark:bg-[#131317] dark:hover:bg-[#1B1B20] border border-[#0F1B24]/15 dark:border-[#24242B] text-[15px] font-medium text-[#0F1B24] dark:text-[#FFFFFF] inline-flex items-center justify-center gap-3 cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3"
+      className="w-full h-[51px] px-5 rounded-[12px] bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#131317] dark:hover:bg-[#1B1B20] border border-[#94A3B8] dark:border-[#24242B] text-[15px] font-medium text-[#0B1220] dark:text-[#FFFFFF] inline-flex items-center justify-center gap-3 cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3"
     >
       <GoogleMark />
       <span>{googlePending ? 'Connecting to Google...' : 'Continue with Google'}</span>
@@ -444,7 +444,7 @@ const GoogleSignInButton: React.FC<{
 };
 
 const inputCls =
-  'w-full h-12 px-4 rounded-[12px] bg-[#F6F6F6] dark:bg-[#131317] border border-transparent dark:border-[#202026] focus:border-[#6EC9F1] dark:focus:border-[#648CFF] focus:bg-[#FFFFFF] dark:focus:bg-[#1B1B20] text-[15px] font-medium text-[#0F1B24] dark:text-[#FFFFFF] placeholder:text-[#0F1B24]/40 dark:placeholder:text-[#8A8A94]/65 outline-none transition-colors';
+  'w-full h-12 px-4 rounded-[12px] bg-[#F8FAFC] dark:bg-[#131317] border border-[#CBD5E1] dark:border-[#202026] focus:border-[#1D4ED8] dark:focus:border-[#648CFF] focus:bg-[#FFFFFF] dark:focus:bg-[#1B1B20] text-[15px] font-medium text-[#0B1220] dark:text-[#FFFFFF] placeholder:text-[#64748B] dark:placeholder:text-[#8A8A94]/65 outline-none transition-colors';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -543,11 +543,11 @@ export const LoginPage: React.FC = () => {
           <ChamferSubmitButton loading={loading} label="Log in" />
         </form>
 
-        <div className="pt-4 border-t border-[#E8E8E8] dark:border-[#202026] flex items-center justify-between gap-2 text-[14px]">
+        <div className="pt-4 border-t border-[#CBD5E1] dark:border-[#202026] flex items-center justify-between gap-2 text-[14px]">
           <button
             type="button"
             onClick={fillDemoAccount}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#F6F6F6] hover:bg-[#E8E8E8] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border dark:border-[#202026] text-xs font-medium text-[#0F1B24] dark:text-[#FFFFFF] cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-xs font-medium text-[#0B1220] dark:text-[#FFFFFF] cursor-pointer transition-colors"
           >
             <UserCheck className="w-3.5 h-3.5 dark:text-[#648CFF]" />
             Fill Demo Pilot
@@ -689,7 +689,7 @@ export const RegisterPage: React.FC = () => {
           <ChamferSubmitButton loading={loading} label="Create Account" />
         </form>
 
-        <div className="pt-4 border-t border-[#E8E8E8] dark:border-[#202026] flex items-center justify-end text-[14px] text-[#0F1B24]/70 dark:text-[#8A8A94]">
+        <div className="pt-4 border-t border-[#CBD5E1] dark:border-[#202026] flex items-center justify-end text-[14px] text-[#334155] dark:text-[#8A8A94]">
           <span>
             Already registered?{' '}
             <Link to="/login" className="text-[#0F1B24] dark:text-[#FFFFFF] font-bold hover:underline">

@@ -5,12 +5,22 @@ import {
   RobotInstruction,
 } from '@doombot/shared';
 
+function sanitizeIdentifier(name: string): string {
+  const cleaned = String(name || 'counter').replace(/[^a-zA-Z0-9_$]/g, '_');
+  if (!cleaned) return 'counter';
+  return /^[0-9]/.test(cleaned) ? `_${cleaned}` : cleaned;
+}
+
+function sanitizeComment(text: string): string {
+  return String(text || 'DoomBot').replace(/[\r\n]+/g, ' ').replace(/\*\//g, '* /').trim();
+}
+
 function fmtExpr(expr: RobotExpression): string {
   switch (expr.kind) {
     case 'NUMBER':
       return String(expr.value);
     case 'VAR':
-      return expr.name;
+      return sanitizeIdentifier(expr.name);
     case 'SENSOR_DISTANCE':
       return 'frontDistancePx';
     case 'SENSOR_DISTANCE_LEFT':
@@ -112,10 +122,10 @@ function fmtInstructions(list: RobotInstruction[], indent = 2): string[] {
         out.push(`${pad}evadeEnemy();`);
         break;
       case 'SET_VAR':
-        out.push(`${pad}${inst.name} = ${fmtExpr(inst.value)};`);
+        out.push(`${pad}${sanitizeIdentifier(inst.name)} = ${fmtExpr(inst.value)};`);
         break;
       case 'CHANGE_VAR':
-        out.push(`${pad}${inst.name} += ${fmtExpr(inst.delta)};`);
+        out.push(`${pad}${sanitizeIdentifier(inst.name)} += ${fmtExpr(inst.delta)};`);
         break;
       case 'REPEAT':
         out.push(`${pad}for (let i = 0; i < ${inst.count}; i++) {`);
@@ -145,10 +155,11 @@ function fmtInstructions(list: RobotInstruction[], indent = 2): string[] {
  * Generates clean readable TypeScript-like control code from compiled Blockly AST.
  */
 export function generateReadableCode(program: CompiledRobotProgram, robotName = 'DoomBot'): string {
-  const lines: string[] = [`// Auto-compiled AI logic for ${robotName}`];
+  const lines: string[] = [`// Auto-compiled AI logic for ${sanitizeComment(robotName)}`];
 
   if (program.variables.length > 0) {
-    lines.push(`let ${program.variables.map((v) => `${v} = 0`).join(', ')};`);
+    const safeVars = Array.from(new Set(program.variables.map(sanitizeIdentifier)));
+    lines.push(`let ${safeVars.map((v) => `${v} = 0`).join(', ')};`);
     lines.push('');
   }
 

@@ -68,7 +68,7 @@ export function drawJumbotronCanvas(ctx: CanvasRenderingContext2D, opts: Jumbotr
   ctx.strokeRect(4, 4, 504, 152);
 
   ctx.fillStyle = borderCss;
-  ctx.font = 'bold 13px monospace';
+  ctx.font = '600 13px "Geist Mono", monospace';
   ctx.textAlign = 'center';
   const topLine = opts.bannerText
     ? opts.bannerText
@@ -80,7 +80,7 @@ export function drawJumbotronCanvas(ctx: CanvasRenderingContext2D, opts: Jumbotr
   const p1Hp = typeof opts.p1Hp === 'number' ? Math.max(0, Math.min(100, Math.round(opts.p1Hp))) : 100;
   const p2Hp = typeof opts.p2Hp === 'number' ? Math.max(0, Math.min(100, Math.round(opts.p2Hp))) : 100;
 
-  ctx.font = 'bold 20px sans-serif';
+  ctx.font = '700 20px "Space Grotesk", "Geist", sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#a3e635';
   ctx.fillText(opts.p1Name.slice(0, 14).toUpperCase(), 22, 68);
@@ -99,7 +99,7 @@ export function drawJumbotronCanvas(ctx: CanvasRenderingContext2D, opts: Jumbotr
   const p2W = (175 * p2Hp) / 100;
   ctx.fillRect(315 + (175 - p2W), 80, p2W, 12);
 
-  ctx.font = 'bold 12px monospace';
+  ctx.font = '600 12px "Geist Mono", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#d9f99d';
   ctx.fillText(`${p1Hp}%  ${typeof opts.p1Score === 'number' ? `• ${opts.p1Score}` : ''}`, 22, 110);
@@ -109,7 +109,7 @@ export function drawJumbotronCanvas(ctx: CanvasRenderingContext2D, opts: Jumbotr
 
   ctx.textAlign = 'center';
   ctx.fillStyle = opts.suddenDeath ? '#fca5a5' : '#fbbf24';
-  ctx.font = 'bold 22px monospace';
+  ctx.font = '600 22px "Geist Mono", monospace';
   const centerLabel = typeof opts.remainingSec === 'number' ? `${Math.max(0, Math.ceil(opts.remainingSec))}s` : 'VS';
   ctx.fillText(centerLabel, 256, 88);
 

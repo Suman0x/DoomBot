@@ -14,7 +14,13 @@ import {
 import { listChallenges, listMyChallengeResults, submitChallengeResult } from '../controllers/challengeController';
 import { listMyBattles, submitBattleResult } from '../controllers/battleController';
 import { getLeaderboards } from '../controllers/leaderboardController';
-import { askAssistant, getDashboardSummary, synthesizeStudioBlocks } from '../controllers/dashboardController';
+import {
+  analyzeBattleMatch,
+  analyzeStudioCode,
+  askAssistant,
+  getDashboardSummary,
+  synthesizeStudioBlocks,
+} from '../controllers/dashboardController';
 import { optionalAuth, requireAuth } from '../middleware/authMiddleware';
 import { COMPONENT_CATALOG } from '@doombot/shared';
 import { getMongoStatus } from '../config/db';
@@ -25,6 +31,27 @@ const router = Router();
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const writeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 40,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -46,13 +73,15 @@ router.post('/auth/login', authLimiter, login);
 router.post('/auth/google', authLimiter, googleAuth);
 router.get('/auth/me', requireAuth, getMe);
 router.patch('/auth/profile', requireAuth, updateProfile);
-router.post('/auth/change-password', requireAuth, changePassword);
+router.post('/auth/change-password', changePasswordLimiter, requireAuth, changePassword);
 router.get('/users/:username', getPublicProfile);
 
-// Dashboard & AI Assistant / Studio Synthesis
+// Dashboard & AI Assistant / Studio Synthesis / Combat Coach
 router.get('/dashboard', requireAuth, getDashboardSummary);
-router.post('/assistant', requireAuth, askAssistant);
-router.post('/studio/nl-to-blocks', requireAuth, synthesizeStudioBlocks);
+router.post('/assistant', aiLimiter, requireAuth, askAssistant);
+router.post('/studio/nl-to-blocks', aiLimiter, requireAuth, synthesizeStudioBlocks);
+router.post('/studio/analyze', aiLimiter, requireAuth, analyzeStudioCode);
+router.post('/battle/analyze', aiLimiter, requireAuth, analyzeBattleMatch);
 
 // Components catalog
 router.get('/components', (_req, res) => {
@@ -64,8 +93,8 @@ router.get('/components', (_req, res) => {
 router.get('/robots', requireAuth, listMyRobots);
 router.get('/robots/explore', optionalAuth, listExploreRobots);
 router.get('/robots/:id', optionalAuth, getRobot);
-router.post('/robots', requireAuth, createRobot);
-router.put('/robots/:id', requireAuth, updateRobot);
+router.post('/robots', writeLimiter, requireAuth, createRobot);
+router.put('/robots/:id', writeLimiter, requireAuth, updateRobot);
 router.delete('/robots/:id', requireAuth, deleteRobot);
 router.post('/robots/:id/like', requireAuth, toggleLikeRobot);
 router.post('/robots/:id/clone', requireAuth, cloneRobot);
@@ -73,11 +102,11 @@ router.post('/robots/:id/clone', requireAuth, cloneRobot);
 // Challenges
 router.get('/challenges', optionalAuth, listChallenges);
 router.get('/challenges/results', requireAuth, listMyChallengeResults);
-router.post('/challenges/submit', requireAuth, submitChallengeResult);
+router.post('/challenges/submit', writeLimiter, requireAuth, submitChallengeResult);
 
 // Battles
 router.get('/battles', requireAuth, listMyBattles);
-router.post('/battles/submit', requireAuth, submitBattleResult);
+router.post('/battles/submit', writeLimiter, requireAuth, submitBattleResult);
 
 // Leaderboards
 router.get('/leaderboards', getLeaderboards);

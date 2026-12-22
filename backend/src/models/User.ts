@@ -40,7 +40,7 @@ const UserSchema = new Schema<IUserDoc>(
     xp: { type: Number, default: 0, index: true },
     level: { type: Number, default: 1 },
     rank: { type: String, default: 'Rookie Engineer' },
-    elo: { type: Number, default: 1000 },
+    elo: { type: Number, default: 1000, index: true },
     unlockedComponents: { type: [String], default: [] },
     achievements: { type: [String], default: [] },
     stats: {
@@ -53,5 +53,8 @@ const UserSchema = new Schema<IUserDoc>(
   },
   { timestamps: true }
 );
+
+UserSchema.index({ elo: -1, 'stats.battleVictories': -1, xp: -1 });
+UserSchema.index({ 'stats.challengesCompleted': -1, xp: -1 });
 
 export const UserModel = mongoose.model<IUserDoc>('User', UserSchema);

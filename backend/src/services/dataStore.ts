@@ -17,6 +17,7 @@ import {
   UserProfile,
 } from '@doombot/shared';
 import { getMongoStatus } from '../config/db';
+import { env } from '../config/env';
 import { UserModel } from '../models/User';
 import { RobotModel } from '../models/Robot';
 import {
@@ -30,18 +31,24 @@ import {
 
 export interface StoredUser extends UserProfile {
   passwordHash: string;
+  googleId?: string;
+}
+
+export interface StoredRobot extends RobotDesign {
+  compileXpAwarded?: boolean;
 }
 
 interface LocalDbSchema {
   users: StoredUser[];
-  robots: RobotDesign[];
+  robots: StoredRobot[];
   challengeResults: ChallengeResultRecord[];
   battles: BattleRecord[];
   activities: Record<string, ActivityItem[]>;
 }
 
-const DATA_FILE = process.env.DOOMBOT_DATA_FILE
-  ? path.resolve(process.env.DOOMBOT_DATA_FILE)
+const DATA_FILE_RAW = process.env.DOOMBOT_DATA_PATH || process.env.DOOMBOT_DATA_FILE;
+const DATA_FILE = DATA_FILE_RAW
+  ? path.resolve(DATA_FILE_RAW)
   : path.resolve(__dirname, '../../data/db.json');
 const DATA_DIR = path.dirname(DATA_FILE);
 
@@ -135,7 +142,9 @@ function defaultStarterProgram(): { workspaceJson: Record<string, unknown>; comp
 
 function buildSeedData(): LocalDbSchema {
   const now = new Date().toISOString();
-  const hash = bcrypt.hashSync('DoomBot!2026', 10);
+  const hash = env.seedDemoAccounts
+    ? bcrypt.hashSync('DoomBot!2026', 10)
+    : `disabled$${crypto.randomBytes(32).toString('hex')}`;
 
   const users: StoredUser[] = [
     {
@@ -375,7 +384,9 @@ class LocalJsonStore {
   }
 
   private saveSync() {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(this.data), 'utf-8');
+    const tmpFile = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(this.data), 'utf-8');
+    fs.renameSync(tmpFile, DATA_FILE);
   }
 
   private async flushAsync() {
@@ -384,10 +395,13 @@ class LocalJsonStore {
       return;
     }
     this.writing = true;
+    const tmpFile = `${DATA_FILE}.tmp`;
     try {
-      await fs.promises.writeFile(DATA_FILE, JSON.stringify(this.data), 'utf-8');
-    } catch {
-      // ignore transient disk errors
+      await fs.promises.writeFile(tmpFile, JSON.stringify(this.data), 'utf-8');
+      await fs.promises.rename(tmpFile, DATA_FILE);
+    } catch (err) {
+      console.error('[DB] Failed to persist local JSON store:', (err as Error).message);
+      await fs.promises.unlink(tmpFile).catch(() => {});
     } finally {
       this.writing = false;
       if (this.pendingWrite) {
@@ -503,7 +517,7 @@ export async function seedMongoCatalogIfConnected() {
 }
 
 function sanitizeUser(u: StoredUser): UserProfile {
-  const { passwordHash: _ignored, ...profile } = u;
+  const { passwordHash: _ignored, googleId: _gIgnored, ...profile } = u;
   return { ...profile, elo: profile.elo ?? 1000 };
 }
 
@@ -512,6 +526,7 @@ function mapMongoStoredUser(doc: any): StoredUser {
     id: String(doc._id),
     username: doc.username,
     email: doc.email,
+    googleId: doc.googleId || undefined,
     passwordHash: doc.passwordHash,
     avatarColor: doc.avatarColor,
     avatarIcon: doc.avatarIcon || 'initials',
@@ -528,13 +543,14 @@ function mapMongoStoredUser(doc: any): StoredUser {
   };
 }
 
-function mapMongoRobot(d: any): RobotDesign {
+function mapMongoRobot(d: any): StoredRobot {
   return {
     ...d,
     id: String(d._id),
+    compileXpAwarded: Boolean(d.compileXpAwarded),
     createdAt: new Date(d.createdAt).toISOString(),
     updatedAt: new Date(d.updatedAt).toISOString(),
-  } as unknown as RobotDesign;
+  } as unknown as StoredRobot;
 }
 
 export const dataStore = {
@@ -567,7 +583,7 @@ export const dataStore = {
     return localStore.getAll().users.find((u) => u.id === id) || null;
   },
 
-  async createUser(input: { username: string; email: string; passwordHash: string }): Promise<UserProfile> {
+  async createUser(input: { username: string; email: string; passwordHash: string; googleId?: string }): Promise<UserProfile> {
     const level1Components = COMPONENT_CATALOG.filter((c) => c.unlockLevel <= 1).map((c) => c.id);
     const now = new Date().toISOString();
 
@@ -576,6 +592,7 @@ export const dataStore = {
         username: input.username,
         email: input.email.toLowerCase(),
         passwordHash: input.passwordHash,
+        ...(input.googleId ? { googleId: input.googleId } : {}),
         unlockedComponents: level1Components,
         achievements: [],
         xp: 0,
@@ -591,6 +608,7 @@ export const dataStore = {
       username: input.username,
       email: input.email.toLowerCase(),
       passwordHash: input.passwordHash,
+      ...(input.googleId ? { googleId: input.googleId } : {}),
       avatarColor: '#A3E635',
       avatarIcon: 'initials',
       featuredRobotId: '',
@@ -629,12 +647,242 @@ export const dataStore = {
     return sanitizeUser(db.users[idx]);
   },
 
+  async updateUserEloDelta(id: string, delta: number): Promise<UserProfile | null> {
+    const safeDelta = Number.isFinite(delta) ? Math.round(delta) : 0;
+    if (getMongoStatus()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
+      const doc = await UserModel.findByIdAndUpdate(
+        id,
+        [{ $set: { elo: { $max: [100, { $add: [{ $ifNull: ['$elo', 1000] }, safeDelta] }] } } }],
+        { new: true }
+      ).lean();
+      return doc ? sanitizeUser(mapMongoStoredUser(doc)) : null;
+    }
+    const db = localStore.getAll();
+    const idx = db.users.findIndex((u) => u.id === id);
+    if (idx === -1) return null;
+    db.users[idx].elo = Math.max(100, (db.users[idx].elo ?? 1000) + safeDelta);
+    localStore.commit();
+    return sanitizeUser(db.users[idx]);
+  },
+
+  async applyAtomicGamification(
+    id: string,
+    input: {
+      xpDelta: number;
+      robotsDelta?: number;
+      battleVictoriesDelta?: number;
+      simulationMinutesDelta?: number;
+      bestEfficiencyCandidate?: number;
+      challengesCompletedSet?: number;
+      candidateAchievements: { id: string; xpBonus: number }[];
+    }
+  ): Promise<{
+    user: UserProfile | null;
+    newlyUnlockedAchievements: string[];
+    leveledUp: boolean;
+  }> {
+    const safeXp = Math.max(0, Math.round(input.xpDelta));
+    const newlyUnlockedAchievements: string[] = [];
+
+    if (getMongoStatus()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return { user: null, newlyUnlockedAchievements: [], leveledUp: false };
+      }
+      const inc: Record<string, number> = {};
+      if (safeXp > 0) inc.xp = safeXp;
+      if (input.robotsDelta) inc['stats.totalRobots'] = input.robotsDelta;
+      if (input.battleVictoriesDelta) inc['stats.battleVictories'] = input.battleVictoriesDelta;
+      if (input.simulationMinutesDelta) {
+        inc['stats.simulationMinutes'] = Math.round(input.simulationMinutesDelta * 10) / 10;
+      }
+
+      const updateOps: Record<string, unknown> = {};
+      if (Object.keys(inc).length > 0) updateOps.$inc = inc;
+      if (typeof input.bestEfficiencyCandidate === 'number' && input.bestEfficiencyCandidate > 0) {
+        updateOps.$max = { 'stats.bestEfficiency': Math.round(input.bestEfficiencyCandidate) };
+      }
+      if (typeof input.challengesCompletedSet === 'number') {
+        updateOps.$set = { 'stats.challengesCompleted': input.challengesCompletedSet };
+      }
+
+      const beforeDoc = await UserModel.findById(id).select('level').lean();
+      if (!beforeDoc) return { user: null, newlyUnlockedAchievements: [], leveledUp: false };
+      const prevLevel = beforeDoc.level;
+
+      let doc =
+        Object.keys(updateOps).length > 0
+          ? await UserModel.findByIdAndUpdate(id, updateOps, { new: true }).lean()
+          : await UserModel.findById(id).lean();
+      if (!doc) return { user: null, newlyUnlockedAchievements: [], leveledUp: false };
+
+      for (const ach of input.candidateAchievements) {
+        const claimed = await UserModel.findOneAndUpdate(
+          { _id: id, achievements: { $ne: ach.id } },
+          {
+            $addToSet: { achievements: ach.id },
+            $inc: { xp: Math.max(0, Math.round(ach.xpBonus)) },
+          },
+          { new: true }
+        ).lean();
+        if (claimed) {
+          doc = claimed;
+          newlyUnlockedAchievements.push(ach.id);
+        }
+      }
+
+      const levelInfo = computeLevelFromXp(doc.xp);
+      const leveledUp = levelInfo.level > prevLevel;
+      const unlockIds = COMPONENT_CATALOG.filter((c) => c.unlockLevel <= levelInfo.level).map((c) => c.id);
+      const finalDoc = await UserModel.findByIdAndUpdate(
+        id,
+        {
+          $set: {
+            level: levelInfo.level,
+            rank: levelInfo.rank,
+          },
+          $addToSet: { unlockedComponents: { $each: unlockIds } },
+        },
+        { new: true }
+      ).lean();
+
+      return {
+        user: finalDoc ? sanitizeUser(mapMongoStoredUser(finalDoc)) : sanitizeUser(mapMongoStoredUser(doc)),
+        newlyUnlockedAchievements,
+        leveledUp,
+      };
+    }
+
+    const db = localStore.getAll();
+    const user = db.users.find((u) => u.id === id);
+    if (!user) return { user: null, newlyUnlockedAchievements: [], leveledUp: false };
+
+    const prevLevel = user.level;
+    user.xp += safeXp;
+    if (input.robotsDelta) user.stats.totalRobots += input.robotsDelta;
+    if (input.battleVictoriesDelta) user.stats.battleVictories += input.battleVictoriesDelta;
+    if (input.simulationMinutesDelta) {
+      user.stats.simulationMinutes = Math.round((user.stats.simulationMinutes + input.simulationMinutesDelta) * 10) / 10;
+    }
+    if (typeof input.bestEfficiencyCandidate === 'number' && input.bestEfficiencyCandidate > user.stats.bestEfficiency) {
+      user.stats.bestEfficiency = Math.round(input.bestEfficiencyCandidate);
+    }
+    if (typeof input.challengesCompletedSet === 'number') {
+      user.stats.challengesCompleted = input.challengesCompletedSet;
+    }
+
+    for (const ach of input.candidateAchievements) {
+      if (!user.achievements.includes(ach.id)) {
+        user.achievements.push(ach.id);
+        user.xp += Math.max(0, Math.round(ach.xpBonus));
+        newlyUnlockedAchievements.push(ach.id);
+      }
+    }
+
+    const levelInfo = computeLevelFromXp(user.xp);
+    const leveledUp = levelInfo.level > prevLevel;
+    user.level = levelInfo.level;
+    user.rank = levelInfo.rank;
+    const unlockedSet = new Set(user.unlockedComponents);
+    for (const comp of COMPONENT_CATALOG) {
+      if (comp.unlockLevel <= levelInfo.level) unlockedSet.add(comp.id);
+    }
+    user.unlockedComponents = Array.from(unlockedSet);
+
+    localStore.commit();
+    return { user: sanitizeUser(user), newlyUnlockedAchievements, leveledUp };
+  },
+
   async listAllUsers(): Promise<UserProfile[]> {
     if (getMongoStatus()) {
       const docs = await UserModel.find().sort({ xp: -1 }).limit(100).lean();
       return docs.map((doc) => sanitizeUser(mapMongoStoredUser(doc)));
     }
     return localStore.getAll().users.map(sanitizeUser);
+  },
+
+  async listTopUsersByXp(limit = 25): Promise<UserProfile[]> {
+    if (getMongoStatus()) {
+      const docs = await UserModel.find().sort({ xp: -1 }).limit(limit).lean();
+      return docs.map((doc) => sanitizeUser(mapMongoStoredUser(doc)));
+    }
+    return localStore.getAll().users.map(sanitizeUser).sort((a, b) => b.xp - a.xp).slice(0, limit);
+  },
+
+  async listTopUsersByChallenges(limit = 25): Promise<UserProfile[]> {
+    if (getMongoStatus()) {
+      const docs = await UserModel.find()
+        .sort({ 'stats.challengesCompleted': -1, xp: -1 })
+        .limit(limit)
+        .lean();
+      return docs.map((doc) => sanitizeUser(mapMongoStoredUser(doc)));
+    }
+    return localStore
+      .getAll()
+      .users.map(sanitizeUser)
+      .sort((a, b) => b.stats.challengesCompleted - a.stats.challengesCompleted || b.xp - a.xp)
+      .slice(0, limit);
+  },
+
+  async listTopUsersByElo(limit = 25): Promise<UserProfile[]> {
+    if (getMongoStatus()) {
+      const docs = await UserModel.find()
+        .sort({ elo: -1, 'stats.battleVictories': -1, xp: -1 })
+        .limit(limit)
+        .lean();
+      return docs.map((doc) => sanitizeUser(mapMongoStoredUser(doc)));
+    }
+    return localStore
+      .getAll()
+      .users.map(sanitizeUser)
+      .sort((a, b) => (b.elo ?? 1000) - (a.elo ?? 1000) || b.stats.battleVictories - a.stats.battleVictories || b.xp - a.xp)
+      .slice(0, limit);
+  },
+
+  async listTopEfficiencyResults(
+    limit = 25
+  ): Promise<{ userId: string; username: string; robotName: string; score: number; timeSec: number }[]> {
+    if (getMongoStatus()) {
+      const rows = await ChallengeResultModel.aggregate([
+        { $match: { completed: true } },
+        { $sort: { efficiencyScore: -1, timeSec: 1 } },
+        {
+          $group: {
+            _id: '$userId',
+            username: { $first: '$username' },
+            robotName: { $first: '$robotName' },
+            score: { $first: '$efficiencyScore' },
+            timeSec: { $first: '$timeSec' },
+          },
+        },
+        { $sort: { score: -1, timeSec: 1 } },
+        { $limit: limit },
+      ]);
+      return rows.map((r: any) => ({
+        userId: String(r._id),
+        username: r.username || 'Engineer',
+        robotName: r.robotName || 'Robot',
+        score: r.score,
+        timeSec: r.timeSec,
+      }));
+    }
+    const best = new Map<string, { username: string; robotName: string; score: number; timeSec: number }>();
+    for (const r of localStore.getAll().challengeResults) {
+      if (!r.completed) continue;
+      const cur = best.get(r.userId);
+      if (!cur || r.efficiencyScore > cur.score || (r.efficiencyScore === cur.score && r.timeSec < cur.timeSec)) {
+        best.set(r.userId, {
+          username: r.username || 'Engineer',
+          robotName: r.robotName || 'Robot',
+          score: r.efficiencyScore,
+          timeSec: r.timeSec,
+        });
+      }
+    }
+    return Array.from(best.entries())
+      .map(([userId, val]) => ({ userId, ...val }))
+      .sort((a, b) => b.score - a.score || a.timeSec - b.timeSec)
+      .slice(0, limit);
   },
 
   async updateOwnerUsername(ownerId: string, username: string): Promise<void> {
@@ -672,7 +920,7 @@ export const dataStore = {
       .sort((a, b) => b.likes - a.likes);
   },
 
-  async findRobotById(id: string): Promise<RobotDesign | null> {
+  async findRobotById(id: string): Promise<StoredRobot | null> {
     if (getMongoStatus()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
       const d = await RobotModel.findById(id).lean().catch(() => null);
@@ -681,14 +929,15 @@ export const dataStore = {
     return localStore.getAll().robots.find((r) => r.id === id) || null;
   },
 
-  async createRobot(robot: Omit<RobotDesign, 'id' | 'createdAt' | 'updatedAt'>): Promise<RobotDesign> {
+  async createRobot(robot: Omit<StoredRobot, 'id' | 'createdAt' | 'updatedAt'>): Promise<StoredRobot> {
     const now = new Date().toISOString();
     if (getMongoStatus()) {
       const doc = await RobotModel.create(robot);
       return mapMongoRobot(doc.toObject());
     }
-    const created: RobotDesign = {
+    const created: StoredRobot = {
       ...robot,
+      compileXpAwarded: Boolean(robot.compileXpAwarded),
       id: genId(),
       createdAt: now,
       updatedAt: now,
@@ -698,7 +947,7 @@ export const dataStore = {
     return created;
   },
 
-  async updateRobot(id: string, patch: Partial<RobotDesign>): Promise<RobotDesign | null> {
+  async updateRobot(id: string, patch: Partial<StoredRobot>): Promise<StoredRobot | null> {
     const now = new Date().toISOString();
     if (getMongoStatus()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null;
@@ -711,6 +960,82 @@ export const dataStore = {
     db.robots[idx] = { ...db.robots[idx], ...patch, updatedAt: now };
     localStore.commit();
     return db.robots[idx];
+  },
+
+  async claimRobotCompileXp(id: string): Promise<boolean> {
+    if (getMongoStatus()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return false;
+      const doc = await RobotModel.findOneAndUpdate(
+        { _id: id, compileXpAwarded: { $ne: true } },
+        { $set: { compileXpAwarded: true } },
+        { new: true }
+      ).lean();
+      return Boolean(doc);
+    }
+    const db = localStore.getAll();
+    const robot = db.robots.find((r) => r.id === id);
+    if (!robot || robot.compileXpAwarded) return false;
+    robot.compileXpAwarded = true;
+    localStore.commit();
+    return true;
+  },
+
+  async toggleRobotLike(id: string, userId: string): Promise<{ robot: StoredRobot | null; liked: boolean }> {
+    if (getMongoStatus()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return { robot: null, liked: false };
+      const added = await RobotModel.findOneAndUpdate(
+        { _id: id, likedBy: { $ne: userId } },
+        { $addToSet: { likedBy: userId }, $inc: { likes: 1 } },
+        { new: true }
+      ).lean();
+      if (added) {
+        return { robot: mapMongoRobot(added), liked: true };
+      }
+      const removed = await RobotModel.findOneAndUpdate(
+        { _id: id, likedBy: userId },
+        [
+          {
+            $set: {
+              likedBy: {
+                $filter: { input: '$likedBy', as: 'u', cond: { $ne: ['$$u', userId] } },
+              },
+              likes: { $max: [0, { $subtract: [{ $ifNull: ['$likes', 0] }, 1] }] },
+            },
+          },
+        ],
+        { new: true }
+      ).lean();
+      return { robot: removed ? mapMongoRobot(removed) : null, liked: false };
+    }
+    const db = localStore.getAll();
+    const robot = db.robots.find((r) => r.id === id);
+    if (!robot) return { robot: null, liked: false };
+    const likedBy = new Set(robot.likedBy || []);
+    let liked = false;
+    if (likedBy.has(userId)) {
+      likedBy.delete(userId);
+    } else {
+      likedBy.add(userId);
+      liked = true;
+    }
+    robot.likedBy = Array.from(likedBy);
+    robot.likes = Math.max(0, (robot.likes || 0) + (liked ? 1 : -1));
+    robot.updatedAt = new Date().toISOString();
+    localStore.commit();
+    return { robot, liked };
+  },
+
+  async incrementRobotClones(id: string): Promise<void> {
+    if (getMongoStatus()) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return;
+      await RobotModel.findByIdAndUpdate(id, { $inc: { clonesCount: 1 } });
+      return;
+    }
+    const db = localStore.getAll();
+    const robot = db.robots.find((r) => r.id === id);
+    if (!robot) return;
+    robot.clonesCount = (robot.clonesCount || 0) + 1;
+    localStore.commit();
   },
 
   async deleteRobot(id: string): Promise<boolean> {

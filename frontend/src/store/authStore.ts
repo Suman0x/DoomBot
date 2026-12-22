@@ -15,9 +15,27 @@ interface AuthState {
   setUser: (user: UserProfile) => void;
 }
 
+function safeGetToken(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('doombot_token') : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSetToken(token: string | null): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (token) localStorage.setItem('doombot_token', token);
+    else localStorage.removeItem('doombot_token');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
-  token: localStorage.getItem('doombot_token'),
+  token: safeGetToken(),
   loading: false,
   initialized: false,
 
@@ -25,7 +43,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true });
     try {
       const { data } = await api.post('/auth/login', { email, password });
-      localStorage.setItem('doombot_token', data.token);
+      safeSetToken(data.token);
       set({ user: data.user, token: data.token, loading: false, initialized: true });
     } catch (err) {
       set({ loading: false });
@@ -37,7 +55,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true });
     try {
       const { data } = await api.post('/auth/register', { username, email, password });
-      localStorage.setItem('doombot_token', data.token);
+      safeSetToken(data.token);
       set({ user: data.user, token: data.token, loading: false, initialized: true });
     } catch (err) {
       set({ loading: false });
@@ -49,7 +67,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true });
     try {
       const { data } = await api.post('/auth/google', payload);
-      localStorage.setItem('doombot_token', data.token);
+      safeSetToken(data.token);
       set({ user: data.user, token: data.token, loading: false, initialized: true });
     } catch (err) {
       set({ loading: false });
@@ -58,12 +76,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
-    localStorage.removeItem('doombot_token');
+    safeSetToken(null);
     set({ user: null, token: null, initialized: true });
   },
 
   fetchMe: async () => {
-    const token = localStorage.getItem('doombot_token');
+    const token = safeGetToken();
     if (!token) {
       set({ user: null, initialized: true });
       return;
@@ -71,9 +89,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const { data } = await api.get('/auth/me');
       set({ user: data.user, token, initialized: true });
-    } catch {
-      localStorage.removeItem('doombot_token');
-      set({ user: null, token: null, initialized: true });
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        safeSetToken(null);
+        set({ user: null, token: null, initialized: true });
+      } else {
+        // Keep token on transient network/500 errors so users aren't falsely logged out
+        set({ token, initialized: true });
+      }
     }
   },
 

@@ -206,7 +206,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     name: 'Siege Dreadnought Core',
     category: 'body',
     subType: 'chassis',
-    description: 'Massive dual-deck fortress hull with 10 mount capacity, thick armor bulkheads, and twin power bays.',
+    description: 'Massive dual-deck fortress hull with 8 mount points, thick armor bulkheads, and twin power bays.',
     weight: 34,
     durability: 100,
     speedBonus: 8,
@@ -889,7 +889,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 70,
     height: 24,
     defaultColor: '#94A3B8',
-    statsSummary: 'Piston Ram • 15 DMG • 1.55x Push',
+    statsSummary: 'Piston Ram • 15 DMG • 1.65x Push',
   },
   {
     id: 'weapon_plasma_cannon',
@@ -911,7 +911,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 44,
     height: 28,
     defaultColor: '#38BDF8',
-    statsSummary: 'Plasma Bolt • 11 DMG • 520px Range',
+    statsSummary: 'Plasma Bolt • 11 DMG • 760px Range',
   },
   {
     id: 'weapon_flamethrower',
@@ -933,7 +933,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 40,
     height: 24,
     defaultColor: '#F97316',
-    statsSummary: 'Flame Cone • 9 DMG + 3s Burn DoT',
+    statsSummary: 'Flame Cone • 9 DMG + 3.5s Burn DoT',
   },
   {
     id: 'weapon_railgun',
@@ -955,7 +955,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 34,
     height: 48,
     defaultColor: '#E879F9',
-    statsSummary: 'Railgun • 18 DMG • 620px Piercing',
+    statsSummary: 'Railgun • 18 DMG • 880px Piercing',
   },
   {
     id: 'weapon_missile_pod',

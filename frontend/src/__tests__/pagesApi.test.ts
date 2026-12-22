@@ -110,7 +110,8 @@ describe('Cloudflare Pages Functions auth & crypto', () => {
 
   it('registers a user in MongoDB collection, rejects duplicates, logs in, and resolves /auth/me', async () => {
     const db = createMockDb() as unknown as ApiContext['db'];
-    const env = { JWT_SECRET: 'test-jwt-secret', JWT_EXPIRES_IN: '7d' };
+    const secret = 'test-jwt-secret-with-at-least-32-chars-012345';
+    const env = { JWT_SECRET: secret, JWT_EXPIRES_IN: '7d' };
 
     const regRes = await handleRegister({
       request: new Request('https://doombot.pages.dev/api/auth/register', {
@@ -167,7 +168,7 @@ describe('Cloudflare Pages Functions auth & crypto', () => {
     });
     expect(loginRes.status).toBe(200);
     const loginBody = (await loginRes.json()) as { token: string };
-    const claims = await verifyJwt(loginBody.token, 'test-jwt-secret');
+    const claims = await verifyJwt(loginBody.token, secret);
     expect(claims?.userId).toBe(regBody.user.id);
 
     const meRes = await handleGetMe({
@@ -243,5 +244,26 @@ describe('Cloudflare Pages Functions auth & crypto', () => {
     }
     const errRes = handleApiError(caughtErr);
     expect(errRes.status).toBe(400);
+  });
+
+  it('rejects weak JWT secrets (<32 chars) in non-local environments', async () => {
+    const db = createMockDb() as unknown as ApiContext['db'];
+    await expect(
+      handleRegister({
+        request: new Request('https://doombot.pages.dev/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: 'weak_secret_user',
+            email: 'weak@example.com',
+            password: 'Password123!',
+          }),
+        }),
+        env: { JWT_SECRET: 'too-short', JWT_EXPIRES_IN: '7d' },
+        db,
+        userId: null,
+        params: {},
+      })
+    ).rejects.toThrow(/at least 32 characters/i);
   });
 });

@@ -11,6 +11,7 @@ export function calculateRobotStats(chassisType: string, components: PlacedCompo
   let batteryCapacity = chassis.batteryBonus;
   let sensorRange = chassis.sensorRangeBonus;
   let stability = chassis.stabilityBonus;
+  let energyDrainPerSec = chassis.energyDrainPerSec;
   let movementCount = 0;
 
   for (const placed of components) {
@@ -24,22 +25,28 @@ export function calculateRobotStats(chassisType: string, components: PlacedCompo
     batteryCapacity += def.batteryBonus;
     sensorRange += def.sensorRangeBonus;
     stability += def.stabilityBonus;
+    energyDrainPerSec += def.energyDrainPerSec;
     if (def.category === 'movement') {
       movementCount += 1;
     }
   }
 
+  // Sane upper bound on total mass and battery efficiency scaling from net energy drain/regen
+  const clampedWeight = Math.min(180, Math.max(1, weight));
   // Physics penalty for heavy weight on speed & acceleration
-  const weightPenalty = Math.max(0, (weight - 20) * 0.45);
+  const weightPenalty = Math.max(0, (clampedWeight - 20) * 0.45);
   // If no movement components are attached, robot can barely crawl
   const driveFactor = movementCount === 0 ? 0.2 : movementCount === 1 ? 0.65 : 1.0;
+
+  // Negative net drain (e.g. solar array) improves effective battery endurance; heavy draw reduces it
+  const efficiencyFactor = Math.min(1.2, Math.max(0.65, 1 - (energyDrainPerSec - 1.2) * 0.05));
 
   const finalSpeed = Math.round(Math.min(100, Math.max(5, (speed - weightPenalty * 0.6) * driveFactor)));
   const finalAccel = Math.round(Math.min(100, Math.max(5, (acceleration - weightPenalty * 0.9) * driveFactor)));
   const finalDurability = Math.round(Math.min(100, Math.max(10, durability)));
   const finalStability = Math.round(Math.min(100, Math.max(10, stability)));
   const finalSensorRange = Math.round(Math.min(450, Math.max(40, sensorRange)));
-  const finalBattery = Math.round(Math.max(80, batteryCapacity));
+  const finalBattery = Math.round(Math.min(1000, Math.max(80, batteryCapacity * efficiencyFactor)));
 
   const performanceScore = Math.round(
     finalSpeed * 2.4 +
@@ -53,7 +60,7 @@ export function calculateRobotStats(chassisType: string, components: PlacedCompo
   return {
     speed: finalSpeed,
     acceleration: finalAccel,
-    weight: Math.round(weight * 10) / 10,
+    weight: Math.round(clampedWeight * 10) / 10,
     durability: finalDurability,
     batteryCapacity: finalBattery,
     sensorRange: finalSensorRange,

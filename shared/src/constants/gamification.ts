@@ -17,7 +17,7 @@ export function computeLevelFromXp(xp: number): {
   nextLevelXp: number;
   progressPct: number;
 } {
-  // Progressive curve: level L requires 250 * L * (L - 1) / 2 total XP
+  // Progressive curve: advancing past level L requires floor(150 * L * (L + 1) * 0.65) total XP
   let level = 1;
   while (level < 50) {
     const nextThreshold = Math.floor(150 * level * (level + 1) * 0.65);

@@ -221,8 +221,11 @@ export async function updateRobot(req: AuthRequest, res: Response, next: NextFun
     const updated = await dataStore.updateRobot(existing.id, patch);
 
     let gamification = null;
-    if (parsed.program && parsed.program.compiled?.onStart?.length > 0) {
-      gamification = await awardXpAndCheckProgress(req.userId, 15, { programCompiled: true });
+    if (parsedProgram && parsedProgram.compiled?.onStart?.length > 0 && !existing.compileXpAwarded) {
+      const claimed = await dataStore.claimRobotCompileXp(existing.id);
+      if (claimed) {
+        gamification = await awardXpAndCheckProgress(req.userId, 15, { programCompiled: true });
+      }
     }
     if (parsed.isPublished && !existing.isPublished) {
       await dataStore.addActivity(req.userId, {
@@ -260,21 +263,12 @@ export async function toggleLikeRobot(req: AuthRequest, res: Response, next: Nex
     if (!req.userId) return res.status(401).json({ message: 'Unauthorized' });
     const robot = await dataStore.findRobotById(req.params.id);
     if (!robot) return res.status(404).json({ message: 'Robot not found' });
-
-    const likedBy = new Set(robot.likedBy || []);
-    let liked = false;
-    if (likedBy.has(req.userId)) {
-      likedBy.delete(req.userId);
-    } else {
-      likedBy.add(req.userId);
-      liked = true;
+    if (!robot.isPublished && robot.ownerId !== req.userId) {
+      return res.status(403).json({ message: 'Access denied to private robot design' });
     }
-    const likes = Math.max(0, robot.likes + (liked ? 1 : -1));
-    const updated = await dataStore.updateRobot(robot.id, {
-      likedBy: Array.from(likedBy),
-      likes,
-    });
-    res.json({ robot: updated, liked });
+
+    const result = await dataStore.toggleRobotLike(robot.id, req.userId);
+    res.json({ robot: result.robot, liked: result.liked });
   } catch (err) {
     next(err);
   }
@@ -291,7 +285,7 @@ export async function cloneRobot(req: AuthRequest, res: Response, next: NextFunc
     const user = await dataStore.findUserById(req.userId);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
-    await dataStore.updateRobot(source.id, { clonesCount: (source.clonesCount || 0) + 1 });
+    await dataStore.incrementRobotClones(source.id);
 
     const cloned = await dataStore.createRobot({
       ownerId: user.id,

@@ -179,6 +179,17 @@ export const BattleArenaPage: React.FC = () => {
   const [fightCallout, setFightCallout] = useState<'FIGHT!' | 'K.O.!' | null>(null);
   const [outcome, setOutcome] = useState<OutcomeModalState | null>(null);
   const [showReplay, setShowReplay] = useState(false);
+  const [battleAiReport, setBattleAiReport] = useState<{
+    headline: string;
+    analysis: string;
+    upgrades: string[];
+    source: string;
+  } | null>(null);
+  const [battleAiLoading, setBattleAiLoading] = useState(false);
+
+  useEffect(() => {
+    setBattleAiReport(null);
+  }, [outcome]);
 
   const activeAbility = useMemo(
     () => resolveRobotAbility(activeRobot?.chassisType, activeRobot?.components),
@@ -302,7 +313,12 @@ export const BattleArenaPage: React.FC = () => {
 
   useEffect(() => {
     fetchMyRobots().then((list) => {
-      if (list.length === 0) createNewDraft('Arena Bot Mk-I');
+      const { lastFetchFailed, fetchError } = useRobotStore.getState();
+      if (lastFetchFailed) {
+        addToast({ title: fetchError || 'Could not load robots', variant: 'error' });
+        return;
+      }
+      if (list.length === 0) createNewDraft('Arena Bot Mk-I').catch(() => {});
     });
     api
       .get('/robots/explore')
@@ -802,7 +818,12 @@ export const BattleArenaPage: React.FC = () => {
         telemetry: res.telemetry,
         replayFrames: res.replayFrames,
       });
-    } catch {
+    } catch (err: any) {
+      addToast({
+        title: 'Battle result not synced',
+        description: err?.response?.data?.message || 'Could not record match XP on the server.',
+        variant: 'warning',
+      });
       setShowReplay(false);
       setOutcome({
         winner: res.winner,
@@ -2592,7 +2613,7 @@ export const BattleArenaPage: React.FC = () => {
                 outcome.winner === 'player' ? 'text-[#6CE99E]' : outcome.winner === 'draw' ? 'text-[#FBE178]' : 'text-[#ED6A60]'
               }`}
             />
-            <h3 className="font-display text-xl font-bold">{outcome.title}</h3>
+            <h3 className="font-display text-xl font-semibold tracking-tight">{outcome.title}</h3>
             <div className="font-mono-tech text-xs text-[var(--text-secondary)]">
               Final Score: {outcome.playerScore} vs {outcome.opponentScore} • +{outcome.xp} XP Earned
               {typeof outcome.eloDelta === 'number' && (
@@ -2661,6 +2682,37 @@ export const BattleArenaPage: React.FC = () => {
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Rematch
               </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                loading={battleAiLoading}
+                onClick={async () => {
+                  setBattleAiLoading(true);
+                  try {
+                    const { data } = await api.post('/battle/analyze', {
+                      winner: outcome.winner,
+                      mode: outcome.isMultiplayer ? roomState?.mode || mode : mode,
+                      environment: outcome.isMultiplayer
+                        ? roomState?.environment || arenaTheme
+                        : arenaTheme,
+                      playerScore: outcome.playerScore,
+                      opponentScore: outcome.opponentScore,
+                      opponentName: outcome.isMultiplayer
+                        ? oppMpPlayer?.username || 'Rival'
+                        : activeOpponent.name,
+                      telemetry: outcome.telemetry,
+                      robotId: activeRobot?.id,
+                    });
+                    setBattleAiReport(data);
+                  } catch {
+                    addToast({ title: 'Could not generate AI match analysis', variant: 'error' });
+                  } finally {
+                    setBattleAiLoading(false);
+                  }
+                }}
+              >
+                <Bot className="h-3.5 w-3.5 text-[#648CFF]" /> AI Coach
+              </Button>
               {outcome.replayFrames && outcome.replayFrames.length > 0 && (
                 <Button variant="secondary" size="md" onClick={() => setShowReplay((r) => !r)}>
                   <Film className="h-3.5 w-3.5" /> {showReplay ? 'Stats' : 'Replay'}
@@ -2673,6 +2725,27 @@ export const BattleArenaPage: React.FC = () => {
                 <Code2 className="h-3.5 w-3.5" /> Blockly
               </Button>
             </div>
+
+            {battleAiReport && (
+              <div className="text-left rounded-xl border border-[#648CFF]/35 bg-[#648CFF]/10 p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display font-bold text-[#8FAFFF] flex items-center gap-1.5">
+                    <Bot className="h-3.5 w-3.5" /> {battleAiReport.headline}
+                  </span>
+                  <span className="font-mono-tech text-[10px] uppercase text-[var(--text-secondary)]">
+                    {battleAiReport.source === 'gemini' ? 'Gemini' : 'Engine'}
+                  </span>
+                </div>
+                <p className="text-[var(--text-primary)] leading-relaxed">{battleAiReport.analysis}</p>
+                {battleAiReport.upgrades?.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    {battleAiReport.upgrades.map((u, idx) => (
+                      <li key={idx}>{u}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </Panel>
         )}
       </ModalShell>

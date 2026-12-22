@@ -6,20 +6,73 @@ import { ensureStarterSeed, mapMongoRobot, mapMongoUser, toObjectId } from '../m
 
 function defaultProgram() {
   return {
-    workspaceJson: { blocks: { languageVersion: 0, blocks: [] } },
+    workspaceJson: {
+      blocks: {
+        languageVersion: 0,
+        blocks: [
+          {
+            type: 'doombot_when_start',
+            id: 'default_start',
+            x: 32,
+            y: 32,
+            next: {
+              block: {
+                type: 'doombot_forever',
+                id: 'default_forever',
+                inputs: {
+                  DO: {
+                    block: {
+                      type: 'doombot_if_else',
+                      id: 'default_if',
+                      inputs: {
+                        COND: { block: { type: 'doombot_obstacle_detected', id: 'default_obs' } },
+                        THEN: {
+                          block: {
+                            type: 'doombot_turn_right',
+                            id: 'default_turn',
+                            fields: { ANGLE: 60 },
+                            next: {
+                              block: { type: 'doombot_wait', id: 'default_wait', fields: { SECONDS: 0.3 } },
+                            },
+                          },
+                        },
+                        ELSE: {
+                          block: { type: 'doombot_move_forward', id: 'default_fwd', fields: { SPEED: 75 } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
     compiled: {
       version: 1,
       onStart: [
         {
           id: 'def_forever',
           type: 'FOREVER' as const,
-          body: [{ id: 'def_fwd', type: 'MOVE_FORWARD' as const, speed: 75 }],
+          body: [
+            {
+              id: 'def_if',
+              type: 'IF' as const,
+              condition: { kind: 'OBSTACLE_DETECTED' as const },
+              thenBranch: [
+                { id: 'def_turn', type: 'TURN_RIGHT' as const, angle: 60 },
+                { id: 'def_wait', type: 'WAIT' as const, seconds: 0.3 },
+              ],
+              elseBranch: [{ id: 'def_fwd', type: 'MOVE_FORWARD' as const, speed: 75 }],
+            },
+          ],
         },
       ],
       onObstacle: [],
       onLowBattery: [],
       variables: [],
-      blockCount: 2,
+      blockCount: 6,
     },
     updatedAt: new Date().toISOString(),
   };
@@ -32,7 +85,7 @@ export async function handleListMyRobots(ctx: ApiContext): Promise<Response> {
 }
 
 export async function handleExploreRobots(ctx: ApiContext): Promise<Response> {
-  await ensureStarterSeed(ctx.db);
+  await ensureStarterSeed(ctx.db, ctx.env);
   const url = new URL(ctx.request.url);
   const q = (url.searchParams.get('q') || '').toLowerCase().trim();
   const chassis = (url.searchParams.get('chassis') || '').trim();
@@ -107,6 +160,7 @@ export async function handleCreateRobot(ctx: ApiContext): Promise<Response> {
     stats,
     program,
     isPublished: parsed.isPublished ?? false,
+    compileXpAwarded: false,
     likes: 0,
     likedBy: [] as string[],
     clonesCount: 0,
@@ -177,7 +231,15 @@ export async function handleUpdateRobot(ctx: ApiContext, id: string): Promise<Re
 
   let gamification = null;
   if (parsed.program && parsed.program.compiled?.onStart?.length > 0) {
-    gamification = await awardXpAndCheckProgress(ctx.db, ctx.userId, 15, { programCompiled: true });
+    const claim = await ctx.db
+      .collection('robots')
+      .updateOne(
+        { _id: oid, compileXpAwarded: { $ne: true } },
+        { $set: { compileXpAwarded: true } }
+      );
+    if (claim.modifiedCount === 1) {
+      gamification = await awardXpAndCheckProgress(ctx.db, ctx.userId, 15, { programCompiled: true });
+    }
   }
   if (parsed.isPublished && !existing.isPublished) {
     const now = new Date();
@@ -218,24 +280,48 @@ export async function handleToggleLikeRobot(ctx: ApiContext, id: string): Promis
   const doc = await ctx.db.collection('robots').findOne({ _id: oid });
   if (!doc) throw new HttpError(404, 'Robot not found');
   const robot = mapMongoRobot(doc);
-
-  const likedBy = new Set(robot.likedBy || []);
-  let liked = false;
-  if (likedBy.has(ctx.userId)) {
-    likedBy.delete(ctx.userId);
-  } else {
-    likedBy.add(ctx.userId);
-    liked = true;
+  if (!robot.isPublished && robot.ownerId !== ctx.userId) {
+    throw new HttpError(403, 'Access denied to private robot design');
   }
-  const likes = Math.max(0, robot.likes + (liked ? 1 : -1));
-  const updatedDoc = await ctx.db
-    .collection('robots')
-    .findOneAndUpdate(
-      { _id: oid },
-      { $set: { likedBy: Array.from(likedBy), likes, updatedAt: new Date() } },
-      { returnDocument: 'after' }
-    );
-  return jsonResponse({ robot: updatedDoc ? mapMongoRobot(updatedDoc) : robot, liked });
+
+  const now = new Date();
+  const robotsCol = ctx.db.collection('robots');
+  const unlikedDoc = await robotsCol.findOneAndUpdate(
+    { _id: oid, likedBy: ctx.userId },
+    {
+      $pull: { likedBy: ctx.userId } as unknown as Record<string, never>,
+      $inc: { likes: -1 },
+      $set: { updatedAt: now },
+    },
+    { returnDocument: 'after' }
+  );
+
+  if (unlikedDoc) {
+    if ((unlikedDoc.likes ?? 0) < 0) {
+      await robotsCol.updateOne({ _id: oid, likes: { $lt: 0 } }, { $set: { likes: 0 } });
+      unlikedDoc.likes = 0;
+    }
+    return jsonResponse({ robot: mapMongoRobot(unlikedDoc), liked: false });
+  }
+
+  const likedDoc = await robotsCol.findOneAndUpdate(
+    { _id: oid, likedBy: { $ne: ctx.userId } },
+    {
+      $addToSet: { likedBy: ctx.userId },
+      $inc: { likes: 1 },
+      $set: { updatedAt: now },
+    },
+    { returnDocument: 'after' }
+  );
+  if (likedDoc) {
+    return jsonResponse({ robot: mapMongoRobot(likedDoc), liked: true });
+  }
+
+  const latest = await robotsCol.findOne({ _id: oid });
+  return jsonResponse({
+    robot: latest ? mapMongoRobot(latest) : robot,
+    liked: Boolean(latest?.likedBy?.includes?.(ctx.userId)),
+  });
 }
 
 export async function handleCloneRobot(ctx: ApiContext, id: string): Promise<Response> {

@@ -16,7 +16,10 @@ import {
   ARENA_HEIGHT,
   ARENA_SUDDEN_DEATH_SEC,
   ARENA_TIME_LIMIT_SEC,
+  ARENA_WALL_MARGIN,
   ARENA_WIDTH,
+  ArenaPillarSpec,
+  BOT_COLLISION_RADIUS,
   CRATE_SPAWN_BOUNDS,
   CTF_CAPTURE_X_MAX,
   CTF_CAPTURE_X_MIN,
@@ -25,11 +28,10 @@ import {
   getEnvCargoPods,
   getEnvMagnetPylons,
   getEnvPressurePlates,
+  getSpawnsForMode,
   KING_ZONE_RADIUS,
   LAST_STANDING_SD_SHRINK_PER_SEC,
   normalizeArenaEnvironment,
-  SPAWN_P1,
-  SPAWN_P2,
   SUMO_INITIAL_RADIUS,
   SUMO_MIN_RADIUS,
   SUMO_SHRINK_PER_SEC,
@@ -43,7 +45,27 @@ import {
   segmentBlockedByPillar,
   stepPressurePlates,
 } from './battlePhysics';
-import { SafeRobotInterpreter } from './robotInterpreter';
+import { SafeRobotInterpreter, SensorSnapshot } from './robotInterpreter';
+
+export const MP_BATTLE_XP = { win: 260, draw: 90, loss: 40 } as const;
+
+const MAX_ROOM_LOGS = 80;
+const MAX_MANUAL_TURN_BUDGET_DEG = 45;
+const KINETIC_SHRED_COOLDOWN_SEC = 0.3;
+const KINETIC_SHRED_DAMAGE = 3.3; // 11.0 DPS (tamed from 17.5 DPS)
+
+function appendRoomLog(room: MpRoomState, msg: string): void {
+  room.logs.push(msg);
+  if (room.logs.length > MAX_ROOM_LOGS) {
+    room.logs.splice(0, room.logs.length - MAX_ROOM_LOGS);
+  }
+}
+
+function clampStat(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
 
 export interface MpProjectileState {
   ownerIndex: 0 | 1;
@@ -116,10 +138,12 @@ export interface MpPlayerState {
   score: number;
   damageDealt: number;
   damageTaken: number;
+  energySpent?: number;
   collisions: number;
   abilitiesUsed: number;
   peakSpeed: number;
   lastInputSeq: number;
+  turnBudgetRemaining?: number;
   inputThrottle: number;
   inputTurn: number;
   inputStrafe: number;
@@ -187,34 +211,22 @@ const FALLBACK_PROGRAM: CompiledRobotProgram = {
   blockCount: 2,
 };
 
-export function createMpPlayerState(
-  input: MpPlayerBuildInput,
-  dbRobot: RobotDesign | null,
-  slotIndex: 0 | 1
-): MpPlayerState {
+function buildRobotCombatProfile(dbRobot: RobotDesign | null) {
   const chassisType = dbRobot?.chassisType || 'body_basic';
   const components = dbRobot?.components || [];
   const ability = resolveRobotAbility(chassisType, components);
   const loadout = resolveRobotLoadout(chassisType, components);
-  const weapon = loadout.primary;
-
   return {
-    connectionId: input.connectionId,
-    userId: input.userId,
-    username: input.username,
-    robotId: input.robotId,
-    robotName: dbRobot?.name || input.robotName,
     chassisType,
     components,
     appearance: dbRobot?.appearance,
-    controlMode: input.controlMode === 'autonomous' ? 'autonomous' : 'manual',
-    speedStat: dbRobot?.stats.speed ?? 50,
-    accelStat: dbRobot?.stats.acceleration ?? dbRobot?.stats.speed ?? 50,
-    durabilityStat: dbRobot?.stats.durability ?? 50,
-    stabilityStat: dbRobot?.stats.stability ?? 50,
-    weightStat: dbRobot?.stats.weight ?? 15,
-    maxEnergy: Math.max(100, dbRobot?.stats.batteryCapacity ?? 180),
-    sensorRange: dbRobot?.stats.sensorRange ?? 140,
+    speedStat: clampStat(dbRobot?.stats?.speed, 50, 5, 100),
+    accelStat: clampStat(dbRobot?.stats?.acceleration ?? dbRobot?.stats?.speed, 50, 5, 100),
+    durabilityStat: clampStat(dbRobot?.stats?.durability, 50, 0, 100),
+    stabilityStat: clampStat(dbRobot?.stats?.stability, 50, 0, 100),
+    weightStat: clampStat(dbRobot?.stats?.weight, 15, 5, 180),
+    maxEnergy: clampStat(dbRobot?.stats?.batteryCapacity, 180, 100, 1000),
+    sensorRange: clampStat(dbRobot?.stats?.sensorRange, 140, 40, 450),
     hasFrontArmor: components.some(
       (c) =>
         c.componentId === 'add_armor_plate' ||
@@ -223,8 +235,30 @@ export function createMpPlayerState(
         c.componentId === 'add_hydraulic_ram'
     ),
     ability,
-    weapon,
+    weapon: loadout.primary,
     secondaryWeapon: loadout.secondary,
+    compiledProgram: dbRobot?.program?.compiled || FALLBACK_PROGRAM,
+  };
+}
+
+export function createMpPlayerState(
+  input: MpPlayerBuildInput,
+  dbRobot: RobotDesign | null,
+  slotIndex: 0 | 1,
+  mode: BattleMode = 'last_standing'
+): MpPlayerState {
+  const profile = buildRobotCombatProfile(dbRobot);
+  const spawns = getSpawnsForMode(mode);
+  const spawn = slotIndex === 0 ? spawns.p1 : spawns.p2;
+
+  return {
+    connectionId: input.connectionId,
+    userId: input.userId,
+    username: input.username,
+    robotId: input.robotId,
+    robotName: dbRobot?.name || input.robotName,
+    ...profile,
+    controlMode: input.controlMode === 'autonomous' ? 'autonomous' : 'manual',
     abilityCooldownSec: 0,
     abilityActiveSec: 0,
     strikeCooldownSec: 0,
@@ -243,13 +277,12 @@ export function createMpPlayerState(
     brownout: false,
     boosting: false,
     hasFlag: false,
-    compiledProgram: dbRobot?.program?.compiled || FALLBACK_PROGRAM,
     ready: false,
     rematchRequested: false,
     disconnected: false,
-    x: slotIndex === 0 ? SPAWN_P1.x : SPAWN_P2.x,
-    y: slotIndex === 0 ? SPAWN_P1.y : SPAWN_P2.y,
-    angle: slotIndex === 0 ? SPAWN_P1.angle : SPAWN_P2.angle,
+    x: spawn.x,
+    y: spawn.y,
+    angle: spawn.angle,
     vx: 0,
     vy: 0,
     hp: 100,
@@ -257,10 +290,12 @@ export function createMpPlayerState(
     score: 0,
     damageDealt: 0,
     damageTaken: 0,
+    energySpent: 0,
     collisions: 0,
     abilitiesUsed: 0,
     peakSpeed: 0,
     lastInputSeq: 0,
+    turnBudgetRemaining: MAX_MANUAL_TURN_BUDGET_DEG,
     inputThrottle: 0,
     inputTurn: 0,
     inputStrafe: 0,
@@ -305,6 +340,13 @@ export function createMpRoomState(
   const m = mode || 'last_standing';
   const l = layout || 'standard';
   const env = normalizeArenaEnvironment(environment);
+  const spawns = getSpawnsForMode(m);
+  initialPlayers.forEach((pl, idx) => {
+    const sp = idx === 0 ? spawns.p1 : spawns.p2;
+    pl.x = sp.x;
+    pl.y = sp.y;
+    pl.angle = sp.angle;
+  });
   return {
     roomId,
     mode: m,
@@ -340,33 +382,10 @@ export function updateMpPlayerRobot(
   if (room.status !== 'lobby') return null;
   const p = room.players.find((pl) => pl.userId === userId);
   if (!p) return null;
-  const chassisType = dbRobot?.chassisType || 'body_basic';
-  const components = dbRobot?.components || [];
-  const ability = resolveRobotAbility(chassisType, components);
-  const loadout = resolveRobotLoadout(chassisType, components);
+  const profile = buildRobotCombatProfile(dbRobot);
   p.robotId = dbRobot?.id || fallbackId;
   p.robotName = dbRobot?.name || fallbackName || 'DoomBot';
-  p.chassisType = chassisType;
-  p.components = components;
-  p.appearance = dbRobot?.appearance;
-  p.speedStat = dbRobot?.stats.speed ?? 50;
-  p.accelStat = dbRobot?.stats.acceleration ?? dbRobot?.stats.speed ?? 50;
-  p.durabilityStat = dbRobot?.stats.durability ?? 50;
-  p.stabilityStat = dbRobot?.stats.stability ?? 50;
-  p.weightStat = dbRobot?.stats.weight ?? 15;
-  p.maxEnergy = Math.max(100, dbRobot?.stats.batteryCapacity ?? 180);
-  p.sensorRange = dbRobot?.stats.sensorRange ?? 140;
-  p.hasFrontArmor = components.some(
-    (c) =>
-      c.componentId === 'add_armor_plate' ||
-      c.componentId === 'sensor_touch' ||
-      c.componentId === 'add_plasma_shield' ||
-      c.componentId === 'add_hydraulic_ram'
-  );
-  p.ability = ability;
-  p.weapon = loadout.primary;
-  p.secondaryWeapon = loadout.secondary;
-  p.compiledProgram = dbRobot?.program?.compiled || FALLBACK_PROGRAM;
+  Object.assign(p, profile);
   p.ready = false;
   return p;
 }
@@ -376,7 +395,9 @@ export function updateMpRoomSettings(
   settings: { mode?: BattleMode; layout?: ArenaLayoutPreset; environment?: ArenaEnvironmentId }
 ): void {
   if (room.status !== 'lobby') return;
+  let modeChanged = false;
   if (settings.mode && ['last_standing', 'sumo', 'king_of_arena', 'capture_flag'].includes(settings.mode)) {
+    modeChanged = settings.mode !== room.mode;
     room.mode = settings.mode;
   }
   if (settings.layout && ['standard', 'open_pit', 'hazard_cross'].includes(settings.layout)) {
@@ -384,6 +405,15 @@ export function updateMpRoomSettings(
   }
   if (settings.environment) {
     room.environment = normalizeArenaEnvironment(settings.environment);
+  }
+  if (modeChanged) {
+    const spawns = getSpawnsForMode(room.mode);
+    room.players.forEach((p, idx) => {
+      const sp = idx === 0 ? spawns.p1 : spawns.p2;
+      p.x = sp.x;
+      p.y = sp.y;
+      p.angle = sp.angle;
+    });
   }
   room.envBarriers = buildInitialEnvBarriers(room.environment || 'battlebox', room.mode, room.layout || 'standard');
   room.envPlates = buildInitialEnvPlates(room.environment || 'battlebox', room.mode);
@@ -401,16 +431,20 @@ export function restoreMpRoomInterpreters(room: MpRoomState): void {
   for (const p of room.players) {
     if (typeof p.peakSpeed !== 'number') p.peakSpeed = 0;
     if (typeof p.lastInputSeq !== 'number') p.lastInputSeq = 0;
+    if (typeof p.energySpent !== 'number') p.energySpent = 0;
+    if (typeof p.turnBudgetRemaining !== 'number') p.turnBudgetRemaining = MAX_MANUAL_TURN_BUDGET_DEG;
     if (!p.interpreter) {
       p.interpreter = new SafeRobotInterpreter(p.compiledProgram || FALLBACK_PROGRAM);
     }
   }
 }
 
-export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1): void {
-  p.x = slotIndex === 0 ? SPAWN_P1.x : SPAWN_P2.x;
-  p.y = slotIndex === 0 ? SPAWN_P1.y : SPAWN_P2.y;
-  p.angle = slotIndex === 0 ? SPAWN_P1.angle : SPAWN_P2.angle;
+export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1, mode: BattleMode = 'last_standing'): void {
+  const spawns = getSpawnsForMode(mode);
+  const spawn = slotIndex === 0 ? spawns.p1 : spawns.p2;
+  p.x = spawn.x;
+  p.y = spawn.y;
+  p.angle = spawn.angle;
   p.vx = 0;
   p.vy = 0;
   p.hp = 100;
@@ -418,10 +452,12 @@ export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1): void {
   p.score = 0;
   p.damageDealt = 0;
   p.damageTaken = 0;
+  p.energySpent = 0;
   p.collisions = 0;
   p.abilitiesUsed = 0;
   p.peakSpeed = 0;
   p.lastInputSeq = 0;
+  p.turnBudgetRemaining = MAX_MANUAL_TURN_BUDGET_DEG;
   p.hasFlag = false;
   p.abilityCooldownSec = 0;
   p.abilityActiveSec = 0;
@@ -449,7 +485,7 @@ export function resetPlayerForMatch(p: MpPlayerState, slotIndex: 0 | 1): void {
 }
 
 /**
- * Reset all room state cleanly for a rematch, including projectiles, crates, and cooldowns.
+ * Reset all room state cleanly for a rematch, including projectiles, crates, logs, and cooldowns.
  */
 export function resetRoomForRematch(room: MpRoomState): void {
   room.status = 'lobby';
@@ -469,8 +505,9 @@ export function resetRoomForRematch(room: MpRoomState): void {
   room.collisionCooldown = 0;
   room.winnerIndex = undefined;
   room.forfeitReason = undefined;
+  room.logs = [];
   room.players.forEach((pl, idx) => {
-    resetPlayerForMatch(pl, idx === 0 ? 0 : 1);
+    resetPlayerForMatch(pl, idx === 0 ? 0 : 1, room.mode);
     pl.ready = false;
     pl.rematchRequested = false;
   });
@@ -549,10 +586,27 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
       collisions: p.collisions,
       abilitiesUsed: p.abilitiesUsed,
       peakSpeed: Math.round(p.peakSpeed || 0),
-      energyEfficiency: Math.round(Math.min(100, Math.max(10, p.energy + (p.hp > 0 ? 15 : 0)))),
+      energyEfficiency: (() => {
+        const spent = Math.max(0, p.energySpent || 0);
+        const dmgEff = spent > 0 ? Math.min(100, (p.damageDealt / spent) * 45) : 50;
+        return Math.round(Math.min(100, Math.max(0, p.energy * 0.5 + dmgEff * 0.5)));
+      })(),
       lastInputSeq: p.lastInputSeq || 0,
     })),
   };
+}
+
+function applyManualAimWithBudget(p: MpPlayerState, aimAngle: number, maxPerCallDeg: number): void {
+  const budget = Math.max(0, p.turnBudgetRemaining ?? MAX_MANUAL_TURN_BUDGET_DEG);
+  if (budget <= 0) return;
+  const stepCap = Math.min(budget, maxPerCallDeg);
+  const before = p.angle;
+  const after = clampAngleDelta(before, aimAngle, stepCap);
+  let consumed = (after - before) % 360;
+  if (consumed > 180) consumed -= 360;
+  if (consumed < -180) consumed += 360;
+  p.angle = after;
+  p.turnBudgetRemaining = Math.max(0, budget - Math.abs(consumed));
 }
 
 export function applyMpPlayerInput(
@@ -562,7 +616,7 @@ export function applyMpPlayerInput(
 ): void {
   if (room.status !== 'running') return;
   const p = room.players.find((pl) => pl.userId === userId);
-  if (!p || p.controlMode !== 'manual') return;
+  if (!p || p.controlMode !== 'manual' || p.hp <= 0) return;
   p.inputThrottle = Math.max(-1, Math.min(1, Number(payload.throttle) || 0));
   p.inputTurn = Math.max(-1, Math.min(1, Number(payload.turn) || 0));
   p.inputStrafe = Math.max(-1, Math.min(1, Number(payload.strafe) || 0));
@@ -571,8 +625,136 @@ export function applyMpPlayerInput(
     p.lastInputSeq = Math.floor(payload.seq);
   }
   if (typeof payload.aimAngle === 'number' && Number.isFinite(payload.aimAngle)) {
-    p.angle = clampAngleDelta(p.angle, payload.aimAngle, 35);
+    applyManualAimWithBudget(p, payload.aimAngle, 35);
   }
+}
+
+function buildBlockingObstacles(
+  room: MpRoomState,
+  pillars: ArenaPillarSpec[],
+  cargoPods: { x: number; y: number; r: number }[],
+  magPylons: { x: number; y: number; coreRadius: number }[]
+): ArenaPillarSpec[] {
+  const out: ArenaPillarSpec[] = [...pillars];
+  if (room.envBarriers) {
+    for (const bar of room.envBarriers) {
+      if (bar.hp > 0) out.push({ x: bar.x, y: bar.y, r: bar.r });
+    }
+  }
+  for (const pod of cargoPods) {
+    out.push({ x: pod.x, y: pod.y, r: pod.r });
+  }
+  for (const mag of magPylons) {
+    out.push({ x: mag.x, y: mag.y, r: mag.coreRadius });
+  }
+  return out;
+}
+
+function raycastDistance(
+  originX: number,
+  originY: number,
+  angleDeg: number,
+  maxDist: number,
+  blockers: ArenaPillarSpec[],
+  opp: MpPlayerState
+): number {
+  const rad = (angleDeg * Math.PI) / 180;
+  const dx = Math.cos(rad);
+  const dy = Math.sin(rad);
+  let best = maxDist;
+
+  // Arena bounds distance
+  if (dx > 1e-4) best = Math.min(best, (ARENA_WIDTH - ARENA_WALL_MARGIN - originX) / dx);
+  else if (dx < -1e-4) best = Math.min(best, (ARENA_WALL_MARGIN - originX) / dx);
+  if (dy > 1e-4) best = Math.min(best, (ARENA_HEIGHT - ARENA_WALL_MARGIN - originY) / dy);
+  else if (dy < -1e-4) best = Math.min(best, (ARENA_WALL_MARGIN - originY) / dy);
+
+  const checkCircle = (cx: number, cy: number, r: number) => {
+    const ocx = cx - originX;
+    const ocy = cy - originY;
+    const proj = ocx * dx + ocy * dy;
+    if (proj < 0 || proj > best) return;
+    const perpSq = ocx * ocx + ocy * ocy - proj * proj;
+    const rr = r * r;
+    if (perpSq <= rr) {
+      const hitDist = Math.max(0, proj - Math.sqrt(Math.max(0, rr - perpSq)));
+      if (hitDist < best) best = hitDist;
+    }
+  };
+
+  for (const b of blockers) checkCircle(b.x, b.y, b.r + 6);
+  if (opp.hp > 0) checkCircle(opp.x, opp.y, BOT_COLLISION_RADIUS);
+  return Math.max(0, best);
+}
+
+function computeMpSensorSnapshot(
+  room: MpRoomState,
+  p: MpPlayerState,
+  opp: MpPlayerState,
+  blockers: ArenaPillarSpec[]
+): SensorSnapshot {
+  const maxRay = Math.max(240, p.sensorRange * 1.5);
+  const distToEnemy = Math.hypot(opp.x - p.x, opp.y - p.y);
+  const distFront = raycastDistance(p.x, p.y, p.angle, maxRay, blockers, opp);
+  const distLeft = raycastDistance(p.x, p.y, p.angle - 35, maxRay, blockers, opp);
+  const distRight = raycastDistance(p.x, p.y, p.angle + 35, maxRay, blockers, opp);
+  const centerDist = Math.hypot(p.x - ARENA_CENTER_X, p.y - ARENA_CENTER_Y);
+
+  let zoneDistancePx = 0;
+  if (room.mode === 'sumo') {
+    zoneDistancePx = Math.max(0, room.sumoRadius - centerDist);
+  } else if (room.mode === 'king_of_arena') {
+    zoneDistancePx = Math.max(0, centerDist - KING_ZONE_RADIUS);
+  } else if (room.mode === 'capture_flag') {
+    zoneDistancePx = Math.hypot(p.x - room.flagPos.x, p.y - room.flagPos.y);
+  }
+
+  return {
+    distancePx: Math.min(distFront, distToEnemy),
+    distanceLeftPx: distLeft,
+    distanceRightPx: distRight,
+    obstacleDetected: distFront < Math.min(p.sensorRange, 120) || distToEnemy < p.sensorRange,
+    touchActivated: distFront < 58 || distToEnemy < 58,
+    batteryPct: p.energy,
+    enemyDistancePx: distToEnemy,
+    enemyAngleDeg: relativeBearingDeg(p.x, p.y, p.angle, opp.x, opp.y),
+    selfHpPct: p.hp,
+    arenaCenterDistPx: centerDist,
+    arenaCenterAngleDeg: relativeBearingDeg(p.x, p.y, p.angle, ARENA_CENTER_X, ARENA_CENTER_Y),
+    arenaCenterX: ARENA_CENTER_X,
+    arenaCenterY: ARENA_CENTER_Y,
+    selfX: p.x,
+    selfY: p.y,
+    selfAngleDeg: p.angle,
+    zoneDistancePx,
+    abilityReady: p.abilityCooldownSec <= 0 && p.energy >= p.ability.energyCost,
+  };
+}
+
+function findSafeCratePosition(
+  blockers: ArenaPillarSpec[],
+  rng: () => number
+): { x: number; y: number } {
+  const isClear = (x: number, y: number) =>
+    blockers.every((obs) => Math.hypot(x - obs.x, y - obs.y) > obs.r + 36);
+
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const x = CRATE_SPAWN_BOUNDS.minX + rng() * CRATE_SPAWN_BOUNDS.width;
+    const y = CRATE_SPAWN_BOUNDS.minY + rng() * CRATE_SPAWN_BOUNDS.height;
+    if (isClear(x, y)) return { x, y };
+  }
+
+  const fallbacks = [
+    { x: ARENA_CENTER_X, y: ARENA_CENTER_Y },
+    { x: ARENA_CENTER_X - 160, y: ARENA_CENTER_Y },
+    { x: ARENA_CENTER_X + 160, y: ARENA_CENTER_Y },
+    { x: ARENA_CENTER_X, y: ARENA_CENTER_Y - 120 },
+    { x: ARENA_CENTER_X, y: ARENA_CENTER_Y + 120 },
+  ];
+  for (const pt of fallbacks) {
+    if (isClear(pt.x, pt.y)) return pt;
+  }
+  return { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
 }
 
 function applyMpWeaponDamage(
@@ -605,7 +787,8 @@ function applyMpWeaponDamage(
   const hitBearing = Math.abs(relativeBearingDeg(target.x, target.y, target.angle, actor.x, actor.y));
   const dirMult = hitBearing > 115 ? 1.35 : hitBearing >= 60 ? 1.15 : 1.0;
 
-  const armorFactor = 1 - target.durabilityStat * 0.004 * (1 - armorPiercePct);
+  const clampedDur = clampStat(target.durabilityStat, 50, 0, 100);
+  const armorFactor = Math.max(0.45, 1 - clampedDur * 0.004 * (1 - armorPiercePct));
   let dmg = rawDamage * dirMult * armorFactor;
   if (target.ability.type === 'kinetic_brace' && target.abilityActiveSec > 0) {
     dmg *= Math.min(0.9, 0.5 * shieldBreakMult);
@@ -629,10 +812,11 @@ export function performMpAttack(
   if (idx === -1) return { ok: false, events };
   const actor = room.players[idx];
   const target = room.players[1 - idx];
+  if (actor.hp <= 0 || target.hp <= 0) return { ok: false, events };
 
   if (typeof options.aimAngle === 'number' && Number.isFinite(options.aimAngle) && actor.controlMode === 'manual') {
-    // Limit manual click-aim turn rate per shot so bots cannot teleport-flip 180 degrees instantaneously
-    actor.angle = clampAngleDelta(actor.angle, options.aimAngle, 65);
+    // Share the per-tick manual turn budget so clients cannot teleport-flip via rapid shot/input packets
+    applyManualAimWithBudget(actor, options.aimAngle, MAX_MANUAL_TURN_BUDGET_DEG);
   }
 
   const isSecondary = Boolean(options.secondary);
@@ -645,29 +829,41 @@ export function performMpAttack(
   if (isSecondary && actor.secondaryWeapon) actor.secondaryStrikeCooldownSec = wSpec.cooldownSec * coolFactor;
   else actor.strikeCooldownSec = wSpec.cooldownSec * coolFactor;
   actor.energy = Math.max(0, actor.energy - effectiveCost);
+  actor.energySpent = (actor.energySpent ?? 0) + effectiveCost;
 
   const rad = (actor.angle * Math.PI) / 180;
+  const cosRad = Math.cos(rad);
+  const sinRad = Math.sin(rad);
   const ownerIndex: 0 | 1 = idx === 0 ? 0 : 1;
+  const envId = normalizeArenaEnvironment(room.environment);
   const { pillars } = getArenaLayoutGeometry(room.mode, room.layout || 'standard');
+  const cargoPods = getEnvCargoPods(envId, room.mode, room.elapsedSec);
+  const magPylons = getEnvMagnetPylons(envId, room.mode, room.layout || 'standard');
+  const blockers = buildBlockingObstacles(room, pillars, cargoPods, magPylons);
+
+  const preLungeVx = actor.vx;
+  const preLungeVy = actor.vy;
 
   if (wSpec.recoilSpeed) {
     const massScale = 18 / Math.max(15, actor.weightStat);
-    actor.vx -= Math.cos(rad) * wSpec.recoilSpeed * massScale;
-    actor.vy -= Math.sin(rad) * wSpec.recoilSpeed * massScale;
+    actor.vx -= cosRad * wSpec.recoilSpeed * massScale;
+    actor.vy -= sinRad * wSpec.recoilSpeed * massScale;
   }
 
   if (wSpec.type === 'railgun_slug') {
-    const startX = actor.x + Math.cos(rad) * 28;
-    const startY = actor.y + Math.sin(rad) * 28;
-    const rayEndX = actor.x + Math.cos(rad) * wSpec.rangePx;
-    const rayEndY = actor.y + Math.sin(rad) * wSpec.rangePx;
-    const los = segmentBlockedByPillar(startX, startY, rayEndX, rayEndY, pillars, 2);
-    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
-    const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
-    const targetBlocked = segmentBlockedByPillar(startX, startY, target.x, target.y, pillars, 2);
-    const hitEnemy = dist <= wSpec.rangePx && bearing <= 11 && !targetBlocked.blocked;
-    const endX = hitEnemy ? target.x : los.hitX;
-    const endY = hitEnemy ? target.y : los.hitY;
+    const startX = actor.x + cosRad * 28;
+    const startY = actor.y + sinRad * 28;
+    const rayEndX = actor.x + cosRad * wSpec.rangePx;
+    const rayEndY = actor.y + sinRad * wSpec.rangePx;
+    const los = segmentBlockedByPillar(startX, startY, rayEndX, rayEndY, blockers, 2);
+    const maxBeamDist = Math.hypot(los.hitX - startX, los.hitY - startY);
+    const relX = target.x - startX;
+    const relY = target.y - startY;
+    const proj = relX * cosRad + relY * sinRad;
+    const perpDist = Math.abs(relX * -sinRad + relY * cosRad);
+    const hitEnemy = proj >= 0 && proj <= maxBeamDist && perpDist <= BOT_COLLISION_RADIUS + 4;
+    const endX = hitEnemy ? startX + cosRad * proj : los.hitX;
+    const endY = hitEnemy ? startY + sinRad * proj : los.hitY;
     events.push({
       type: 'railgun',
       x: Math.round(startX),
@@ -679,8 +875,8 @@ export function performMpAttack(
     if (hitEnemy) {
       const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, wSpec.armorPiercePct ?? 0.65, wSpec.shieldBreakMult ?? 1.5, events);
       if (dmg > 0) {
-        target.vx += Math.cos(rad) * 260 * wSpec.knockbackMult;
-        target.vy += Math.sin(rad) * 260 * wSpec.knockbackMult;
+        target.vx += cosRad * 260 * wSpec.knockbackMult;
+        target.vy += sinRad * 260 * wSpec.knockbackMult;
         target.knockbackLockSec = Math.max(target.knockbackLockSec, 0.18);
         events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `RAIL PIERCE -${Math.round(dmg)}` });
       }
@@ -692,8 +888,8 @@ export function performMpAttack(
     const isMissile = wSpec.type === 'missile_salvo';
     const speed = isMissile ? 440 : 620;
     const label = isMissile ? 'MISSILE' : 'PLASMA';
-    const perpX = -Math.sin(rad);
-    const perpY = Math.cos(rad);
+    const perpX = -sinRad;
+    const perpY = cosRad;
     const shots = isMissile
       ? [
           { aDeg: actor.angle - 12, latOffset: -7 },
@@ -707,8 +903,8 @@ export function performMpAttack(
       const bRad = (shot.aDeg * Math.PI) / 180;
       room.projectiles.push({
         ownerIndex,
-        x: actor.x + Math.cos(rad) * 28 + perpX * shot.latOffset,
-        y: actor.y + Math.sin(rad) * 28 + perpY * shot.latOffset,
+        x: actor.x + cosRad * 28 + perpX * shot.latOffset,
+        y: actor.y + sinRad * 28 + perpY * shot.latOffset,
         vx: Math.cos(bRad) * speed,
         vy: Math.sin(bRad) * speed,
         damage: isMissile ? wSpec.baseDamage : Math.round(wSpec.baseDamage * 0.56),
@@ -722,19 +918,19 @@ export function performMpAttack(
         lifeSec: isMissile ? 1.95 : 1.35,
       });
     }
-    events.push({ type: 'laser', x: Math.round(actor.x + Math.cos(rad) * 28), y: Math.round(actor.y + Math.sin(rad) * 28) });
+    events.push({ type: 'laser', x: Math.round(actor.x + cosRad * 28), y: Math.round(actor.y + sinRad * 28) });
     return { ok: true, events };
   }
 
   if (wSpec.type === 'arc_emitter') {
-    const startX = actor.x + Math.cos(rad) * 28;
-    const startY = actor.y + Math.sin(rad) * 28;
+    const startX = actor.x + cosRad * 28;
+    const startY = actor.y + sinRad * 28;
     const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
     const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
-    const los = segmentBlockedByPillar(startX, startY, target.x, target.y, pillars, 2);
+    const los = segmentBlockedByPillar(startX, startY, target.x, target.y, blockers, 2);
     const hitArc = dist <= wSpec.rangePx && bearing <= 64 && !los.blocked;
-    const endX = hitArc ? target.x : actor.x + Math.cos(rad) * wSpec.rangePx;
-    const endY = hitArc ? target.y : actor.y + Math.sin(rad) * wSpec.rangePx;
+    const endX = hitArc ? target.x : actor.x + cosRad * wSpec.rangePx;
+    const endY = hitArc ? target.y : actor.y + sinRad * wSpec.rangePx;
     events.push({
       type: 'arc',
       x: Math.round(startX),
@@ -759,24 +955,26 @@ export function performMpAttack(
   if (wSpec.type === 'seismic_hammer') {
     events.push({
       type: 'hammer',
-      x: Math.round(actor.x + Math.cos(rad) * 30),
-      y: Math.round(actor.y + Math.sin(rad) * 30),
+      x: Math.round(actor.x + cosRad * 30),
+      y: Math.round(actor.y + sinRad * 30),
       label: 'SEISMIC SMASH',
     });
     const dx = target.x - actor.x;
     const dy = target.y - actor.y;
     const dist = Math.hypot(dx, dy);
-    if (dist <= wSpec.rangePx) {
-      const frontBonus = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y)) <= 55 ? 1.18 : 1;
+    const los = segmentBlockedByPillar(actor.x, actor.y, target.x, target.y, blockers, 2);
+    if (dist <= wSpec.rangePx && !los.blocked) {
+      const signedBearing = relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y);
+      const frontBonus = Math.abs(signedBearing) <= 55 ? 1.18 : 1;
       const dmg = applyMpWeaponDamage((wSpec.baseDamage + actor.weightStat * 0.22) * frontBonus, target, actor, 0.15, 1, events);
       if (dmg > 0) {
-        const nx = dx / Math.max(1, dist);
-        const ny = dy / Math.max(1, dist);
+        const nx = dist > 0.01 ? dx / dist : 1;
+        const ny = dist > 0.01 ? dy / dist : 0;
         const massScale = 22 / Math.max(14, target.weightStat);
         target.vx = nx * 360 * wSpec.knockbackMult * massScale;
         target.vy = ny * 360 * wSpec.knockbackMult * massScale;
         target.knockbackLockSec = 0.32;
-        target.angularVel += (Math.random() > 0.5 ? 1 : -1) * 260;
+        target.angularVel += (signedBearing === 0 ? 1 : Math.sign(signedBearing)) * 260;
         events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `SMASH -${Math.round(dmg)}` });
       }
     }
@@ -787,7 +985,7 @@ export function performMpAttack(
     events.push({ type: 'flame', x: Math.round(actor.x), y: Math.round(actor.y), angle: Math.round(actor.angle) });
     const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
     const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
-    if (dist <= wSpec.rangePx && bearing <= 55 && !segmentBlockedByPillar(actor.x, actor.y, target.x, target.y, pillars, 2).blocked) {
+    if (dist <= wSpec.rangePx && bearing <= 55 && !segmentBlockedByPillar(actor.x, actor.y, target.x, target.y, blockers, 2).blocked) {
       const dmg = applyMpWeaponDamage(wSpec.baseDamage, target, actor, 0.2, 0.9, events);
       if (dmg > 0) {
         target.burnSec = 3.5;
@@ -799,24 +997,26 @@ export function performMpAttack(
   }
 
   const lungeSpd = wSpec.type === 'piston_ram' ? 420 : 335;
-  actor.vx = Math.cos(rad) * lungeSpd;
-  actor.vy = Math.sin(rad) * lungeSpd;
+  actor.vx = cosRad * lungeSpd;
+  actor.vy = sinRad * lungeSpd;
   actor.knockbackLockSec = 0.16;
   events.push({
     type: 'strike',
-    x: Math.round(actor.x + Math.cos(rad) * 32),
-    y: Math.round(actor.y + Math.sin(rad) * 32),
+    x: Math.round(actor.x + cosRad * 32),
+    y: Math.round(actor.y + sinRad * 32),
     color: wSpec.type === 'piston_ram' ? 0x94a3b8 : 0xfbbf24,
   });
 
   const dx = target.x - actor.x;
   const dy = target.y - actor.y;
   const dist = Math.hypot(dx, dy);
-  const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y));
-  if (dist <= wSpec.rangePx && bearing <= 72) {
-    const nx = dx / Math.max(1, dist);
-    const ny = dy / Math.max(1, dist);
-    const closingSpeed = Math.max(0, (actor.vx - target.vx) * nx + (actor.vy - target.vy) * ny);
+  const signedBearing = relativeBearingDeg(actor.x, actor.y, actor.angle, target.x, target.y);
+  const bearing = Math.abs(signedBearing);
+  if (dist <= wSpec.rangePx && bearing <= 72 && !segmentBlockedByPillar(actor.x, actor.y, target.x, target.y, blockers, 2).blocked) {
+    const nx = dist > 0.01 ? dx / dist : 1;
+    const ny = dist > 0.01 ? dy / dist : 0;
+    // Compute closing speed from pre-lunge velocity (before overwriting actor.vx/vy)
+    const closingSpeed = Math.max(0, (preLungeVx - target.vx) * nx + (preLungeVy - target.vy) * ny);
     const ramBonus = wSpec.type === 'piston_ram' ? closingSpeed * 0.032 : 0;
     const dmg = applyMpWeaponDamage(wSpec.baseDamage + actor.weightStat * 0.2 + ramBonus, target, actor, wSpec.armorPiercePct ?? 0, 1, events);
     if (dmg > 0) {
@@ -824,7 +1024,7 @@ export function performMpAttack(
       target.vx = nx * 350 * wSpec.knockbackMult * massScale;
       target.vy = ny * 350 * wSpec.knockbackMult * massScale;
       target.knockbackLockSec = wSpec.type === 'piston_ram' ? 0.32 : 0.24;
-      target.angularVel += bearing * 4.5;
+      target.angularVel += (signedBearing === 0 ? 1 : Math.sign(signedBearing)) * Math.max(12, bearing) * 4.5;
       events.push({ type: 'collision', x: Math.round(target.x), y: Math.round(target.y), label: `${wSpec.label.toUpperCase()} -${Math.round(dmg)}` });
     }
   }
@@ -838,9 +1038,11 @@ export function triggerMpAbility(room: MpRoomState, userId: string): { ok: boole
   if (idx === -1) return { ok: false, events };
   const actor = room.players[idx];
   const target = room.players[1 - idx];
+  if (actor.hp <= 0 || target.hp <= 0) return { ok: false, events };
 
   if (actor.abilityCooldownSec > 0 || actor.energy < actor.ability.energyCost) return { ok: false, events };
   actor.energy = Math.max(0, actor.energy - actor.ability.energyCost);
+  actor.energySpent = (actor.energySpent ?? 0) + actor.ability.energyCost;
   actor.abilityCooldownSec = actor.ability.cooldownSec;
   actor.abilityActiveSec = actor.ability.durationSec;
   actor.abilitiesUsed += 1;
@@ -860,7 +1062,7 @@ export function triggerMpAbility(room: MpRoomState, userId: string): { ok: boole
     actor.parryWindowSec = 0.28;
   }
 
-  room.logs.push(`${actor.username} activated ${actor.ability.label}!`);
+  appendRoomLog(room, `${actor.username} activated ${actor.ability.label}!`);
   events.push({
     type: 'ability',
     abilityType: actor.ability.type,
@@ -873,9 +1075,13 @@ export function triggerMpAbility(room: MpRoomState, userId: string): { ok: boole
 
 export function stepMpSimulation(
   room: MpRoomState,
-  dt = 0.05
+  dt = 0.05,
+  rng: () => number = Math.random
 ): { events: MpMatchEvent[]; finished: boolean; winnerIndex: number; winnerName: string } {
   const events: MpMatchEvent[] = [];
+  if (room.status !== 'running') {
+    return { events, finished: false, winnerIndex: -1, winnerName: 'Draw' };
+  }
   const [p1, p2] = room.players;
   if (!p1 || !p2) {
     return { events, finished: false, winnerIndex: -1, winnerName: 'Draw' };
@@ -884,12 +1090,16 @@ export function stepMpSimulation(
   room.elapsedSec += dt;
   if (room.collisionCooldown > 0) room.collisionCooldown = Math.max(0, room.collisionCooldown - dt);
 
+  const envId = normalizeArenaEnvironment(room.environment);
   const { pillars, pads, saws, flippers, pulverizers } = getArenaLayoutGeometry(room.mode, room.layout || 'standard');
-  const distToEnemy = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  const cargoPods = getEnvCargoPods(envId, room.mode, room.elapsedSec);
+  const magPylons = getEnvMagnetPylons(envId, room.mode, room.layout || 'standard');
+  const blockers = buildBlockingObstacles(room, pillars, cargoPods, magPylons);
 
   for (let i = 0; i < 2; i++) {
     const p = room.players[i];
     const opp = room.players[1 - i];
+    p.turnBudgetRemaining = MAX_MANUAL_TURN_BUDGET_DEG;
     if (p.abilityCooldownSec > 0) p.abilityCooldownSec = Math.max(0, p.abilityCooldownSec - dt);
     if (p.abilityActiveSec > 0) p.abilityActiveSec = Math.max(0, p.abilityActiveSec - dt);
     if (p.strikeCooldownSec > 0) p.strikeCooldownSec = Math.max(0, p.strikeCooldownSec - dt);
@@ -903,12 +1113,23 @@ export function stepMpSimulation(
     if (p.parryWindowSec > 0) p.parryWindowSec = Math.max(0, p.parryWindowSec - dt);
     if (p.overchargeSec > 0) p.overchargeSec = Math.max(0, p.overchargeSec - dt);
     if (p.pulverizerCooldownSec > 0) p.pulverizerCooldownSec = Math.max(0, p.pulverizerCooldownSec - dt);
+
+    // Dead bots cannot act on the tick they died
+    if (p.hp <= 0) {
+      p.boosting = false;
+      continue;
+    }
+
     if (p.burnSec > 0) {
       p.burnSec = Math.max(0, p.burnSec - dt);
       const burnDmg = 3.2 * dt;
       p.hp = Math.max(0, p.hp - burnDmg);
       p.damageTaken += burnDmg;
       opp.damageDealt += burnDmg;
+      if (p.hp <= 0) {
+        p.boosting = false;
+        continue;
+      }
     }
 
     let throttle = p.inputThrottle;
@@ -917,17 +1138,8 @@ export function stepMpSimulation(
     p.boosting = false;
 
     if (p.controlMode === 'autonomous' && p.interpreter) {
-      const out = p.interpreter.step(dt, {
-        distancePx: distToEnemy,
-        obstacleDetected: distToEnemy < p.sensorRange,
-        touchActivated: distToEnemy < 58,
-        batteryPct: p.energy,
-        enemyDistancePx: distToEnemy,
-        enemyAngleDeg: relativeBearingDeg(p.x, p.y, p.angle, opp.x, opp.y),
-        selfHpPct: p.hp,
-        arenaCenterDistPx: Math.hypot(p.x - ARENA_CENTER_X, p.y - ARENA_CENTER_Y),
-        abilityReady: p.abilityCooldownSec <= 0 && p.energy >= p.ability.energyCost,
-      });
+      const sensors = computeMpSensorSnapshot(room, p, opp, blockers);
+      const out = p.interpreter.step(dt, sensors);
       throttle = out.throttle;
       strafe = out.strafe || 0;
       speedCap = out.speedCapPct;
@@ -942,11 +1154,14 @@ export function stepMpSimulation(
         (Math.abs(throttle) > 0 || Math.abs(strafe) > 0)
       ) {
         p.boosting = true;
-        if (p.overchargeSec <= 0) p.energy = Math.max(0, p.energy - 8 * dt);
+        if (p.overchargeSec <= 0) {
+          const boostCost = 8 * dt;
+          p.energy = Math.max(0, p.energy - boostCost);
+          p.energySpent = (p.energySpent ?? 0) + boostCost;
+        }
       }
     }
 
-    const envId = normalizeArenaEnvironment(room.environment);
     const kinOut = integrateBotKinematics(p, { throttle, strafe, speedCapPct: speedCap }, dt, pillars, pads, {
       environment: envId,
       mode: room.mode,
@@ -964,11 +1179,12 @@ export function stepMpSimulation(
     const curSpd = Math.hypot(p.vx, p.vy);
     if (curSpd > (p.peakSpeed || 0)) p.peakSpeed = Math.round(curSpd);
     if (wallSlamDmg > 0) {
+      // Track self-inflicted/environmental wall slam only on the damaged bot
       p.damageTaken += wallSlamDmg;
-      opp.damageDealt += wallSlamDmg;
-      opp.score += wallSlamDmg * 4;
       events.push({ type: 'collision', x: Math.round(p.x), y: Math.round(p.y), label: `WALL SLAM -${wallSlamDmg}` });
     }
+
+    if (p.hp <= 0) continue;
 
     if (p.sawCooldownSec <= 0) {
       for (const s of saws) {
@@ -979,10 +1195,8 @@ export function stepMpSimulation(
           p.sawCooldownSec = 0.6;
           p.hp = Math.max(0, p.hp - 9);
           p.damageTaken += 9;
-          opp.damageDealt += 9;
-          opp.score += 40;
-          const nx = sdx / Math.max(1, sdist);
-          const ny = sdy / Math.max(1, sdist);
+          const nx = sdist > 0.01 ? sdx / sdist : 1;
+          const ny = sdist > 0.01 ? sdy / sdist : 0;
           p.vx = nx * 240;
           p.vy = ny * 240;
           p.knockbackLockSec = 0.16;
@@ -991,6 +1205,8 @@ export function stepMpSimulation(
         }
       }
     }
+
+    if (p.hp <= 0) continue;
 
     if (p.flipperCooldownSec <= 0) {
       for (const fl of flippers) {
@@ -1020,13 +1236,12 @@ export function stepMpSimulation(
         events.push({ type: 'pulverizer_slam', x: pv.x, y: pv.y });
         for (let bi = 0; bi < 2; bi++) {
           const tgt = room.players[bi];
-          const opp = room.players[1 - bi];
+          if (tgt.hp <= 0) continue;
           if (Math.hypot(tgt.x - pv.x, tgt.y - pv.y) <= pv.r + 18) {
-            const pDmg = 16 * (1 - tgt.durabilityStat * 0.003);
+            const armorFactor = Math.max(0.45, 1 - clampStat(tgt.durabilityStat, 50, 0, 100) * 0.003);
+            const pDmg = 16 * armorFactor;
             tgt.hp = Math.max(0, tgt.hp - pDmg);
             tgt.damageTaken += pDmg;
-            opp.damageDealt += pDmg;
-            opp.score += 65;
             const kAng = Math.atan2(ARENA_CENTER_Y - pv.y, ARENA_CENTER_X - pv.x);
             tgt.vx = Math.cos(kAng) * 260;
             tgt.vy = Math.sin(kAng) * 260;
@@ -1036,7 +1251,7 @@ export function stepMpSimulation(
         }
       }
     } else if (st.cooldownSec <= 0) {
-      const triggered = room.players.some((tgt) => Math.hypot(tgt.x - pv.x, tgt.y - pv.y) <= pv.r + 16);
+      const triggered = room.players.some((tgt) => tgt.hp > 0 && Math.hypot(tgt.x - pv.x, tgt.y - pv.y) <= pv.r + 16);
       if (triggered) {
         st.armingSec = 0.45;
         events.push({ type: 'pulverizer_arm', x: pv.x, y: pv.y, label: 'CRUSHER!' });
@@ -1045,7 +1260,7 @@ export function stepMpSimulation(
   }
 
   // Overgrown Ruin Pressure-Plate Kinetic Shock Traps
-  if (normalizeArenaEnvironment(room.environment) === 'overgrown_ruin' && room.envPlates?.length) {
+  if (envId === 'overgrown_ruin' && room.envPlates?.length) {
     const plateOutcome = stepPressurePlates(room.envPlates, [p1, p2], dt);
     for (const ap of plateOutcome.armedPlates) {
       events.push({ type: 'plate_arm', x: ap.x, y: ap.y, label: 'TRAP ARMED!' });
@@ -1054,24 +1269,18 @@ export function stepMpSimulation(
       events.push({ type: 'plate_trigger', x: tp.plate.x, y: tp.plate.y });
       for (const h of tp.hits) {
         const tgt = room.players[h.botIndex];
-        const opp = room.players[1 - h.botIndex];
         tgt.damageTaken += h.dmg;
-        opp.damageDealt += h.dmg;
-        opp.score += 55;
         events.push({ type: 'collision', x: Math.round(tgt.x), y: Math.round(tgt.y), label: `SHOCK TRAP -${h.dmg}` });
       }
     }
   }
-
-  const cargoPods = getEnvCargoPods(normalizeArenaEnvironment(room.environment), room.mode, room.elapsedSec);
-  const magPylons = getEnvMagnetPylons(normalizeArenaEnvironment(room.environment), room.mode, room.layout || 'standard');
 
   for (let i = room.projectiles.length - 1; i >= 0; i--) {
     const pr = room.projectiles[i];
     const target = room.players[1 - pr.ownerIndex];
     const attacker = room.players[pr.ownerIndex];
 
-    if (pr.isHoming) {
+    if (pr.isHoming && target.hp > 0) {
       const spd = Math.hypot(pr.vx, pr.vy) || 440;
       const desiredAng = Math.atan2(target.y - pr.y, target.x - pr.x);
       const curAng = Math.atan2(pr.vy, pr.vx);
@@ -1129,8 +1338,8 @@ export function stepMpSimulation(
         }
       }
     }
-    const directHit = !rm && Math.hypot(pr.x - target.x, pr.y - target.y) <= 28;
-    if (directHit || (pr.splashRadius && (rm || hitPillar))) {
+    const directHit = !rm && target.hp > 0 && Math.hypot(pr.x - target.x, pr.y - target.y) <= 28;
+    if (directHit || (pr.splashRadius && (rm || hitPillar) && target.hp > 0)) {
       const distToTarget = Math.hypot(pr.x - target.x, pr.y - target.y);
       if (directHit) {
         const dmg = applyMpWeaponDamage(pr.damage, target, attacker, pr.armorPiercePct ?? 0, pr.shieldBreakMult ?? 1, events);
@@ -1160,60 +1369,68 @@ export function stepMpSimulation(
       room.nextCrateTimer = 11.5;
       const kind = room.nextCrateKind === 'overcharge' ? 'overcharge' : 'repair';
       room.nextCrateKind = kind === 'repair' ? 'overcharge' : 'repair';
-      room.repairCrate = {
-        x: CRATE_SPAWN_BOUNDS.minX + Math.random() * CRATE_SPAWN_BOUNDS.width,
-        y: CRATE_SPAWN_BOUNDS.minY + Math.random() * CRATE_SPAWN_BOUNDS.height,
-        kind,
-      };
-      room.logs.push(kind === 'overcharge' ? 'Overcharge Core dropped in the pit!' : 'Nano-Repair Crate dropped in the pit!');
+      const crateBlockers = buildBlockingObstacles(room, pillars, [], magPylons);
+      const pos = findSafeCratePosition(crateBlockers, rng);
+      room.repairCrate = { x: pos.x, y: pos.y, kind };
+      appendRoomLog(room, kind === 'overcharge' ? 'Overcharge Core dropped in the pit!' : 'Nano-Repair Crate dropped in the pit!');
     }
   } else {
-    for (const p of room.players) {
-      if (Math.hypot(p.x - room.repairCrate.x, p.y - room.repairCrate.y) < 32) {
-        if (room.repairCrate.kind === 'overcharge') {
-          p.overchargeSec = 4.5;
-          p.strikeCooldownSec = 0;
-          p.secondaryStrikeCooldownSec = 0;
-          p.energy = Math.min(100, p.energy + 35);
-          events.push({
-            type: 'overcharge',
-            x: Math.round(room.repairCrate.x),
-            y: Math.round(room.repairCrate.y),
-            label: 'OVERCHARGE 4.5s!',
-          });
-        } else {
-          p.hp = Math.min(100, p.hp + 18);
-          p.energy = Math.min(100, p.energy + 30);
-          events.push({
-            type: 'capture',
-            x: Math.round(room.repairCrate.x),
-            y: Math.round(room.repairCrate.y),
-            label: '+18 HP / +30 ENR',
-          });
-        }
-        room.repairCrate = null;
-        break;
+    const d1Crate = p1.hp > 0 ? Math.hypot(p1.x - room.repairCrate.x, p1.y - room.repairCrate.y) : Infinity;
+    const d2Crate = p2.hp > 0 ? Math.hypot(p2.x - room.repairCrate.x, p2.y - room.repairCrate.y) : Infinity;
+    const p1In = d1Crate < 32;
+    const p2In = d2Crate < 32;
+    let picker: MpPlayerState | null = null;
+    if (p1In && p2In) {
+      picker = d1Crate < d2Crate ? p1 : d2Crate < d1Crate ? p2 : null;
+    } else if (p1In) {
+      picker = p1;
+    } else if (p2In) {
+      picker = p2;
+    }
+    if (picker) {
+      if (room.repairCrate.kind === 'overcharge') {
+        picker.overchargeSec = 4.5;
+        picker.strikeCooldownSec = 0;
+        picker.secondaryStrikeCooldownSec = 0;
+        picker.energy = Math.min(100, picker.energy + 35);
+        events.push({
+          type: 'overcharge',
+          x: Math.round(room.repairCrate.x),
+          y: Math.round(room.repairCrate.y),
+          label: 'OVERCHARGE 4.5s!',
+        });
+      } else {
+        picker.hp = Math.min(100, picker.hp + 18);
+        picker.energy = Math.min(100, picker.energy + 30);
+        events.push({
+          type: 'capture',
+          x: Math.round(room.repairCrate.x),
+          y: Math.round(room.repairCrate.y),
+          label: '+18 HP / +30 ENR',
+        });
       }
+      room.repairCrate = null;
     }
   }
 
   for (let i = 0; i < 2; i++) {
     const sawBot = room.players[i];
     const prey = room.players[1 - i];
+    if (sawBot.hp <= 0 || prey.hp <= 0) continue;
     const hasSpinner = sawBot.weapon.type === 'kinetic_spinner' || sawBot.secondaryWeapon?.type === 'kinetic_spinner';
     if (!hasSpinner || sawBot.contactSawCooldownSec > 0) continue;
     const sDist = Math.hypot(prey.x - sawBot.x, prey.y - sawBot.y);
     const sBear = Math.abs(relativeBearingDeg(sawBot.x, sawBot.y, sawBot.angle, prey.x, prey.y));
     if (sDist <= 62 && sBear <= 58) {
-      sawBot.contactSawCooldownSec = 0.24;
-      const sawDmg = applyMpWeaponDamage(4.2, prey, sawBot, 0.1, 1, events);
+      sawBot.contactSawCooldownSec = KINETIC_SHRED_COOLDOWN_SEC;
+      const sawDmg = applyMpWeaponDamage(KINETIC_SHRED_DAMAGE, prey, sawBot, 0.1, 1, events);
       if (sawDmg > 0) {
         events.push({ type: 'collision', x: Math.round(prey.x), y: Math.round(prey.y), label: `SHRED -${Math.round(sawDmg)}` });
       }
     }
   }
 
-  const col = resolveBotToBotCollision(p1, p2, room.collisionCooldown <= 0);
+  const col = resolveBotToBotCollision(p1, p2, room.collisionCooldown <= 0 && p1.hp > 0 && p2.hp > 0);
   if (col.damaged) {
     room.collisionCooldown = 0.35;
     p1.damageTaken += col.dmgToP1;
@@ -1252,42 +1469,58 @@ export function stepMpSimulation(
   const remaining = ARENA_TIME_LIMIT_SEC - room.elapsedSec;
   if (remaining <= ARENA_SUDDEN_DEATH_SEC && !room.suddenDeath) {
     room.suddenDeath = true;
-    room.logs.push('SUDDEN DEATH ACTIVE!');
+    appendRoomLog(room, 'SUDDEN DEATH ACTIVE!');
   }
 
   if (room.mode === 'king_of_arena') {
     for (const p of room.players) {
-      if (Math.hypot(p.x - ARENA_CENTER_X, p.y - ARENA_CENTER_Y) < KING_ZONE_RADIUS) p.score += 26 * dt;
+      if (p.hp > 0 && Math.hypot(p.x - ARENA_CENTER_X, p.y - ARENA_CENTER_Y) < KING_ZONE_RADIUS) p.score += 26 * dt;
     }
   } else if (room.mode === 'capture_flag') {
     if (!p1.hasFlag && !p2.hasFlag) {
-      if (Math.hypot(p1.x - room.flagPos.x, p1.y - room.flagPos.y) < 36) {
+      const d1Flag = p1.hp > 0 ? Math.hypot(p1.x - room.flagPos.x, p1.y - room.flagPos.y) : Infinity;
+      const d2Flag = p2.hp > 0 ? Math.hypot(p2.x - room.flagPos.x, p2.y - room.flagPos.y) : Infinity;
+      const p1In = d1Flag < 36;
+      const p2In = d2Flag < 36;
+      if (p1In && (!p2In || d1Flag < d2Flag)) {
         p1.hasFlag = true;
-        room.logs.push(`${p1.username} grabbed the energy flag!`);
+        appendRoomLog(room, `${p1.username} grabbed the energy flag!`);
         events.push({ type: 'capture', x: Math.round(p1.x), y: Math.round(p1.y), label: 'FLAG TAKEN' });
-      } else if (Math.hypot(p2.x - room.flagPos.x, p2.y - room.flagPos.y) < 36) {
+      } else if (p2In && (!p1In || d2Flag < d1Flag)) {
         p2.hasFlag = true;
-        room.logs.push(`${p2.username} grabbed the energy flag!`);
+        appendRoomLog(room, `${p2.username} grabbed the energy flag!`);
         events.push({ type: 'capture', x: Math.round(p2.x), y: Math.round(p2.y), label: 'FLAG TAKEN' });
       }
     }
     if (p1.hasFlag) {
-      room.flagPos = { x: p1.x, y: p1.y };
-      if (p1.x < CTF_CAPTURE_X_MIN) {
-        p1.score += 250;
+      if (p1.hp <= 0) {
         p1.hasFlag = false;
-        room.flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
-        room.logs.push(`${p1.username} scored a Flag Capture!`);
-        events.push({ type: 'capture', x: CTF_CAPTURE_X_MIN, y: ARENA_CENTER_Y, label: '+250 CAPTURE!' });
+        room.flagPos = { x: p1.x, y: p1.y };
+        events.push({ type: 'drop', x: Math.round(p1.x), y: Math.round(p1.y), label: 'FLAG DROPPED!' });
+      } else {
+        room.flagPos = { x: p1.x, y: p1.y };
+        if (p1.x < CTF_CAPTURE_X_MIN) {
+          p1.score += 250;
+          p1.hasFlag = false;
+          room.flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
+          appendRoomLog(room, `${p1.username} scored a Flag Capture!`);
+          events.push({ type: 'capture', x: CTF_CAPTURE_X_MIN, y: ARENA_CENTER_Y, label: '+250 CAPTURE!' });
+        }
       }
     } else if (p2.hasFlag) {
-      room.flagPos = { x: p2.x, y: p2.y };
-      if (p2.x > CTF_CAPTURE_X_MAX) {
-        p2.score += 250;
+      if (p2.hp <= 0) {
         p2.hasFlag = false;
-        room.flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
-        room.logs.push(`${p2.username} scored a Flag Capture!`);
-        events.push({ type: 'capture', x: CTF_CAPTURE_X_MAX, y: ARENA_CENTER_Y, label: '+250 CAPTURE!' });
+        room.flagPos = { x: p2.x, y: p2.y };
+        events.push({ type: 'drop', x: Math.round(p2.x), y: Math.round(p2.y), label: 'FLAG DROPPED!' });
+      } else {
+        room.flagPos = { x: p2.x, y: p2.y };
+        if (p2.x > CTF_CAPTURE_X_MAX) {
+          p2.score += 250;
+          p2.hasFlag = false;
+          room.flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
+          appendRoomLog(room, `${p2.username} scored a Flag Capture!`);
+          events.push({ type: 'capture', x: CTF_CAPTURE_X_MAX, y: ARENA_CENTER_Y, label: '+250 CAPTURE!' });
+        }
       }
     }
   } else if (room.mode === 'last_standing' && room.suddenDeath) {
@@ -1297,8 +1530,10 @@ export function stepMpSimulation(
     const minY = 16 + shrink * 0.55;
     const maxY = ARENA_HEIGHT - 16 - shrink * 0.55;
     for (const p of room.players) {
-      if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) {
-        p.hp = Math.max(0, p.hp - 16 * dt);
+      if (p.hp > 0 && (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY)) {
+        const sdDmg = 16 * dt;
+        p.hp = Math.max(0, p.hp - sdDmg);
+        p.damageTaken += sdDmg;
       }
     }
   }
@@ -1311,12 +1546,19 @@ export function stepMpSimulation(
     }
     const d1 = Math.hypot(p1.x - ARENA_CENTER_X, p1.y - ARENA_CENTER_Y);
     const d2 = Math.hypot(p2.x - ARENA_CENTER_X, p2.y - ARENA_CENTER_Y);
-    if (d1 > room.sumoRadius + 4) {
+    const p1Out = d1 > room.sumoRadius + 4;
+    const p2Out = d2 > room.sumoRadius + 4;
+    if (p1Out && p2Out) {
+      p1.hp = 0;
+      p2.hp = 0;
+      winnerIndex = -1;
+      finished = true;
+    } else if (p1Out) {
       p1.hp = 0;
       p2.score += 300;
       winnerIndex = 1;
       finished = true;
-    } else if (d2 > room.sumoRadius + 4) {
+    } else if (p2Out) {
       p2.hp = 0;
       p1.score += 300;
       winnerIndex = 0;
@@ -1326,7 +1568,7 @@ export function stepMpSimulation(
 
   if (p1.hp <= 0 || p2.hp <= 0 || room.elapsedSec >= ARENA_TIME_LIMIT_SEC) {
     finished = true;
-    if (winnerIndex === -1) {
+    if (winnerIndex === -1 && !(room.mode === 'sumo' && p1.hp <= 0 && p2.hp <= 0)) {
       if (p1.hp <= 0 && p2.hp > 0) winnerIndex = 1;
       else if (p2.hp <= 0 && p1.hp > 0) winnerIndex = 0;
       else if (p1.score + p1.hp * 2 > p2.score + p2.hp * 2) winnerIndex = 0;
@@ -1338,7 +1580,7 @@ export function stepMpSimulation(
   if (finished) {
     room.status = 'finished';
     room.winnerIndex = winnerIndex;
-    room.logs.push(`Match Complete! Winner: ${winnerName}`);
+    appendRoomLog(room, `Match Complete! Winner: ${winnerName}`);
   }
 
   return { events, finished, winnerIndex, winnerName };

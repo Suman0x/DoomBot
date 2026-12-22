@@ -14,7 +14,15 @@ function parseAllowedOrigins(raw: string): string[] {
   return raw
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+    .filter((o) => Boolean(o) && o !== '*');
+}
+
+function isDoomBotPagesOrigin(origin: string): boolean {
+  return /^https:\/\/[a-z0-9-]+\.doombot\.pages\.dev$/i.test(origin);
+}
+
+function isLocalDevOrigin(origin: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 }
 
 export async function createAppServer() {
@@ -22,13 +30,24 @@ export async function createAppServer() {
   await seedMongoCatalogIfConnected();
 
   const allowedOrigins = parseAllowedOrigins(env.CLIENT_URL);
-  const allowPagesPreviews = allowedOrigins.some((o) => o.endsWith('.pages.dev'));
+  const allowDoomBotPreviews = allowedOrigins.some(
+    (o) => o === 'https://doombot.pages.dev' || o.endsWith('.doombot.pages.dev')
+  );
   const corsOrigin = (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
+    if (!origin) {
       cb(null, true);
       return;
     }
-    if (allowPagesPreviews && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev$/i.test(origin)) {
+    const normalized = origin.replace(/\/+$/, '');
+    if (allowedOrigins.includes(normalized)) {
+      cb(null, true);
+      return;
+    }
+    if (allowDoomBotPreviews && isDoomBotPagesOrigin(normalized)) {
+      cb(null, true);
+      return;
+    }
+    if (env.NODE_ENV !== 'production' && isLocalDevOrigin(normalized)) {
       cb(null, true);
       return;
     }
@@ -54,6 +73,7 @@ export async function createAppServer() {
     cors: {
       origin: corsOrigin,
       methods: ['GET', 'POST'],
+      credentials: true,
     },
   });
 

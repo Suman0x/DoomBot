@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   ACHIEVEMENTS,
   CHALLENGE_MAP,
@@ -7,10 +8,65 @@ import {
   submitChallengeSchema,
 } from '@doombot/shared';
 import type { ApiContext } from '../types';
-import { generateAssistantAdvice, synthesizeStudioStrategy } from '../ai';
+import {
+  analyzeBattleOutcome,
+  analyzeStudioProgram,
+  generateAssistantAdvice,
+  synthesizeStudioStrategy,
+} from '../ai';
 import { awardXpAndCheckProgress } from '../gamification';
 import { HttpError, jsonResponse, readJsonBody } from '../http';
 import { ensureStarterSeed, mapMongoRobot, mapMongoUser, sanitizeUser, toObjectId } from '../mongo';
+
+const MAX_CHALLENGE_DURATION_SEC = 600;
+const MAX_BATTLE_DURATION_SEC = 600;
+const MAX_SIMULATION_MINUTES_PER_SUBMISSION = 10;
+const MAX_CHALLENGE_XP = 300;
+const MAX_SINGLE_PLAYER_BATTLE_XP = 180;
+
+const assistantRequestSchema = z.object({
+  prompt: z.string().trim().min(1, 'Prompt is required').max(1000, 'Prompt must be at most 1000 characters'),
+  robotId: z.string().max(64).optional(),
+});
+
+const studioNlToBlocksRequestSchema = z.object({
+  prompt: z.string().trim().min(1, 'Prompt is required').max(600, 'Prompt must be at most 600 characters'),
+  robotId: z.string().max(64).optional(),
+});
+
+const studioAnalyzeRequestSchema = z.object({
+  code: z.string().trim().min(1, 'Code text is required').max(6000, 'Code must be at most 6000 characters'),
+  warnings: z.array(z.string().max(300)).max(20).optional().default([]),
+  robotId: z.string().max(64).optional(),
+});
+
+const battleAnalyzeRequestSchema = z.object({
+  winner: z.enum(['player', 'opponent', 'draw']).optional().default('draw'),
+  mode: z.string().trim().max(64).optional().default('last_standing'),
+  environment: z.string().trim().max(64).optional(),
+  playerScore: z.number().finite().min(0).max(1_000_000).optional().default(0),
+  opponentScore: z.number().finite().min(0).max(1_000_000).optional().default(0),
+  opponentName: z.string().trim().max(80).optional().default('Rival'),
+  telemetry: z
+    .record(z.number().finite())
+    .refine((obj) => Object.keys(obj).length <= 32, 'Too many telemetry fields')
+    .optional()
+    .default({}),
+  robotId: z.string().max(64).optional(),
+});
+
+async function loadAccessibleRobot(ctx: ApiContext, robotId?: string) {
+  if (!robotId) return null;
+  const robotOid = toObjectId(robotId);
+  if (!robotOid) return null;
+  const robotDoc = await ctx.db.collection('robots').findOne({ _id: robotOid });
+  if (!robotDoc) return null;
+  const robot = mapMongoRobot(robotDoc);
+  if (!robot.isPublished && robot.ownerId !== ctx.userId) {
+    throw new HttpError(403, 'Access denied to private robot design');
+  }
+  return robot;
+}
 
 export async function handleDashboard(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
@@ -128,6 +184,12 @@ export async function handleSubmitChallenge(ctx: ApiContext): Promise<Response> 
   const robotOid = toObjectId(parsed.robotId);
   const robotDoc = robotOid ? await ctx.db.collection('robots').findOne({ _id: robotOid }) : null;
   if (!robotDoc) throw new HttpError(404, 'Robot not found');
+  if (!robotDoc.isPublished && String(robotDoc.ownerId) !== ctx.userId) {
+    throw new HttpError(403, 'Access denied to private robot design');
+  }
+
+  const cappedTimeSec = Math.min(MAX_CHALLENGE_DURATION_SEC, Math.max(0, parsed.timeSec));
+  const simMinutesDelta = Math.min(MAX_SIMULATION_MINUTES_PER_SUBMISSION, Math.max(0.2, cappedTimeSec / 60));
 
   const suggestions: string[] = [];
   if (parsed.collisions > 2) suggestions.push('High collision count detected. Add an Ultrasonic sensor or increase turn angles.');
@@ -139,9 +201,10 @@ export async function handleSubmitChallenge(ctx: ApiContext): Promise<Response> 
   const prevCleared = await ctx.db
     .collection('challengeresults')
     .countDocuments({ userId: ctx.userId, challengeId: challenge.id, completed: true }, { limit: 1 });
-  const xpEarned = parsed.completed
+  const rawXp = parsed.completed
     ? Math.round((prevCleared > 0 ? challenge.xpReward * 0.35 : challenge.xpReward) + parsed.efficiencyScore * 0.4)
     : 15;
+  const xpEarned = Math.min(MAX_CHALLENGE_XP, Math.max(0, rawXp));
 
   const now = new Date();
   const recordDoc = {
@@ -151,7 +214,7 @@ export async function handleSubmitChallenge(ctx: ApiContext): Promise<Response> 
     robotName: String(robotDoc.name),
     challengeId: challenge.id,
     completed: parsed.completed,
-    timeSec: parsed.timeSec,
+    timeSec: cappedTimeSec,
     distancePx: parsed.distancePx,
     collisions: parsed.collisions,
     batteryUsedPct: parsed.batteryUsedPct,
@@ -168,7 +231,7 @@ export async function handleSubmitChallenge(ctx: ApiContext): Promise<Response> 
       userId: user.id,
       type: 'challenge_completed',
       title: `Cleared ${challenge.title}`,
-      subtitle: `${parsed.timeSec.toFixed(1)}s • Efficiency ${parsed.efficiencyScore}/100`,
+      subtitle: `${cappedTimeSec.toFixed(1)}s • Efficiency ${parsed.efficiencyScore}/100`,
       xp: xpEarned,
       createdAt: now,
       updatedAt: now,
@@ -178,7 +241,7 @@ export async function handleSubmitChallenge(ctx: ApiContext): Promise<Response> 
   const gamification = await awardXpAndCheckProgress(ctx.db, user.id, xpEarned, {
     challengeCompleted: parsed.completed,
     efficiencyScore: parsed.completed ? parsed.efficiencyScore : undefined,
-    simulationMinutesDelta: Math.max(0.2, parsed.timeSec / 60),
+    simulationMinutesDelta: simMinutesDelta,
   });
 
   return jsonResponse(
@@ -214,13 +277,23 @@ export async function handleSubmitBattle(ctx: ApiContext): Promise<Response> {
 
   const body = await readJsonBody(ctx.request);
   const parsed = submitBattleSchema.parse(body);
+  if (parsed.isMultiplayer) {
+    throw new HttpError(403, 'Ranked multiplayer battle results are recorded by the authoritative multiplayer server');
+  }
 
   const robotOid = toObjectId(parsed.playerRobotId);
   const robotDoc = robotOid ? await ctx.db.collection('robots').findOne({ _id: robotOid }) : null;
   if (!robotDoc) throw new HttpError(404, 'Robot not found');
+  if (!robotDoc.isPublished && String(robotDoc.ownerId) !== ctx.userId) {
+    throw new HttpError(403, 'Access denied to private robot design');
+  }
 
-  const xpEarned =
-    parsed.winner === 'player' ? (parsed.isMultiplayer ? 260 : 180) : parsed.winner === 'draw' ? 75 : 35;
+  const cappedDurationSec = Math.min(MAX_BATTLE_DURATION_SEC, Math.max(0, parsed.durationSec));
+  const simMinutesDelta = Math.min(MAX_SIMULATION_MINUTES_PER_SUBMISSION, Math.max(0.3, cappedDurationSec / 60));
+  const xpEarned = Math.min(
+    MAX_SINGLE_PLAYER_BATTLE_XP,
+    parsed.winner === 'player' ? 180 : parsed.winner === 'draw' ? 75 : 35
+  );
 
   const now = new Date();
   const battleDoc = {
@@ -230,15 +303,15 @@ export async function handleSubmitBattle(ctx: ApiContext): Promise<Response> {
     playerRobotId: String(robotDoc._id),
     playerRobotName: String(robotDoc.name),
     opponentName: parsed.opponentName,
-    isMultiplayer: parsed.isMultiplayer,
+    isMultiplayer: false,
     roomId: parsed.roomId,
     winner: parsed.winner,
     playerScore: parsed.playerScore,
     opponentScore: parsed.opponentScore,
     playerHealthRemaining: parsed.playerHealthRemaining,
-    durationSec: parsed.durationSec,
+    durationSec: cappedDurationSec,
     xpEarned,
-    logs: parsed.logs,
+    logs: parsed.logs.slice(0, 100),
     createdAt: now,
     updatedAt: now,
   };
@@ -258,7 +331,7 @@ export async function handleSubmitBattle(ctx: ApiContext): Promise<Response> {
 
   const gamification = await awardXpAndCheckProgress(ctx.db, user.id, xpEarned, {
     battleWon: parsed.winner === 'player',
-    simulationMinutesDelta: Math.max(0.3, parsed.durationSec / 60),
+    simulationMinutesDelta: simMinutesDelta,
   });
 
   return jsonResponse(
@@ -271,17 +344,18 @@ export async function handleSubmitBattle(ctx: ApiContext): Promise<Response> {
 }
 
 export async function handleLeaderboards(ctx: ApiContext): Promise<Response> {
-  await ensureStarterSeed(ctx.db);
-  const [userDocs, challengeDocs] = await Promise.all([
-    ctx.db.collection('users').find().sort({ xp: -1 }).limit(100).toArray(),
+  await ensureStarterSeed(ctx.db, ctx.env);
+  const usersCol = ctx.db.collection('users');
+  const [globalDocs, challengeUserDocs, battleUserDocs, challengeDocs] = await Promise.all([
+    usersCol.find().sort({ xp: -1 }).limit(25).toArray(),
+    usersCol.find().sort({ 'stats.challengesCompleted': -1, xp: -1 }).limit(25).toArray(),
+    usersCol.find().sort({ elo: -1, 'stats.battleVictories': -1, xp: -1 }).limit(25).toArray(),
     ctx.db.collection('challengeresults').find({ completed: true }).sort({ efficiencyScore: -1 }).limit(200).toArray(),
   ]);
 
-  const users = userDocs.map((d) => sanitizeUser(mapMongoUser(d)));
-  const global = [...users]
-    .sort((a, b) => b.xp - a.xp)
-    .slice(0, 25)
-    .map((u, i) => ({
+  const global = globalDocs.map((d, i) => {
+    const u = sanitizeUser(mapMongoUser(d));
+    return {
       position: i + 1,
       userId: u.id,
       username: u.username,
@@ -292,12 +366,12 @@ export async function handleLeaderboards(ctx: ApiContext): Promise<Response> {
       challengesCompleted: u.stats.challengesCompleted,
       battleVictories: u.stats.battleVictories,
       bestEfficiency: u.stats.bestEfficiency,
-    }));
+    };
+  });
 
-  const challenge = [...users]
-    .sort((a, b) => b.stats.challengesCompleted - a.stats.challengesCompleted || b.xp - a.xp)
-    .slice(0, 25)
-    .map((u, i) => ({
+  const challenge = challengeUserDocs.map((d, i) => {
+    const u = sanitizeUser(mapMongoUser(d));
+    return {
       position: i + 1,
       userId: u.id,
       username: u.username,
@@ -306,12 +380,12 @@ export async function handleLeaderboards(ctx: ApiContext): Promise<Response> {
       rank: u.rank,
       challengesCompleted: u.stats.challengesCompleted,
       xp: u.xp,
-    }));
+    };
+  });
 
-  const battle = [...users]
-    .sort((a, b) => (b.elo ?? 1000) - (a.elo ?? 1000) || b.stats.battleVictories - a.stats.battleVictories || b.xp - a.xp)
-    .slice(0, 25)
-    .map((u, i) => ({
+  const battle = battleUserDocs.map((d, i) => {
+    const u = sanitizeUser(mapMongoUser(d));
+    return {
       position: i + 1,
       userId: u.id,
       username: u.username,
@@ -321,7 +395,8 @@ export async function handleLeaderboards(ctx: ApiContext): Promise<Response> {
       elo: u.elo ?? 1000,
       battleVictories: u.stats.battleVictories,
       xp: u.xp,
-    }));
+    };
+  });
 
   const bestEff = new Map<string, { username: string; robotName: string; score: number; timeSec: number }>();
   for (const r of challengeDocs) {
@@ -348,25 +423,58 @@ export async function handleLeaderboards(ctx: ApiContext): Promise<Response> {
 export async function handleAssistant(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
   const body = await readJsonBody(ctx.request);
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-  if (!prompt) throw new HttpError(400, 'Prompt is required');
+  const parsed = assistantRequestSchema.parse(body);
 
-  const robotOid = typeof body.robotId === 'string' ? toObjectId(body.robotId) : null;
-  const robotDoc = robotOid ? await ctx.db.collection('robots').findOne({ _id: robotOid }) : null;
-  const robot = robotDoc ? mapMongoRobot(robotDoc) : null;
-  const advice = await generateAssistantAdvice(prompt, robot, ctx.env.GEMINI_API_KEY);
+  const robot = await loadAccessibleRobot(ctx, parsed.robotId);
+  const advice = await generateAssistantAdvice(parsed.prompt, robot, ctx.env.GEMINI_API_KEY, ctx.env.GEMINI_MODELS);
   return jsonResponse(advice);
 }
 
 export async function handleStudioNlToBlocks(ctx: ApiContext): Promise<Response> {
   if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
   const body = await readJsonBody(ctx.request);
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-  if (!prompt) throw new HttpError(400, 'Prompt is required');
+  const parsed = studioNlToBlocksRequestSchema.parse(body);
 
-  const robotOid = typeof body.robotId === 'string' ? toObjectId(body.robotId) : null;
-  const robotDoc = robotOid ? await ctx.db.collection('robots').findOne({ _id: robotOid }) : null;
-  const robot = robotDoc ? mapMongoRobot(robotDoc) : null;
-  const result = await synthesizeStudioStrategy(prompt, robot, ctx.env.GEMINI_API_KEY);
+  const robot = await loadAccessibleRobot(ctx, parsed.robotId);
+  const result = await synthesizeStudioStrategy(parsed.prompt, robot, ctx.env.GEMINI_API_KEY, ctx.env.GEMINI_MODELS);
+  return jsonResponse(result);
+}
+
+export async function handleStudioAnalyze(ctx: ApiContext): Promise<Response> {
+  if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  const body = await readJsonBody(ctx.request);
+  const parsed = studioAnalyzeRequestSchema.parse(body);
+
+  const robot = await loadAccessibleRobot(ctx, parsed.robotId);
+  const result = await analyzeStudioProgram(
+    parsed.code,
+    parsed.warnings,
+    robot,
+    ctx.env.GEMINI_API_KEY,
+    ctx.env.GEMINI_MODELS
+  );
+  return jsonResponse(result);
+}
+
+export async function handleBattleAnalyze(ctx: ApiContext): Promise<Response> {
+  if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  const body = await readJsonBody(ctx.request);
+  const parsed = battleAnalyzeRequestSchema.parse(body);
+
+  const robot = await loadAccessibleRobot(ctx, parsed.robotId);
+  const result = await analyzeBattleOutcome(
+    {
+      winner: parsed.winner,
+      mode: parsed.mode,
+      environment: parsed.environment,
+      playerScore: parsed.playerScore,
+      opponentScore: parsed.opponentScore,
+      opponentName: parsed.opponentName,
+      telemetry: parsed.telemetry,
+      robot,
+    },
+    ctx.env.GEMINI_API_KEY,
+    ctx.env.GEMINI_MODELS
+  );
   return jsonResponse(result);
 }

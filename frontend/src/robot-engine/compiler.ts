@@ -12,11 +12,19 @@ function nextInstId() {
   return `inst_${instCounter}`;
 }
 
-function compileExpression(block: Blockly.Block | null): RobotExpression {
+const MAX_COMPILE_DEPTH = 32;
+
+function clampFinite(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function compileExpression(block: Blockly.Block | null, variables: Set<string>): RobotExpression {
   if (!block) return { kind: 'NUMBER', value: 0 };
   switch (block.type) {
     case 'doombot_number':
-      return { kind: 'NUMBER', value: Number(block.getFieldValue('VALUE') ?? 0) };
+      return { kind: 'NUMBER', value: clampFinite(block.getFieldValue('VALUE'), 0, -100000, 100000) };
     case 'doombot_distance':
       return { kind: 'SENSOR_DISTANCE' };
     case 'doombot_distance_left':
@@ -33,15 +41,18 @@ function compileExpression(block: Blockly.Block | null): RobotExpression {
       return { kind: 'SELF_HP' };
     case 'doombot_arena_center_dist':
       return { kind: 'ARENA_CENTER_DIST' };
-    case 'doombot_get_var':
-      return { kind: 'VAR', name: String(block.getFieldValue('VAR') || 'counter') };
+    case 'doombot_get_var': {
+      const name = String(block.getFieldValue('VAR') || 'counter');
+      variables.add(name);
+      return { kind: 'VAR', name };
+    }
     default:
       return { kind: 'NUMBER', value: 0 };
   }
 }
 
-function compileCondition(block: Blockly.Block | null): RobotCondition {
-  if (!block) return { kind: 'OBSTACLE_DETECTED' };
+function compileCondition(block: Blockly.Block | null, variables: Set<string>, depth = 0): RobotCondition {
+  if (!block || depth > MAX_COMPILE_DEPTH) return { kind: 'OBSTACLE_DETECTED' };
   switch (block.type) {
     case 'doombot_obstacle_detected':
       return { kind: 'OBSTACLE_DETECTED' };
@@ -52,20 +63,20 @@ function compileCondition(block: Blockly.Block | null): RobotCondition {
     case 'doombot_enemy_within':
       return {
         kind: 'ENEMY_WITHIN',
-        distancePx: Math.max(20, Number(block.getFieldValue('DIST') ?? 180)),
+        distancePx: clampFinite(block.getFieldValue('DIST'), 180, 20, 1500),
       };
     case 'doombot_hp_below':
       return {
         kind: 'HP_BELOW',
-        pct: Math.min(99, Math.max(1, Number(block.getFieldValue('PCT') ?? 45))),
+        pct: clampFinite(block.getFieldValue('PCT'), 45, 1, 99),
       };
     case 'doombot_compare': {
       const op = (block.getFieldValue('OP') || 'LT') as 'EQ' | 'NEQ' | 'LT' | 'LTE' | 'GT' | 'GTE';
       return {
         kind: 'COMPARE',
-        left: compileExpression(block.getInputTargetBlock('A')),
+        left: compileExpression(block.getInputTargetBlock('A'), variables),
         op,
-        right: compileExpression(block.getInputTargetBlock('B')),
+        right: compileExpression(block.getInputTargetBlock('B'), variables),
       };
     }
     case 'doombot_logic_op': {
@@ -73,8 +84,8 @@ function compileCondition(block: Blockly.Block | null): RobotCondition {
       return {
         kind: 'LOGIC',
         op,
-        left: compileCondition(block.getInputTargetBlock('A')),
-        right: compileCondition(block.getInputTargetBlock('B')),
+        left: compileCondition(block.getInputTargetBlock('A'), variables, depth + 1),
+        right: compileCondition(block.getInputTargetBlock('B'), variables, depth + 1),
       };
     }
     default:
@@ -82,11 +93,19 @@ function compileCondition(block: Blockly.Block | null): RobotCondition {
   }
 }
 
-function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<string>): RobotInstruction[] {
+function compileStatementChain(
+  startBlock: Blockly.Block | null,
+  variables: Set<string>,
+  depth = 0,
+  visited = new Set<string>()
+): RobotInstruction[] {
+  if (depth > MAX_COMPILE_DEPTH) return [];
   const instructions: RobotInstruction[] = [];
   let cur: Blockly.Block | null = startBlock;
 
   while (cur) {
+    if (visited.has(cur.id)) break;
+    visited.add(cur.id);
     const blockId = cur.id;
     switch (cur.type) {
       case 'doombot_move_forward':
@@ -94,7 +113,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'MOVE_FORWARD',
-          speed: Number(cur.getFieldValue('SPEED') ?? 80),
+          speed: clampFinite(cur.getFieldValue('SPEED'), 80, 0, 100),
         });
         break;
       case 'doombot_move_backward':
@@ -102,7 +121,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'MOVE_BACKWARD',
-          speed: Number(cur.getFieldValue('SPEED') ?? 60),
+          speed: clampFinite(cur.getFieldValue('SPEED'), 60, 0, 100),
         });
         break;
       case 'doombot_turn_left':
@@ -110,7 +129,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'TURN_LEFT',
-          angle: Number(cur.getFieldValue('ANGLE') ?? 45),
+          angle: clampFinite(cur.getFieldValue('ANGLE'), 45, 0, 360),
         });
         break;
       case 'doombot_turn_right':
@@ -118,7 +137,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'TURN_RIGHT',
-          angle: Number(cur.getFieldValue('ANGLE') ?? 45),
+          angle: clampFinite(cur.getFieldValue('ANGLE'), 45, 0, 360),
         });
         break;
       case 'doombot_stop':
@@ -129,7 +148,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'SET_MOTOR_SPEED',
-          speed: Number(cur.getFieldValue('SPEED') ?? 85),
+          speed: clampFinite(cur.getFieldValue('SPEED'), 85, 0, 100),
         });
         break;
       case 'doombot_activate_ability':
@@ -156,7 +175,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'CHASE_ENEMY',
-          speed: Number(cur.getFieldValue('SPEED') ?? 90),
+          speed: clampFinite(cur.getFieldValue('SPEED'), 90, 0, 100),
         });
         break;
       case 'doombot_orbit_enemy':
@@ -178,7 +197,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'WAIT',
-          seconds: Math.max(0.05, Number(cur.getFieldValue('SECONDS') ?? 0.5)),
+          seconds: clampFinite(cur.getFieldValue('SECONDS'), 0.5, 0.05, 30),
         });
         break;
       case 'doombot_if':
@@ -186,8 +205,8 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'IF',
-          condition: compileCondition(cur.getInputTargetBlock('COND')),
-          thenBranch: compileStatementChain(cur.getInputTargetBlock('THEN'), variables),
+          condition: compileCondition(cur.getInputTargetBlock('COND'), variables, depth + 1),
+          thenBranch: compileStatementChain(cur.getInputTargetBlock('THEN'), variables, depth + 1, visited),
         });
         break;
       case 'doombot_if_else':
@@ -195,9 +214,9 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'IF',
-          condition: compileCondition(cur.getInputTargetBlock('COND')),
-          thenBranch: compileStatementChain(cur.getInputTargetBlock('THEN'), variables),
-          elseBranch: compileStatementChain(cur.getInputTargetBlock('ELSE'), variables),
+          condition: compileCondition(cur.getInputTargetBlock('COND'), variables, depth + 1),
+          thenBranch: compileStatementChain(cur.getInputTargetBlock('THEN'), variables, depth + 1, visited),
+          elseBranch: compileStatementChain(cur.getInputTargetBlock('ELSE'), variables, depth + 1, visited),
         });
         break;
       case 'doombot_repeat':
@@ -205,8 +224,8 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'REPEAT',
-          count: Math.max(1, Math.min(200, Number(cur.getFieldValue('COUNT') ?? 4))),
-          body: compileStatementChain(cur.getInputTargetBlock('DO'), variables),
+          count: Math.round(clampFinite(cur.getFieldValue('COUNT'), 4, 1, 200)),
+          body: compileStatementChain(cur.getInputTargetBlock('DO'), variables, depth + 1, visited),
         });
         break;
       case 'doombot_forever':
@@ -214,7 +233,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           id: nextInstId(),
           blockId,
           type: 'FOREVER',
-          body: compileStatementChain(cur.getInputTargetBlock('DO'), variables),
+          body: compileStatementChain(cur.getInputTargetBlock('DO'), variables, depth + 1, visited),
         });
         break;
       case 'doombot_set_var': {
@@ -225,7 +244,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           blockId,
           type: 'SET_VAR',
           name,
-          value: compileExpression(cur.getInputTargetBlock('VALUE')),
+          value: compileExpression(cur.getInputTargetBlock('VALUE'), variables),
         });
         break;
       }
@@ -237,7 +256,7 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
           blockId,
           type: 'CHANGE_VAR',
           name,
-          delta: compileExpression(cur.getInputTargetBlock('DELTA')),
+          delta: compileExpression(cur.getInputTargetBlock('DELTA'), variables),
         });
         break;
       }
@@ -252,6 +271,11 @@ function compileStatementChain(startBlock: Blockly.Block | null, variables: Set<
 function hasForeverLoop(list: RobotInstruction[]): boolean {
   for (const inst of list) {
     if (inst.type === 'FOREVER') return true;
+    if (inst.type === 'REPEAT' && hasForeverLoop(inst.body)) return true;
+    if (inst.type === 'IF') {
+      if (hasForeverLoop(inst.thenBranch)) return true;
+      if (inst.elseBranch && hasForeverLoop(inst.elseBranch)) return true;
+    }
   }
   return false;
 }

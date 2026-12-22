@@ -2,15 +2,57 @@ import {
   ARENA_HEIGHT,
   ARENA_WALL_MARGIN,
   ARENA_WIDTH,
+  ArenaIcePoolSpec,
+  ArenaMagnetPylonSpec,
   ArenaPadSpec,
   ArenaPillarSpec,
   BOT_COLLISION_DIAMETER,
+  BOT_COLLISION_RADIUS,
   getEnvCargoPods,
   getEnvIcePools,
   getEnvMagnetPylons,
 } from '../constants/arena';
 import { ArenaEnvironmentId, ArenaLayoutPreset, BattleMode, EnvBreakableBarrierSnapshot, EnvPressurePlateSnapshot } from '../types';
 import { AbilitySpec } from './battleHelpers';
+
+const icePoolCache = new Map<string, readonly ArenaIcePoolSpec[]>();
+const magnetPylonCache = new Map<string, readonly ArenaMagnetPylonSpec[]>();
+
+function getCachedIcePools(env: ArenaEnvironmentId, mode: BattleMode): readonly ArenaIcePoolSpec[] {
+  const key = `${env}|${mode}`;
+  let cached = icePoolCache.get(key);
+  if (!cached) {
+    cached = getEnvIcePools(env, mode);
+    icePoolCache.set(key, cached);
+  }
+  return cached;
+}
+
+function getCachedMagnetPylons(
+  env: ArenaEnvironmentId,
+  mode: BattleMode,
+  layout: ArenaLayoutPreset
+): readonly ArenaMagnetPylonSpec[] {
+  const key = `${env}|${mode}|${layout}`;
+  let cached = magnetPylonCache.get(key);
+  if (!cached) {
+    cached = getEnvMagnetPylons(env, mode, layout);
+    magnetPylonCache.set(key, cached);
+  }
+  return cached;
+}
+
+function clampBotToArena(b: Pick<KinematicBotState, 'x' | 'y'>): void {
+  if (b.x < ARENA_WALL_MARGIN) b.x = ARENA_WALL_MARGIN;
+  else if (b.x > ARENA_WIDTH - ARENA_WALL_MARGIN) b.x = ARENA_WIDTH - ARENA_WALL_MARGIN;
+  if (b.y < ARENA_WALL_MARGIN) b.y = ARENA_WALL_MARGIN;
+  else if (b.y > ARENA_HEIGHT - ARENA_WALL_MARGIN) b.y = ARENA_HEIGHT - ARENA_WALL_MARGIN;
+}
+
+function safeArmorFactor(durabilityStat: number, scale: number, minFactor = 0.45): number {
+  const d = Number.isFinite(durabilityStat) ? Math.max(0, Math.min(100, durabilityStat)) : 50;
+  return Math.max(minFactor, 1 - d * scale);
+}
 
 export interface KinematicBotState {
   x: number;
@@ -56,8 +98,11 @@ export function clampAngleDelta(currentDeg: number, targetDeg: number, maxStepDe
   let diff = (targetDeg - currentDeg) % 360;
   if (diff > 180) diff -= 360;
   if (diff < -180) diff += 360;
-  if (Math.abs(diff) <= maxStepDeg) return targetDeg;
-  return currentDeg + Math.sign(diff) * maxStepDeg;
+  const next = Math.abs(diff) <= maxStepDeg ? targetDeg : currentDeg + Math.sign(diff) * maxStepDeg;
+  let wrapped = next % 360;
+  if (wrapped > 180) wrapped -= 360;
+  if (wrapped < -180) wrapped += 360;
+  return wrapped;
 }
 
 export function segmentBlockedByPillar(
@@ -125,7 +170,7 @@ export function integrateBotKinematics(
   const inCryoPool =
     env === 'cryo_vault' &&
     Boolean(envCtx) &&
-    getEnvIcePools('cryo_vault', envCtx!.mode).some((pool) => Math.hypot(b.x - pool.x, b.y - pool.y) <= pool.r);
+    getCachedIcePools('cryo_vault', envCtx!.mode).some((pool) => Math.hypot(b.x - pool.x, b.y - pool.y) <= pool.r);
 
   if (inCryoPool) mult *= 1.12;
 
@@ -165,7 +210,7 @@ export function integrateBotKinematics(
 
   // Orbital Deck Magnetic Tether Pylons: smooth inward pull + tangential slingshot
   if (env === 'orbital_deck' && envCtx) {
-    const magPylons = getEnvMagnetPylons('orbital_deck', envCtx.mode, envCtx.layout);
+    const magPylons = getCachedMagnetPylons('orbital_deck', envCtx.mode, envCtx.layout);
     for (const mag of magPylons) {
       const mdx = mag.x - b.x;
       const mdy = mag.y - b.y;
@@ -179,10 +224,10 @@ export function integrateBotKinematics(
         b.vy += (ny * 145 + nx * mag.polarity * 115) * strength * massScale * dt;
       }
       // Solid pylon core collision
-      const coreMinR = mag.coreRadius + 22;
-      if (mdist < coreMinR && mdist > 0.01) {
-        const nx = -mdx / mdist;
-        const ny = -mdy / mdist;
+      const coreMinR = mag.coreRadius + BOT_COLLISION_RADIUS;
+      if (mdist < coreMinR) {
+        const nx = mdist > 0.01 ? -mdx / mdist : 1;
+        const ny = mdist > 0.01 ? -mdy / mdist : 0;
         b.x = mag.x + nx * coreMinR;
         b.y = mag.y + ny * coreMinR;
         const vn = b.vx * nx + b.vy * ny;
@@ -234,12 +279,22 @@ export function integrateBotKinematics(
   b.y = nextY;
 
   let wallSlamDmg = 0;
-  if ((b.knockbackLockSec > 0 || wallImpactSpeed > 185) && b.wallSlamCooldownSec <= 0) {
+  if (
+    wallImpactSpeed >= 20 &&
+    (b.knockbackLockSec > 0 || wallImpactSpeed > 185) &&
+    b.wallSlamCooldownSec <= 0
+  ) {
     const slamEdge = minBound + 8;
     if (b.x <= slamEdge || b.x >= ARENA_WIDTH - slamEdge || b.y <= slamEdge || b.y >= ARENA_HEIGHT - slamEdge) {
       b.wallSlamCooldownSec = 0.7;
-      wallSlamDmg = Math.max(5, Math.min(14, Math.round(5 + wallImpactSpeed * 0.025)));
-      b.hp = Math.max(0, b.hp - wallSlamDmg);
+      const isParrying = b.ability.type === 'kinetic_brace' && b.parryWindowSec > 0;
+      if (!isParrying) {
+        const armorFactor = safeArmorFactor(b.durabilityStat, 0.004, 0.45);
+        let dmg = (5 + wallImpactSpeed * 0.025) * armorFactor;
+        if (b.ability.type === 'kinetic_brace' && b.abilityActiveSec > 0) dmg *= 0.5;
+        wallSlamDmg = Math.max(2, Math.min(14, Math.round(dmg)));
+        b.hp = Math.max(0, b.hp - wallSlamDmg);
+      }
     }
   }
 
@@ -247,10 +302,10 @@ export function integrateBotKinematics(
     const pdx = b.x - pil.x;
     const pdy = b.y - pil.y;
     const pdist = Math.hypot(pdx, pdy);
-    const minR = pil.r + 22;
-    if (pdist < minR && pdist > 0.01) {
-      const nx = pdx / pdist;
-      const ny = pdy / pdist;
+    const minR = pil.r + BOT_COLLISION_RADIUS;
+    if (pdist < minR) {
+      const nx = pdist > 0.01 ? pdx / pdist : 1;
+      const ny = pdist > 0.01 ? pdy / pdist : 0;
       b.x = pil.x + nx * minR;
       b.y = pil.y + ny * minR;
       const vn = b.vx * nx + b.vy * ny;
@@ -260,8 +315,9 @@ export function integrateBotKinematics(
         b.vy -= restitution * vn * ny;
         b.angularVel += (b.vx * -ny + b.vy * nx) * 0.16;
       } else {
-        b.vx += nx * 45;
-        b.vy += ny * 45;
+        // Calibrated for 20Hz baseline (45 px/s at dt=0.05 -> 900 px/s^2)
+        b.vx += nx * 900 * dt;
+        b.vy += ny * 900 * dt;
       }
     }
   }
@@ -273,10 +329,10 @@ export function integrateBotKinematics(
       const pdx = b.x - bar.x;
       const pdy = b.y - bar.y;
       const pdist = Math.hypot(pdx, pdy);
-      const minR = bar.r + 22;
-      if (pdist < minR && pdist > 0.01) {
-        const nx = pdx / pdist;
-        const ny = pdy / pdist;
+      const minR = bar.r + BOT_COLLISION_RADIUS;
+      if (pdist < minR) {
+        const nx = pdist > 0.01 ? pdx / pdist : 1;
+        const ny = pdist > 0.01 ? pdy / pdist : 0;
         b.x = bar.x + nx * minR;
         b.y = bar.y + ny * minR;
         const vn = b.vx * nx + b.vy * ny;
@@ -300,10 +356,10 @@ export function integrateBotKinematics(
       const pdx = b.x - pod.x;
       const pdy = b.y - pod.y;
       const pdist = Math.hypot(pdx, pdy);
-      const minR = pod.r + 22;
-      if (pdist < minR && pdist > 0.01) {
-        const nx = pdx / pdist;
-        const ny = pdy / pdist;
+      const minR = pod.r + BOT_COLLISION_RADIUS;
+      if (pdist < minR) {
+        const nx = pdist > 0.01 ? pdx / pdist : 1;
+        const ny = pdist > 0.01 ? pdy / pdist : 0;
         b.x = pod.x + nx * minR;
         b.y = pod.y + ny * minR;
         const rvn = (b.vx - pod.vx) * nx + (b.vy - pod.vy) * ny;
@@ -316,12 +372,16 @@ export function integrateBotKinematics(
     }
   }
 
+  // Re-clamp inside arena wall bounds after obstacle pushouts
+  clampBotToArena(b);
+
   for (const pad of pads) {
     if (Math.hypot(b.x - pad.x, b.y - pad.y) <= pad.r + 14) {
       if (pad.kind === 'boost') {
         b.energy = Math.min(100, b.energy + 10 * dt);
-        b.vx += Math.cos(rad) * 32;
-        b.vy += Math.sin(rad) * 32;
+        // Calibrated for 20Hz baseline (32 px/s at dt=0.05 -> 640 px/s^2)
+        b.vx += Math.cos(rad) * 640 * dt;
+        b.vy += Math.sin(rad) * 640 * dt;
       } else {
         b.energy = Math.max(0, b.energy - 14 * dt);
         b.empSlowSec = Math.max(b.empSlowSec, 0.25);
@@ -354,13 +414,17 @@ export function stepPressurePlates(
         const hits: { botIndex: number; dmg: number }[] = [];
         for (let bi = 0; bi < bots.length; bi++) {
           const tgt = bots[bi];
+          if (tgt.hp <= 0) continue;
           const dist = Math.hypot(tgt.x - pl.x, tgt.y - pl.y);
           if (dist <= pl.r + 54) {
-            const dmg = Math.round(12 * (1 - tgt.durabilityStat * 0.0025));
+            const armorFactor = safeArmorFactor(tgt.durabilityStat, 0.0025, 0.45);
+            const dmg = Math.max(1, Math.round(12 * armorFactor));
             tgt.hp = Math.max(0, tgt.hp - dmg);
-            const ang = Math.atan2(tgt.y - pl.y, tgt.x - pl.x);
-            tgt.vx = Math.cos(ang) * 290;
-            tgt.vy = Math.sin(ang) * 290;
+            const nx = dist > 0.01 ? (tgt.x - pl.x) / dist : 1;
+            const ny = dist > 0.01 ? (tgt.y - pl.y) / dist : 0;
+            const massScale = Math.max(0.5, Math.min(1.4, 22 / Math.max(14, tgt.weightStat)));
+            tgt.vx = nx * 290 * massScale;
+            tgt.vy = ny * 290 * massScale;
             tgt.knockbackLockSec = 0.25;
             hits.push({ botIndex: bi, dmg });
           }
@@ -368,7 +432,7 @@ export function stepPressurePlates(
         triggeredPlates.push({ plate: pl, hits });
       }
     } else if (pl.cooldownSec <= 0) {
-      const stepped = bots.some((b) => Math.hypot(b.x - pl.x, b.y - pl.y) <= pl.r + 16);
+      const stepped = bots.some((b) => b.hp > 0 && Math.hypot(b.x - pl.x, b.y - pl.y) <= pl.r + 16);
       if (stepped) {
         pl.armingSec = 0.65;
         armedPlates.push(pl);
@@ -396,12 +460,12 @@ export function resolveBotToBotCollision(
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
   const dist = Math.hypot(dx, dy);
-  if (dist >= BOT_COLLISION_DIAMETER || dist <= 0.01) {
+  if (dist >= BOT_COLLISION_DIAMETER) {
     return { collided: false, damaged: false, relSpd: 0, dmgToP1: 0, dmgToP2: 0, p1Parried: false, p2Parried: false };
   }
 
-  const nx = dx / dist;
-  const ny = dy / dist;
+  const nx = dist > 0.01 ? dx / dist : 1;
+  const ny = dist > 0.01 ? dy / dist : 0;
   const overlap = BOT_COLLISION_DIAMETER - dist;
   const m1 = Math.max(12, p1.weightStat + (p1.ability.type === 'kinetic_brace' && p1.abilityActiveSec > 0 ? 18 : 0));
   const m2 = Math.max(12, p2.weightStat + (p2.ability.type === 'kinetic_brace' && p2.abilityActiveSec > 0 ? 18 : 0));
@@ -412,6 +476,8 @@ export function resolveBotToBotCollision(
   p1.y -= ny * (overlap * (invM1 / invSum) + 2);
   p2.x += nx * (overlap * (invM2 / invSum) + 2);
   p2.y += ny * (overlap * (invM2 / invSum) + 2);
+  clampBotToArena(p1);
+  clampBotToArena(p2);
 
   const rvx = p2.vx - p1.vx;
   const rvy = p2.vy - p1.vy;
@@ -438,28 +504,30 @@ export function resolveBotToBotCollision(
   const p1Dot = Math.cos((p1.angle * Math.PI) / 180) * nx + Math.sin((p1.angle * Math.PI) / 180) * ny;
   const p2Dot = Math.cos((p2.angle * Math.PI) / 180) * -nx + Math.sin((p2.angle * Math.PI) / 180) * -ny;
 
-  let dmgToP2 = (9 + Math.max(0, p1Dot) * 5 + (m1 - m2) * 0.14) * speedMult * (1 - p2.durabilityStat * 0.0045);
-  let dmgToP1 = (9 + Math.max(0, p2Dot) * 5 + (m2 - m1) * 0.14) * speedMult * (1 - p1.durabilityStat * 0.0045);
+  let dmgToP2 = (9 + Math.max(0, p1Dot) * 5 + (m1 - m2) * 0.14) * speedMult * safeArmorFactor(p2.durabilityStat, 0.0045, 0.45);
+  let dmgToP1 = (9 + Math.max(0, p2Dot) * 5 + (m2 - m1) * 0.14) * speedMult * safeArmorFactor(p1.durabilityStat, 0.0045, 0.45);
 
   if (p1.hasFrontArmor && p1Dot > 0.35) dmgToP1 *= 0.72;
   if (p2.hasFrontArmor && p2Dot > 0.35) dmgToP2 *= 0.72;
 
+  const p1ParryActive = p1.ability.type === 'kinetic_brace' && p1.parryWindowSec > 0;
+  const p2ParryActive = p2.ability.type === 'kinetic_brace' && p2.parryWindowSec > 0;
   let p1Parried = false;
   let p2Parried = false;
 
   if (p1.ability.type === 'kinetic_brace' && p1.abilityActiveSec > 0) {
-    p1Parried = p1.parryWindowSec > 0;
+    p1Parried = p1ParryActive;
     dmgToP1 *= p1Parried ? 0 : 0.45;
     dmgToP2 *= p1Parried ? 1.55 : 1.25;
   }
   if (p2.ability.type === 'kinetic_brace' && p2.abilityActiveSec > 0) {
-    p2Parried = p2.parryWindowSec > 0;
+    p2Parried = p2ParryActive;
     dmgToP2 *= p2Parried ? 0 : 0.45;
     dmgToP1 *= p2Parried ? 1.55 : 1.25;
   }
 
-  dmgToP1 = p1.parryWindowSec > 0 ? 0 : Math.max(2, dmgToP1);
-  dmgToP2 = p2.parryWindowSec > 0 ? 0 : Math.max(2, dmgToP2);
+  dmgToP1 = p1ParryActive ? 0 : Math.max(2, dmgToP1);
+  dmgToP2 = p2ParryActive ? 0 : Math.max(2, dmgToP2);
   p1.hp = Math.max(0, p1.hp - dmgToP1);
   p2.hp = Math.max(0, p2.hp - dmgToP2);
   p1.knockbackLockSec = 0.2;

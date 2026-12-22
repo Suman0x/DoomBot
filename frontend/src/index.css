@@ -2,8 +2,18 @@
 @custom-variant dark (&:where(:not(.light), :not(.light) *));
 @custom-variant light (&:where(.light, .light *));
 
+@theme {
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 :root {
   color-scheme: dark;
+
+  /* Typography System */
+  --font-family-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family-display: 'Space Grotesk', 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-family-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Unified Radius Scale */
   --radius-card: 16px;
@@ -72,11 +82,11 @@
 html.light {
   color-scheme: light;
 
-  /* Crisp Solid Daylight Engineering Theme (High Contrast, Zero Glass) */
-  --bg-main: #EEF2F7;
-  --bg-secondary: #E2E8F0;
+  /* Crisp Solid Daylight Engineering Theme (High Contrast, Clear Hierarchy) */
+  --bg-main: #EBF0F6;
+  --bg-secondary: #DCE4EE;
   --bg-panel: #FFFFFF;
-  --bg-elevated: #F8FAFC;
+  --bg-elevated: #F1F5F9;
   --bg-pill: #FFFFFF;
 
   --pill-active-bg: #0F172A;
@@ -86,44 +96,152 @@ html.light {
   --squircle-bg: #0F172A;
   --squircle-fg: #FFFFFF;
 
-  --accent-primary: #0F172A;
-  --accent-secondary: #1D4ED8;
-  --accent-lime: #365314;
-  --accent-cyan: #0E7490;
-  --accent-amber: #92400E;
-  --accent-combat: #991B1B;
+  --accent-primary: #1D4ED8;
+  --accent-cobalt: #0B4EFF;
+  --accent-secondary: #2563EB;
+  --accent-lime: #15803D;
+  --accent-cyan: #0369A1;
+  --accent-amber: #B45309;
+  --accent-peach: #C2410C;
+  --accent-combat: #B91C1C;
 
-  --tone-lime: #365314;
-  --tone-blue: #1E40AF;
-  --tone-cyan: #0E7490;
+  /* WCAG AA/AAA Semantic Text Tokens on Light Surfaces */
+  --tone-lime: #15803D;
+  --tone-blue: #1D4ED8;
+  --tone-cyan: #0369A1;
   --tone-amber: #92400E;
+  --tone-peach: #C2410C;
   --tone-green: #166534;
-  --tone-red: #991B1B;
+  --tone-red: #B91C1C;
 
   --card-lavender-bg: #E0E7FF;
-  --card-lavender-border: #A5B4FC;
+  --card-lavender-border: #818CF8;
   --card-sky-bg: #DBEAFE;
-  --card-sky-border: #93C5FD;
+  --card-sky-border: #60A5FA;
   --card-mint-bg: #DCFCE7;
-  --card-mint-border: #86EFAC;
+  --card-mint-border: #4ADE80;
   --pastel-fg: #0F172A;
   --pastel-muted: #334155;
 
-  --text-primary: #0F172A;
+  --text-primary: #0B1220;
   --text-secondary: #334155;
-  --border-subtle: #CBD5E1;
-  --border-strong: #94A3B8;
-  --panel-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.14);
+  --border-subtle: #C2CEDD;
+  --border-strong: #8FA1B8;
+  --panel-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px -10px rgba(15, 23, 42, 0.14);
   --shadow-card: var(--panel-shadow);
 
   --status-success: #15803D;
   --status-warning: #B45309;
   --status-error: #B91C1C;
 
-  --ink: #0f1b24;
-  --paper: #ffffff;
-  --mist: #f6f6f6;
-  --ghost: #e8e8e8;
+  --ink: #0B1220;
+  --paper: #FFFFFF;
+  --mist: #F1F5F9;
+  --ghost: #CBD5E1;
+}
+
+/* Enhanced High-Contrast Mode (optional from Settings) */
+html.light[data-contrast='high'] {
+  --bg-main: #E6ECF4;
+  --bg-secondary: #D4DEE9;
+  --bg-elevated: #EDF2F8;
+  --text-primary: #050911;
+  --text-secondary: #1E293B;
+  --border-subtle: #94A3B8;
+  --border-strong: #64748B;
+}
+
+html:not(.light)[data-contrast='high'] {
+  --text-secondary: #B4B4BF;
+  --border-subtle: #32323D;
+  --border-strong: #4B4B59;
+}
+
+/* Explicit Motion Override from Settings */
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Light-Mode Readability Safeguards for Dark-Palette Accent Utilities
+   (keeps elements inside explicit dark surfaces like hero overlays & 3D canvases crisp) */
+html.light .text-\[\#6CE99E\] { color: #15803D !important; }
+html.light .text-\[\#4ADE80\] { color: #15803D !important; }
+html.light .text-\[\#A3E635\] { color: #3F6212 !important; }
+html.light .text-\[\#FBE178\] { color: #92400E !important; }
+html.light .text-\[\#FACC15\] { color: #92400E !important; }
+html.light .text-\[\#FDE047\] { color: #854D0E !important; }
+html.light .text-\[\#8FAFFF\] { color: #1D4ED8 !important; }
+html.light .text-\[\#60A5FA\] { color: #1D4ED8 !important; }
+html.light .text-\[\#38BDF8\] { color: #0369A1 !important; }
+html.light .text-\[\#648CFF\] { color: #1D4ED8 !important; }
+html.light .text-\[\#F08078\] { color: #B91C1C !important; }
+html.light .text-\[\#ED6A60\] { color: #B91C1C !important; }
+html.light .text-\[\#F39A6F\] { color: #C2410C !important; }
+html.light .text-\[\#C084FC\] { color: #6D28D9 !important; }
+
+/* Preserve vivid colors when explicitly placed inside dark media/arena overlays */
+html.light .dark-surface .text-\[\#6CE99E\] { color: #6CE99E !important; }
+html.light .dark-surface .text-\[\#4ADE80\] { color: #4ADE80 !important; }
+html.light .dark-surface .text-\[\#FBE178\] { color: #FBE178 !important; }
+html.light .dark-surface .text-\[\#8FAFFF\] { color: #8FAFFF !important; }
+html.light .dark-surface .text-\[\#60A5FA\] { color: #60A5FA !important; }
+html.light .dark-surface .text-\[\#648CFF\] { color: #648CFF !important; }
+html.light .dark-surface .text-\[\#F08078\] { color: #F08078 !important; }
+html.light .dark-surface .text-\[\#ED6A60\] { color: #ED6A60 !important; }
+
+/* Light-mode surface contrast refinements */
+html.light .glass-pill {
+  background-color: #FFFFFF;
+  border-color: var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px -8px rgba(15, 23, 42, 0.14);
+}
+html.light .hud-panel {
+  background-color: #FFFFFF;
+  border-color: var(--border-strong);
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+html.light .border-white\/5,
+html.light .border-white\/10,
+html.light .border-white\/15,
+html.light .border-white\/20 {
+  border-color: var(--border-subtle);
+}
+html.light .bg-white\/5,
+html.light .bg-white\/\[0\.02\],
+html.light .bg-white\/\[0\.03\],
+html.light .bg-white\/\[0\.04\] {
+  background-color: rgba(15, 23, 42, 0.04);
+}
+html.light .hover\:bg-white\/5:hover,
+html.light .hover\:bg-white\/10:hover {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+html.light input,
+html.light textarea,
+html.light select {
+  color: var(--text-primary);
+}
+html.light ::placeholder {
+  color: #64748B;
+}
+html.light .blocklyToolboxDiv {
+  border-right-color: var(--border-strong) !important;
+}
+html.light .blocklySvg {
+  background-color: #F4F7FB !important;
+}
+html.light .blocklyMainBackground {
+  stroke: #CBD5E1 !important;
+}
+html.light .engineering-grid {
+  background-image:
+    linear-gradient(to right, rgba(71, 85, 105, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(71, 85, 105, 0.11) 1px, transparent 1px);
 }
 
 * {
@@ -131,14 +249,20 @@ html.light {
   border-color: var(--border-subtle);
 }
 
+@layer base {
+  .lucide {
+    stroke-width: 1.75;
+  }
+}
+
 body {
   margin: 0;
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   font-weight: 400;
   line-height: 1.55;
-  letter-spacing: -0.006em;
-  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  letter-spacing: -0.011em;
+  font-optical-sizing: auto;
   text-rendering: optimizeLegibility;
   background-color: var(--bg-main);
   color: var(--text-primary);
@@ -189,14 +313,14 @@ h4 {
 }
 
 .font-display {
-  font-family: 'Space Grotesk', 'Outfit', 'Plus Jakarta Sans', sans-serif;
-  letter-spacing: -0.02em;
+  font-family: var(--font-family-display);
+  letter-spacing: -0.025em;
 }
 
 .font-mono-tech {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {
@@ -282,7 +406,8 @@ html.light .engineering-grid {
 }
 
 .font-poster {
-  font-family: 'Barlow Condensed', 'Space Grotesk', system-ui, sans-serif;
+  font-family: var(--font-family-display);
+  letter-spacing: -0.025em;
 }
 
 /* DESIGN.md Tokens & Progressive Scroll-Reveal */
@@ -293,7 +418,7 @@ html.light .engineering-grid {
   --ghost: #24242b;
   --sky-400: #648cff;
   --sky-300: #8fafff;
-  --font-bai: 'Bai Jamjuree', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-bai: var(--font-family-sans);
   --design-inset: clamp(16px, 2.8vw, 40px);
   --design-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -431,4 +556,8 @@ html.light ::-webkit-scrollbar-thumb:hover {
 .blocklyFlyoutBackground {
   fill: var(--bg-panel) !important;
   fill-opacity: 1 !important;
+}
+.blocklyText,
+.blocklyTreeLabel {
+  font-family: var(--font-family-sans) !important;
 }

@@ -59,17 +59,26 @@ export async function submitChallengeResult(req: AuthRequest, res: Response, nex
 
     const robot = await dataStore.findRobotById(parsed.robotId);
     if (!robot) return res.status(404).json({ message: 'Robot not found' });
+    if (!robot.isPublished && robot.ownerId !== req.userId) {
+      return res.status(403).json({ message: 'Access denied to private robot design' });
+    }
+
+    const timeSec = Math.min(600, Math.max(0.5, Number.isFinite(parsed.timeSec) ? parsed.timeSec : 1));
+    const distancePx = Math.min(100000, Math.max(0, Number.isFinite(parsed.distancePx) ? parsed.distancePx : 0));
+    const collisions = Math.min(1000, Math.max(0, Number.isFinite(parsed.collisions) ? Math.round(parsed.collisions) : 0));
+    const batteryUsedPct = Math.min(100, Math.max(0, Number.isFinite(parsed.batteryUsedPct) ? parsed.batteryUsedPct : 0));
+    const efficiencyScore = Math.min(100, Math.max(0, Number.isFinite(parsed.efficiencyScore) ? Math.round(parsed.efficiencyScore) : 0));
 
     const suggestions: string[] = [];
-    if (parsed.collisions > 2) {
+    if (collisions > 2) {
       suggestions.push('High collision count detected. Add an Ultrasonic sensor or increase turn angles.');
     }
-    if (parsed.batteryUsedPct > 55) {
+    if (batteryUsedPct > 55) {
       suggestions.push('Battery drain is elevated. Mount a LiPo 6S Power Pack or lower motor speed slightly.');
     }
     if (!parsed.completed) {
       suggestions.push(challenge.recommendedProgramHint);
-    } else if (parsed.efficiencyScore >= 85) {
+    } else if (efficiencyScore >= 85) {
       suggestions.push('Outstanding precision and energy efficiency.');
     } else {
       suggestions.push('Challenge cleared! Tuning turn timings and weight can push efficiency above 85.');
@@ -77,9 +86,13 @@ export async function submitChallengeResult(req: AuthRequest, res: Response, nex
 
     const previousResults = await dataStore.listChallengeResultsByUser(req.userId);
     const alreadyCleared = previousResults.some((r) => r.challengeId === challenge.id && r.completed);
-    const xpEarned = parsed.completed
-      ? Math.round((alreadyCleared ? challenge.xpReward * 0.35 : challenge.xpReward) + parsed.efficiencyScore * 0.4)
+    const dayAgoMs = Date.now() - 24 * 60 * 60 * 1000;
+    const recentSubmissionsToday = previousResults.filter((r) => Date.parse(r.createdAt) >= dayAgoMs).length;
+    const xpCapped = recentSubmissionsToday >= 30;
+    const rawXp = parsed.completed
+      ? Math.round((alreadyCleared ? challenge.xpReward * 0.35 : challenge.xpReward) + efficiencyScore * 0.4)
       : 15;
+    const xpEarned = xpCapped && alreadyCleared ? 0 : rawXp;
 
     const record = await dataStore.saveChallengeResult({
       userId: user.id,
@@ -88,11 +101,11 @@ export async function submitChallengeResult(req: AuthRequest, res: Response, nex
       robotName: robot.name,
       challengeId: challenge.id,
       completed: parsed.completed,
-      timeSec: parsed.timeSec,
-      distancePx: parsed.distancePx,
-      collisions: parsed.collisions,
-      batteryUsedPct: parsed.batteryUsedPct,
-      efficiencyScore: parsed.efficiencyScore,
+      timeSec,
+      distancePx,
+      collisions,
+      batteryUsedPct,
+      efficiencyScore,
       xpEarned,
       suggestions,
     });
@@ -101,15 +114,15 @@ export async function submitChallengeResult(req: AuthRequest, res: Response, nex
       await dataStore.addActivity(user.id, {
         type: 'challenge_completed',
         title: `Cleared ${challenge.title}`,
-        subtitle: `${parsed.timeSec.toFixed(1)}s • Efficiency ${parsed.efficiencyScore}/100`,
+        subtitle: `${timeSec.toFixed(1)}s • Efficiency ${efficiencyScore}/100`,
         xp: xpEarned,
       });
     }
 
     const gamification = await awardXpAndCheckProgress(user.id, xpEarned, {
       challengeCompleted: parsed.completed,
-      efficiencyScore: parsed.completed ? parsed.efficiencyScore : undefined,
-      simulationMinutesDelta: Math.max(0.2, parsed.timeSec / 60),
+      efficiencyScore: parsed.completed ? efficiencyScore : undefined,
+      simulationMinutesDelta: Math.min(10, Math.max(0.2, timeSec / 60)),
     });
 
     res.status(201).json({ result: record, gamification });

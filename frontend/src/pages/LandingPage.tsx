@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AnimatePresence,
@@ -33,8 +33,14 @@ import {
 } from '@doombot/shared';
 import { DoomBotEmblem, DoomBotWordmark } from '../components/DoomBotWordmark';
 import { LandingFeatureCard } from '../components/LandingFeatureCard';
-import { IsometricBattleDiorama, CombatMoveTrigger } from '../components/IsometricBattleDiorama';
-import { Robot3DViewport } from '../components/Robot3DViewport';
+import type { CombatMoveTrigger } from '../components/IsometricBattleDiorama';
+
+const IsometricBattleDiorama = React.lazy(() =>
+  import('../components/IsometricBattleDiorama').then((m) => ({ default: m.IsometricBattleDiorama }))
+);
+const Robot3DViewport = React.lazy(() =>
+  import('../components/Robot3DViewport').then((m) => ({ default: m.Robot3DViewport }))
+);
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
 import { getChamferedClipPath, getHeroClipPath } from '../lib/heroPath';
@@ -507,7 +513,7 @@ export const LandingPage: React.FC = () => {
                   aria-expanded={menuOpen}
                   aria-controls="landing-nav-drawer"
                   onClick={() => setMenuOpen((v) => !v)}
-                  className="w-14 h-14 bg-[#FFFFFF] dark:bg-[#131317] dark:border dark:border-[#202026] flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-[1.04] focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3"
+                  className="w-14 h-14 bg-[#FFFFFF] border border-[#CBD5E1] shadow-md dark:bg-[#131317] dark:border-[#202026] flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-[1.04] focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3"
                   style={{ clipPath: menuClip }}
                 >
                   <span className="relative w-5 h-4 flex flex-col justify-between">
@@ -639,7 +645,7 @@ export const LandingPage: React.FC = () => {
               style={prefersReduced ? undefined : { y: wordmarkY }}
               className="absolute inset-x-0 top-[34%] sm:top-[31%] -translate-y-1/2 px-6 flex flex-col items-center pointer-events-none"
             >
-              <h1 className="w-[82%] sm:w-[59%] max-w-[820px]">
+              <h1 className="w-[78%] sm:w-[46%] max-w-[540px]">
                 <DoomBotWordmark animated={!prefersReduced} />
               </h1>
               <motion.p
@@ -711,7 +717,7 @@ export const LandingPage: React.FC = () => {
             Join the arena
           </motion.p>
 
-          <h2 className="text-center font-bold uppercase leading-none tracking-[-0.01em] max-w-[13em] mx-auto text-[clamp(36px,5.6vw,88px)]">
+          <h2 className="font-display text-center font-bold uppercase leading-none tracking-[-0.025em] max-w-[13em] mx-auto text-[clamp(36px,5.6vw,88px)]">
             {REVEAL_LINES.map((line, lIdx) => (
               <span key={lIdx} className="block">
                 {line.map((word) => {
@@ -757,7 +763,7 @@ export const LandingPage: React.FC = () => {
             <div>
               <p className="text-[14px] font-medium text-[#0F1B24]/70 dark:text-[#648CFF] mb-2">Live combat physics</p>
               <MaskedHeading>
-                <h2 className="text-[36px] sm:text-[52px] font-bold uppercase leading-none tracking-[-0.01em] text-[#0F1B24] dark:text-[#FFFFFF]">
+                <h2 className="font-display text-[36px] sm:text-[52px] font-bold uppercase leading-none tracking-[-0.025em] text-[#0F1B24] dark:text-[#FFFFFF]">
                   TEST EVERY WEAPON LIVE
                 </h2>
               </MaskedHeading>
@@ -767,21 +773,21 @@ export const LandingPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setMoveTrigger({ id: Date.now(), move: 'saw' })}
-                className="px-4 py-2.5 rounded-[10px] bg-[#F6F6F6] hover:bg-[#0F1B24] text-[#0F1B24] hover:text-white dark:bg-[#131317] dark:text-[#FFFFFF] dark:border dark:border-[#202026] dark:hover:bg-[#FFFFFF] dark:hover:text-[#09090B] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
+                className="px-4 py-2.5 rounded-[10px] bg-[#F1F5F9] hover:bg-[#0F1B24] border border-[#CBD5E1] hover:border-[#0F1B24] text-[#0B1220] hover:text-white dark:bg-[#131317] dark:text-[#FFFFFF] dark:border-[#202026] dark:hover:bg-[#FFFFFF] dark:hover:text-[#09090B] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <Swords className="w-4 h-4" /> Sawblade Dash
               </button>
               <button
                 type="button"
                 onClick={() => setMoveTrigger({ id: Date.now(), move: 'laser' })}
-                className="px-4 py-2.5 rounded-[10px] bg-[#F6F6F6] hover:bg-[#0F1B24] text-[#0F1B24] hover:text-white dark:bg-[#131317] dark:text-[#FFFFFF] dark:border dark:border-[#202026] dark:hover:bg-[#FFFFFF] dark:hover:text-[#09090B] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
+                className="px-4 py-2.5 rounded-[10px] bg-[#F1F5F9] hover:bg-[#0F1B24] border border-[#CBD5E1] hover:border-[#0F1B24] text-[#0B1220] hover:text-white dark:bg-[#131317] dark:text-[#FFFFFF] dark:border-[#202026] dark:hover:bg-[#FFFFFF] dark:hover:text-[#09090B] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <Flame className="w-4 h-4" /> Plasma Fire
               </button>
               <button
                 type="button"
                 onClick={() => setMoveTrigger({ id: Date.now(), move: 'slam' })}
-                className="px-4 py-2.5 rounded-[10px] bg-[#F6F6F6] hover:bg-[#0F1B24] text-[#0F1B24] hover:text-white dark:bg-[#131317] dark:text-[#FFFFFF] dark:border dark:border-[#202026] dark:hover:bg-[#FFFFFF] dark:hover:text-[#09090B] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
+                className="px-4 py-2.5 rounded-[10px] bg-[#F1F5F9] hover:bg-[#0F1B24] border border-[#CBD5E1] hover:border-[#0F1B24] text-[#0B1220] hover:text-white dark:bg-[#131317] dark:text-[#FFFFFF] dark:border-[#202026] dark:hover:bg-[#FFFFFF] dark:hover:text-[#09090B] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <Zap className="w-4 h-4" /> EMP Clash
               </button>
@@ -803,14 +809,22 @@ export const LandingPage: React.FC = () => {
             </div>
             <div
               ref={arenaShowcaseRef}
-              className="w-full h-[380px] sm:h-[480px] bg-[#EEF4F8] dark:bg-[#101013] pt-8 pb-6 px-4"
+              className="w-full h-[380px] sm:h-[480px] bg-[#E8EFF6] dark:bg-[#101013] border border-[#C2CEDD] dark:border-[#202026] pt-8 pb-6 px-4"
               style={{ clipPath: arenaClip }}
             >
-              <IsometricBattleDiorama
-                theme={theme}
-                moveTrigger={moveTrigger}
-                className="w-full h-full"
-              />
+              <Suspense
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center text-xs font-mono-tech text-[#334155] dark:text-[#8A8A94]">
+                    Loading 3D BattleBox...
+                  </div>
+                }
+              >
+                <IsometricBattleDiorama
+                  theme={theme}
+                  moveTrigger={moveTrigger}
+                  className="w-full h-full"
+                />
+              </Suspense>
             </div>
           </motion.div>
         </div>
@@ -822,7 +836,7 @@ export const LandingPage: React.FC = () => {
           <div>
             <p className="text-[14px] font-medium text-[#0F1B24]/70 dark:text-[#648CFF] mb-1">Active roster</p>
             <MaskedHeading>
-              <h2 className="text-[28px] sm:text-[36px] font-bold uppercase leading-none tracking-[-0.01em] text-[#0F1B24] dark:text-[#FFFFFF]">
+              <h2 className="font-display text-[28px] sm:text-[36px] font-bold uppercase leading-none tracking-[-0.025em] text-[#0F1B24] dark:text-[#FFFFFF]">
                 COMMUNITY FIGHTERS
               </h2>
             </MaskedHeading>
@@ -840,7 +854,7 @@ export const LandingPage: React.FC = () => {
             {[...communityRobots, ...communityRobots].map((bot, idx) => (
               <div
                 key={`${bot.id}-${idx}`}
-                className="w-[270px] shrink-0 rounded-[18px] bg-[#F6F6F6] dark:bg-[#131317] p-3.5 flex items-center gap-3.5 border border-[#0F1B24]/8 dark:border-[#202026] transition-transform duration-200 hover:-translate-y-1"
+                className="w-[270px] shrink-0 rounded-[18px] bg-[#F1F5F9] dark:bg-[#131317] p-3.5 flex items-center gap-3.5 border border-[#CBD5E1] shadow-xs dark:border-[#202026] dark:shadow-none transition-transform duration-200 hover:-translate-y-1"
               >
                 <div className="w-16 h-16 rounded-[12px] bg-[#FFFFFF] dark:bg-[#1B1B20] flex items-center justify-center shrink-0">
                   <RobotPreviewSvg
@@ -851,11 +865,11 @@ export const LandingPage: React.FC = () => {
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[14px] font-bold truncate text-[#0F1B24] dark:text-[#FFFFFF]">{bot.name}</div>
-                  <div className="text-[12px] font-medium text-[#0F1B24]/60 dark:text-[#8A8A94] truncate">
+                  <div className="text-[14px] font-semibold truncate text-[#0F1B24] dark:text-[#FFFFFF]">{bot.name}</div>
+                  <div className="text-[12px] font-medium text-[#334155] dark:text-[#8A8A94] truncate">
                     @{bot.ownerUsername}
                   </div>
-                  <div className="flex items-center gap-3 mt-1 text-[11px] font-bold text-[#0F1B24]/80 dark:text-[#6CE99E]">
+                  <div className="flex items-center gap-3 mt-1 font-mono-tech text-[11px] font-semibold text-[#0F1B24]/80 dark:text-[#6CE99E]">
                     <span className="inline-flex items-center gap-1">
                       <Swords className="w-3 h-3" /> {bot.stats?.speed ?? 72}
                     </span>
@@ -872,12 +886,12 @@ export const LandingPage: React.FC = () => {
 
       {/* SECTION 5: INTERACTIVE 3D WORKSHOP WITH SPRING layoutId PILLS (#4, #11) */}
       <section id="workshop" className="px-[var(--design-inset)] pt-20 sm:pt-28">
-        <div className="max-w-[1360px] mx-auto bg-[#F6F6F6] dark:bg-[#131317] dark:border dark:border-[#202026] rounded-[24px] p-6 sm:p-10">
+        <div className="max-w-[1360px] mx-auto bg-[#F1F5F9] border border-[#CBD5E1] shadow-[0_12px_32px_-16px_rgba(15,23,42,0.14)] dark:bg-[#131317] dark:border-[#202026] dark:shadow-none rounded-[24px] p-6 sm:p-10">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
             <div>
               <p className="text-[14px] font-medium text-[#0F1B24]/70 dark:text-[#648CFF] mb-2">Interactive 3D hangar</p>
               <MaskedHeading>
-                <h2 className="text-[36px] sm:text-[52px] font-bold uppercase leading-none tracking-[-0.01em] text-[#0F1B24] dark:text-[#FFFFFF]">
+                <h2 className="font-display text-[36px] sm:text-[52px] font-bold uppercase leading-none tracking-[-0.025em] text-[#0F1B24] dark:text-[#FFFFFF]">
                   CUSTOMIZE YOUR BUILD
                 </h2>
               </MaskedHeading>
@@ -890,7 +904,7 @@ export const LandingPage: React.FC = () => {
                 className={`px-4 py-2.5 rounded-[10px] text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors ${
                   explodedView
                     ? 'bg-[#0F1B24] text-white dark:bg-[#FFFFFF] dark:text-[#09090B]'
-                    : 'bg-[#FFFFFF] text-[#0F1B24] hover:bg-[#E8E8E8] dark:bg-[#1B1B20] dark:text-[#FFFFFF] dark:border dark:border-[#2E2E36]'
+                    : 'bg-[#FFFFFF] border border-[#CBD5E1] text-[#0B1220] hover:bg-[#E2E8F0] dark:bg-[#1B1B20] dark:text-[#FFFFFF] dark:border-[#2E2E36]'
                 }`}
               >
                 <Layers className="w-4 h-4" />
@@ -906,18 +920,26 @@ export const LandingPage: React.FC = () => {
           </div>
 
           <div className="grid lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-6 rounded-[20px] bg-[#FFFFFF] dark:bg-[#08080A] dark:border dark:border-[#202026] overflow-hidden flex flex-col">
+            <div className="lg:col-span-6 rounded-[20px] bg-[#FFFFFF] border border-[#C2CEDD] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.14)] dark:bg-[#08080A] dark:border-[#202026] dark:shadow-none overflow-hidden flex flex-col">
               <div className="h-[340px] sm:h-[380px] relative">
-                <Robot3DViewport
-                  chassisType={chassisId}
-                  components={workshopComponents}
-                  appearance={APPEARANCE_PRESETS[presetIdx].appearance}
-                  autoRotate
-                  interactive
-                  explodedView={explodedView}
-                  showGrid
-                  forceTheme={theme}
-                />
+                <Suspense
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-xs font-mono-tech text-[#334155] dark:text-[#8A8A94]">
+                      Loading 3D Viewport...
+                    </div>
+                  }
+                >
+                  <Robot3DViewport
+                    chassisType={chassisId}
+                    components={workshopComponents}
+                    appearance={APPEARANCE_PRESETS[presetIdx].appearance}
+                    autoRotate
+                    interactive
+                    explodedView={explodedView}
+                    showGrid
+                    forceTheme={theme}
+                  />
+                </Suspense>
                 <AnimatePresence mode="wait">
                   <motion.span
                     key={workshopWeapon.label}
@@ -932,8 +954,8 @@ export const LandingPage: React.FC = () => {
                 </AnimatePresence>
               </div>
 
-              <div className="p-4 border-t border-[#E8E8E8] dark:border-[#202026] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1 p-1 rounded-[10px] bg-[#F6F6F6] dark:bg-[#131317]">
+                <div className="p-4 border-t border-[#CBD5E1] dark:border-[#202026] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-1 p-1 rounded-[10px] bg-[#EEF2F7] border border-[#CBD5E1] dark:bg-[#131317] dark:border-[#202026]">
                   {CHASSIS_CHOICES.map((ch) => {
                     const active = chassisId === ch.id;
                     return (
@@ -977,8 +999,8 @@ export const LandingPage: React.FC = () => {
             </div>
 
             <div className="lg:col-span-6 flex flex-col justify-between gap-4">
-              <div className="rounded-[20px] bg-[#FFFFFF] dark:bg-[#08080A] dark:border dark:border-[#202026] p-5">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0F1B24]/60 dark:text-[#648CFF] mb-3">
+              <div className="rounded-[20px] bg-[#FFFFFF] border border-[#CBD5E1] shadow-xs dark:bg-[#08080A] dark:border-[#202026] dark:shadow-none p-5">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1D4ED8] dark:text-[#648CFF] mb-3">
                   <Wrench className="w-3.5 h-3.5" />
                   Primary Weapon
                 </div>
@@ -992,7 +1014,7 @@ export const LandingPage: React.FC = () => {
                         key={id}
                         type="button"
                         onClick={() => setWeaponId(id)}
-                        className="relative p-3 rounded-[14px] border border-[#E8E8E8] dark:border-[#202026] bg-[#FFFFFF] dark:bg-[#131317] cursor-pointer flex flex-col items-center gap-2 transition-colors hover:bg-[#F6F6F6] dark:hover:bg-[#1B1B20]"
+                        className="relative p-3 rounded-[14px] border border-[#CBD5E1] dark:border-[#202026] bg-[#FFFFFF] dark:bg-[#131317] cursor-pointer flex flex-col items-center gap-2 transition-colors hover:bg-[#F1F5F9] dark:hover:bg-[#1B1B20]"
                       >
                         {active && (
                           <motion.span
@@ -1013,7 +1035,7 @@ export const LandingPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-[20px] bg-[#FFFFFF] dark:bg-[#08080A] dark:border dark:border-[#202026] p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="rounded-[20px] bg-[#FFFFFF] border border-[#CBD5E1] shadow-xs dark:bg-[#08080A] dark:border-[#202026] dark:shadow-none p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[
                   { label: 'Attack', val: Math.min(100, workshopWeapon.baseDamage * 3), col: 'bg-[#648CFF]' },
                   { label: 'Speed', val: workshopStats.speed, col: 'bg-[#6CE99E]' },
@@ -1023,7 +1045,7 @@ export const LandingPage: React.FC = () => {
                   <div key={stat.label} className="space-y-2">
                     <div className="flex items-center justify-between text-xs text-[#0F1B24] dark:text-[#FFFFFF]">
                       <span className="font-medium opacity-75">{stat.label}</span>
-                      <span className="font-bold">{stat.val}</span>
+                      <span className="font-mono-tech font-semibold">{stat.val}</span>
                     </div>
                     <div className="h-2 rounded-full bg-[#E8E8E8] dark:bg-[#1B1B20] overflow-hidden">
                       <motion.div
@@ -1044,7 +1066,7 @@ export const LandingPage: React.FC = () => {
       <footer className="px-[var(--design-inset)] pt-24 pb-12">
         <div className="max-w-[1360px] mx-auto border-t border-[#0F1B24]/10 dark:border-[#202026] pt-14">
           <div className="flex flex-col md:flex-row items-center justify-between gap-8 pb-14">
-            <div className="w-56 sm:w-72 text-[#0F1B24] dark:text-[#FFFFFF]">
+            <div className="w-44 sm:w-56 text-[#0F1B24] dark:text-[#FFFFFF]">
               <DoomBotWordmark dark />
             </div>
 
@@ -1060,7 +1082,7 @@ export const LandingPage: React.FC = () => {
                 <>
                   <Link
                     to="/login"
-                    className="px-6 py-3.5 rounded-[10px] bg-[#F6F6F6] hover:bg-[#E8E8E8] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border dark:border-[#202026] text-[#0F1B24] dark:text-[#FFFFFF] text-[15px] font-medium transition-colors"
+                    className="px-6 py-3.5 rounded-[10px] bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-[#0B1220] dark:text-[#FFFFFF] text-[15px] font-medium transition-colors"
                   >
                     Log in
                   </Link>
@@ -1075,7 +1097,7 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-[13px] text-[#0F1B24]/60 dark:text-[#8A8A94] border-t border-[#0F1B24]/10 dark:border-[#202026] pt-6">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-[13px] text-[#334155] dark:text-[#8A8A94] border-t border-[#CBD5E1] dark:border-[#202026] pt-6">
             <span>© {new Date().getFullYear()} DoomBot Robotics Arena. All rights reserved.</span>
             <div className="flex items-center gap-6">
               <a href="#features" className="hover:text-[#0F1B24] dark:hover:text-[#FFFFFF]">Features</a>

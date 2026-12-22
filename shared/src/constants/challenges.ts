@@ -190,7 +190,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     objectives: [
       'Navigate into the precision bay',
       'Zero wall collisions allowed',
-      'Stop cleanly inside the 34px target pad',
+      'Stop cleanly inside the 36px target pad',
     ],
     arenaWidth: 900,
     arenaHeight: 540,

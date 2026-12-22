@@ -1,92 +1,133 @@
-import { verifyJwt } from './crypto';
+import { isLocalRequestUrl, resolveJwtSecret, verifyJwt } from './crypto';
 import type { Env } from './env';
 import { BattleRoomDO } from './BattleRoomDO';
 import { MatchmakerDO } from './MatchmakerDO';
 
 export { BattleRoomDO, MatchmakerDO };
 
-const DEFAULT_JWT_SECRET = 'doombot-dev-secret-change-in-production';
+function logError(scope: string, err: unknown, extra?: Record<string, unknown>): void {
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      scope,
+      timestamp: new Date().toISOString(),
+      name: err instanceof Error ? err.name : undefined,
+      message: err instanceof Error ? err.message : String(err),
+      ...extra,
+    })
+  );
+}
 
-function corsHeaders(origin: string | null, env: Env): Record<string, string> {
-  const allowed = (env.CLIENT_URL || '*')
+function corsHeaders(request: Request, env: Env): Record<string, string> {
+  const origin = request.headers.get('Origin');
+  if (!origin) return {};
+
+  const configured = (env.CLIENT_URL || '')
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
-  const allowOrigin =
-    !origin || allowed.includes('*') || allowed.includes(origin) ? origin || '*' : allowed[0] || '*';
+    .filter((s) => Boolean(s) && s !== '*');
+
+  let allowed = configured.includes(origin);
+  if (!allowed && isLocalRequestUrl(request.url)) {
+    allowed = isLocalRequestUrl(origin);
+  }
+  if (!allowed) return {};
+
   return {
-    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
   };
 }
 
-async function authenticateRequest(request: Request, env: Env): Promise<{ userId: string; username: string } | null> {
+async function authenticateRequest(
+  request: Request,
+  env: Env
+): Promise<{ claims: { userId: string; username: string } | null; configError?: boolean }> {
+  let secret: string;
+  try {
+    secret = resolveJwtSecret(env.JWT_SECRET, request.url);
+  } catch (err) {
+    logError('multiplayer-auth-config', err);
+    return { claims: null, configError: true };
+  }
+
   const url = new URL(request.url);
   const queryToken = url.searchParams.get('token') || '';
   const authHeader = request.headers.get('Authorization') || '';
   const token = queryToken || authHeader.replace(/^Bearer\s+/i, '').trim();
-  if (!token) return null;
-  return verifyJwt(token, env.JWT_SECRET?.trim() || DEFAULT_JWT_SECRET);
+  if (!token) return { claims: null };
+  const claims = await verifyJwt(token, secret);
+  return { claims };
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    const origin = request.headers.get('Origin');
-    const headers = corsHeaders(origin, env);
+    const headers = corsHeaders(request, env);
+    try {
+      const url = new URL(request.url);
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers });
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers });
+      }
+
+      if (url.pathname === '/health') {
+        return Response.json(
+          {
+            status: 'ok',
+            service: 'doombot-multiplayer-do',
+            transport: 'durable-objects-websocket',
+          },
+          { headers }
+        );
+      }
+
+      const auth = await authenticateRequest(request, env);
+      if (auth.configError) {
+        return Response.json({ message: 'Server authentication misconfigured' }, { status: 500, headers });
+      }
+      if (!auth.claims) {
+        return Response.json({ message: 'Authentication required' }, { status: 401, headers });
+      }
+      const { claims } = auth;
+
+      if (url.pathname === '/api/rooms' && request.method === 'POST') {
+        const roomId = crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+        return Response.json({ roomId }, { status: 201, headers });
+      }
+
+      if (url.pathname === '/api/rooms' && request.method === 'GET') {
+        const stub = env.MATCHMAKER.getByName('global');
+        const rooms = await stub.getPublicRooms();
+        return Response.json({ rooms }, { headers });
+      }
+
+      if (url.pathname === '/ws/matchmaking') {
+        const stub = env.MATCHMAKER.getByName('global');
+        const forwardHeaders = new Headers(request.headers);
+        forwardHeaders.set('x-doombot-user-id', claims.userId);
+        forwardHeaders.set('x-doombot-username', claims.username);
+        return stub.fetch(new Request(request.url, { headers: forwardHeaders }));
+      }
+
+      const roomMatch = url.pathname.match(/^\/ws\/room\/([A-Za-z0-9_-]{3,16})$/);
+      if (roomMatch) {
+        const roomId = roomMatch[1].toUpperCase();
+        const role = url.searchParams.get('role') === 'spectator' ? 'spectator' : 'player';
+        const stub = env.BATTLE_ROOM.getByName(roomId);
+        const forwardHeaders = new Headers(request.headers);
+        forwardHeaders.set('x-doombot-user-id', claims.userId);
+        forwardHeaders.set('x-doombot-username', claims.username);
+        forwardHeaders.set('x-doombot-role', role);
+        forwardHeaders.set('x-doombot-room-id', roomId);
+        return stub.fetch(new Request(request.url, { headers: forwardHeaders }));
+      }
+
+      return Response.json({ message: 'Not found' }, { status: 404, headers });
+    } catch (err) {
+      logError('multiplayer-fetch', err, { url: request.url, method: request.method });
+      return Response.json({ message: 'Internal server error' }, { status: 500, headers });
     }
-
-    if (url.pathname === '/health') {
-      return Response.json(
-        {
-          status: 'ok',
-          service: 'doombot-multiplayer-do',
-          transport: 'durable-objects-websocket',
-        },
-        { headers }
-      );
-    }
-
-    const claims = await authenticateRequest(request, env);
-    if (!claims) {
-      return Response.json({ message: 'Authentication required' }, { status: 401, headers });
-    }
-
-    if (url.pathname === '/api/rooms' && request.method === 'POST') {
-      const roomId = crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
-      return Response.json({ roomId }, { status: 201, headers });
-    }
-
-    if (url.pathname === '/api/rooms' && request.method === 'GET') {
-      const stub = env.MATCHMAKER.getByName('global');
-      const rooms = await stub.getPublicRooms();
-      return Response.json({ rooms }, { headers });
-    }
-
-    if (url.pathname === '/ws/matchmaking') {
-      const stub = env.MATCHMAKER.getByName('global');
-      const forwardHeaders = new Headers(request.headers);
-      forwardHeaders.set('x-doombot-user-id', claims.userId);
-      forwardHeaders.set('x-doombot-username', claims.username);
-      return stub.fetch(new Request(request.url, { headers: forwardHeaders }));
-    }
-
-    const roomMatch = url.pathname.match(/^\/ws\/room\/([A-Za-z0-9_-]{3,16})$/);
-    if (roomMatch) {
-      const roomId = roomMatch[1].toUpperCase();
-      const role = url.searchParams.get('role') === 'spectator' ? 'spectator' : 'player';
-      const stub = env.BATTLE_ROOM.getByName(roomId);
-      const forwardHeaders = new Headers(request.headers);
-      forwardHeaders.set('x-doombot-user-id', claims.userId);
-      forwardHeaders.set('x-doombot-username', claims.username);
-      forwardHeaders.set('x-doombot-role', role);
-      return stub.fetch(new Request(request.url, { headers: forwardHeaders }));
-    }
-
-    return Response.json({ message: 'Not found' }, { status: 404, headers });
   },
 } satisfies ExportedHandler<Env>;

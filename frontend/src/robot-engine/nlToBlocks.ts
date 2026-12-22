@@ -24,8 +24,10 @@ function chainBlocks(blocks: BlockNode[]): BlockNode | undefined {
   return blocks[0];
 }
 
-let uid = 0;
-const bid = (prefix = 'b') => `${prefix}_${++uid}`;
+function makeBlockIdFactory(seed = Date.now().toString(36)) {
+  let localCounter = 0;
+  return (prefix = 'b') => `${prefix}_${seed}_${++localCounter}`;
+}
 
 export const STUDIO_PRESETS: StudioPresetTemplate[] = [
   {
@@ -315,6 +317,7 @@ export function buildWorkspaceFromDescription(prompt: string): {
   summary: string;
   workspaceJson: Record<string, unknown>;
 } {
+  const bid = makeBlockIdFactory();
   const p = prompt.toLowerCase();
   const distMatch = p.match(/(\d+)\s*px/);
   const hpMatch = p.match(/(?:hp|health|hull)\s*(?:below|under|<|<=)?\s*(\d+)/);
@@ -346,16 +349,26 @@ export function buildWorkspaceFromDescription(prompt: string): {
     });
     actions.push('aim + evade when close');
   } else if (p.includes('patrol') || p.includes('obstacle') || p.includes('wall') || p.includes('maze')) {
+    const obstaclePreset = STUDIO_PRESETS.find((t) => t.id === 'obstacle') ?? STUDIO_PRESETS[0];
     return {
       summary: 'Obstacle Patrol (sensor avoidance loop)',
-      workspaceJson: STUDIO_PRESETS[4].json,
+      workspaceJson: obstaclePreset.json,
     };
   } else {
     loopStatements.push({ type: 'doombot_chase_enemy', id: bid('chs'), fields: { SPEED: speedPct } });
     actions.push(`chase enemy at ${speedPct}%`);
   }
 
-  if (p.includes('fire') || p.includes('shoot') || p.includes('attack') || p.includes('strike') || p.includes('laser') || p.includes('ram') || actions.length > 0) {
+  if (
+    p.includes('fire') ||
+    p.includes('shoot') ||
+    p.includes('attack') ||
+    p.includes('strike') ||
+    p.includes('combat') ||
+    p.includes('fight') ||
+    p.includes('laser') ||
+    p.includes('ram')
+  ) {
     loopStatements.push({
       type: 'doombot_if',
       id: bid('if_atk'),
@@ -440,51 +453,60 @@ export const STUDIO_SNIPPETS: StudioSnippetTemplate[] = [
     label: '+ Attack Rule',
     desc: 'Strike whenever enemy enters your weapon range',
     attachTo: 'loop',
-    buildBlock: (weaponRangePx) => ({
-      type: 'doombot_if',
-      id: bid('sn_if_atk'),
-      inputs: {
-        COND: {
-          block: {
-            type: 'doombot_enemy_within',
-            id: bid('sn_ew'),
-            fields: { DIST: Math.max(60, Math.min(450, Math.round(weaponRangePx * 0.9))) },
+    buildBlock: (weaponRangePx) => {
+      const bid = makeBlockIdFactory();
+      return {
+        type: 'doombot_if',
+        id: bid('sn_if_atk'),
+        inputs: {
+          COND: {
+            block: {
+              type: 'doombot_enemy_within',
+              id: bid('sn_ew'),
+              fields: { DIST: Math.max(60, Math.min(450, Math.round(weaponRangePx * 0.9))) },
+            },
           },
+          THEN: { block: { type: 'doombot_strike', id: bid('sn_stk') } },
         },
-        THEN: { block: { type: 'doombot_strike', id: bid('sn_stk') } },
-      },
-    }),
+      };
+    },
   },
   {
     id: 'emergency_ability',
     label: '+ Low-HP Ability',
     desc: 'Trigger your tactical ability when HP drops below 45%',
     attachTo: 'loop',
-    buildBlock: () => ({
-      type: 'doombot_if',
-      id: bid('sn_if_hp'),
-      inputs: {
-        COND: { block: { type: 'doombot_hp_below', id: bid('sn_hp'), fields: { PCT: 45 } } },
-        THEN: { block: { type: 'doombot_activate_ability', id: bid('sn_ab') } },
-      },
-    }),
+    buildBlock: () => {
+      const bid = makeBlockIdFactory();
+      return {
+        type: 'doombot_if',
+        id: bid('sn_if_hp'),
+        inputs: {
+          COND: { block: { type: 'doombot_hp_below', id: bid('sn_hp'), fields: { PCT: 45 } } },
+          THEN: { block: { type: 'doombot_activate_ability', id: bid('sn_ab') } },
+        },
+      };
+    },
   },
   {
     id: 'obstacle_avoid',
     label: '+ Wall Dodge',
     desc: 'Add "when obstacle detected" reverse & turn reaction',
     attachTo: 'obstacle',
-    buildBlock: () => ({
-      type: 'doombot_when_obstacle',
-      id: bid('sn_obs'),
-      x: 340,
-      y: 36,
-      next: {
-        block: chainBlocks([
-          { type: 'doombot_move_backward', id: bid('sn_bk'), fields: { SPEED: 75 } },
-          { type: 'doombot_turn_right', id: bid('sn_tr'), fields: { ANGLE: 95 } },
-        ]),
-      },
-    }),
+    buildBlock: () => {
+      const bid = makeBlockIdFactory();
+      return {
+        type: 'doombot_when_obstacle',
+        id: bid('sn_obs'),
+        x: 340,
+        y: 36,
+        next: {
+          block: chainBlocks([
+            { type: 'doombot_move_backward', id: bid('sn_bk'), fields: { SPEED: 75 } },
+            { type: 'doombot_turn_right', id: bid('sn_tr'), fields: { ANGLE: 95 } },
+          ]),
+        },
+      };
+    },
   },
 ];

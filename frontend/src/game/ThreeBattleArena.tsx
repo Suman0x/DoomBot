@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -79,6 +79,37 @@ import {
 } from './arenaVfx';
 import { ArenaStadiumHandle, buildArenaStadium } from './arenaStadium';
 import { soundEngine } from '../utils/sound';
+import { GraphicsQuality, useUiStore } from '../store/uiStore';
+
+function getSpawnsForMode(mode: BattleMode): {
+  p1: { x: number; y: number; angle: number };
+  p2: { x: number; y: number; angle: number };
+} {
+  if (mode === 'sumo') {
+    return {
+      p1: { x: ARENA_CENTER_X - 150, y: ARENA_CENTER_Y, angle: 0 },
+      p2: { x: ARENA_CENTER_X + 150, y: ARENA_CENTER_Y, angle: 180 },
+    };
+  }
+  return {
+    p1: { ...SPAWN_P1 },
+    p2: { ...SPAWN_P2 },
+  };
+}
+
+function getQualityPreset(q: GraphicsQuality) {
+  switch (q) {
+    case 'performance':
+      return { maxDpr: 1, shadows: false, bloom: false };
+    case 'balanced':
+      return { maxDpr: 1.2, shadows: true, bloom: false };
+    case 'high':
+      return { maxDpr: 2, shadows: true, bloom: true };
+    case 'auto':
+    default:
+      return { maxDpr: 1.35, shadows: true, bloom: true };
+  }
+}
 
 export type { ArenaCameraMode, ArenaTheme };
 
@@ -273,6 +304,14 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
     ref
   ) => {
     const mountRef = useRef<HTMLDivElement | null>(null);
+    const [webglError, setWebglError] = useState<string | null>(null);
+    const graphicsQuality = useUiStore((s) => s.graphicsQuality);
+    const gfxQualityRef = useRef<GraphicsQuality>(graphicsQuality);
+    gfxQualityRef.current = graphicsQuality;
+    const playerProgramRef = useRef(playerRobot.program?.compiled);
+    playerProgramRef.current = playerRobot.program?.compiled;
+    const oppProgramRef = useRef(opponent?.design?.program?.compiled);
+    oppProgramRef.current = opponent?.design?.program?.compiled;
     const controlModeRef = useRef(controlMode);
     controlModeRef.current = controlMode;
     const autoAimRef = useRef(autoAimAssist);
@@ -343,8 +382,6 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       playerRobot.chassisType,
       (playerRobot.components || []).map((c) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}`),
       playerRobot.appearance,
-      playerRobot.stats,
-      playerRobot.program?.updatedAt,
     ]);
     const oppDesignKey = opponent?.design
       ? JSON.stringify([
@@ -353,7 +390,6 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           opponent.design.chassisType,
           (opponent.design.components || []).map((c) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}`),
           opponent.design.appearance,
-          opponent.design.stats,
         ])
       : opponent?.name || '';
 
@@ -369,11 +405,20 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       camera.position.set(0, 12.6, 15.2);
       camera.lookAt(0, 0.3, 0);
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      } catch {
+        setWebglError('WebGL is unavailable on this device or browser.');
+        return;
+      }
+      setWebglError(null);
+      let appliedQuality = gfxQualityRef.current;
+      let qPreset = getQualityPreset(appliedQuality);
+      const dpr = Math.min(window.devicePixelRatio || 1, qPreset.maxDpr);
       renderer.setSize(width, height);
       renderer.setPixelRatio(dpr);
-      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.enabled = qPreset.shadows;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06;
@@ -381,11 +426,23 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
 
+      let contextLost = false;
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+        contextLost = true;
+      };
+      const onContextRestored = () => {
+        contextLost = false;
+      };
+      renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
       const composer = new EffectComposer(renderer);
       composer.setPixelRatio(dpr);
       composer.setSize(width, height);
       composer.addPass(new RenderPass(scene, camera));
       const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.36, 0.52, 0.78);
+      bloomPass.enabled = qPreset.bloom;
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
 
@@ -971,11 +1028,12 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         rig,
       });
 
+      const modeSpawns = getSpawnsForMode(mode);
       const p1 = makeSimBot(
         playerRobot.name,
-        SPAWN_P1.x,
-        SPAWN_P1.y,
-        SPAWN_P1.angle,
+        modeSpawns.p1.x,
+        modeSpawns.p1.y,
+        modeSpawns.p1.angle,
         playerRobot.stats.speed,
         playerRobot.stats.acceleration || playerRobot.stats.speed,
         playerRobot.stats.durability,
@@ -992,9 +1050,9 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
       const p2 = makeSimBot(
         opponent?.name || 'Rival AI',
-        SPAWN_P2.x,
-        SPAWN_P2.y,
-        SPAWN_P2.angle,
+        modeSpawns.p2.x,
+        modeSpawns.p2.y,
+        modeSpawns.p2.angle,
         oppDesign?.stats.speed ?? opponent?.speed ?? 58,
         oppDesign?.stats.acceleration ?? opponent?.speed ?? 58,
         oppDesign?.stats.durability ?? opponent?.durability ?? 45,
@@ -1163,9 +1221,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           bm.core.scale.setScalar(1);
         }
 
+        const resetSpawns = getSpawnsForMode(mode);
         [
-          { b: p1, ...SPAWN_P1 },
-          { b: p2, ...SPAWN_P2 },
+          { b: p1, ...resetSpawns.p1 },
+          { b: p2, ...resetSpawns.p2 },
         ].forEach(({ b, x, y, angle }) => {
           b.x = x;
           b.y = y;
@@ -1210,8 +1269,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           b.rig.root.rotation.y = arenaAngleToThreeY(angle);
         });
 
-        p1Interp = new SafeRobotInterpreter(playerRobot.program?.compiled || fallbackProgram);
-        p2Interp = oppDesign?.program?.compiled ? new SafeRobotInterpreter(oppDesign.program.compiled) : undefined;
+        p1Interp = new SafeRobotInterpreter(playerProgramRef.current || fallbackProgram);
+        p2Interp = oppProgramRef.current ? new SafeRobotInterpreter(oppProgramRef.current) : undefined;
         stadium.updateJumbotron({
           ...jumbotronNamesRef.current,
           p1Hp: 100,
@@ -1660,12 +1719,18 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         }
       };
       const onKeyUp = (e: KeyboardEvent) => pressedKeys.delete(e.code);
+      const clearPressedKeys = () => pressedKeys.clear();
+      const onVisibilityChange = () => {
+        if (document.hidden) clearPressedKeys();
+      };
 
       renderer.domElement.addEventListener('pointermove', onPointerMove);
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
       renderer.domElement.addEventListener('contextmenu', onContextMenu);
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('blur', clearPressedKeys);
+      document.addEventListener('visibilitychange', onVisibilityChange);
 
       actionsRef.current = {
         startBattle: () => {
@@ -1779,6 +1844,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         string,
         {
           rig: Combat3DRig;
+          designKey: string;
           x: number;
           y: number;
           angle: number;
@@ -2749,10 +2815,24 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
       const animate = () => {
         animId = requestAnimationFrame(animate);
+        if (contextLost) return;
         const dt = Math.min(0.05, clock.getDelta());
 
+        if (gfxQualityRef.current !== appliedQuality) {
+          appliedQuality = gfxQualityRef.current;
+          qPreset = getQualityPreset(appliedQuality);
+          const nextDpr = Math.min(window.devicePixelRatio || 1, qPreset.maxDpr);
+          renderer.setPixelRatio(nextDpr);
+          composer.setPixelRatio(nextDpr);
+          renderer.shadowMap.enabled = qPreset.shadows;
+          renderer.shadowMap.needsUpdate = true;
+          bloomPass.enabled = qPreset.bloom;
+        }
+
         stadium.ceilingGroup.visible = cameraModeRef.current !== 'top';
-        bloomPass.strength = 0.34 + vfx.hitFlashBoost * 0.24;
+        if (bloomPass.enabled) {
+          bloomPass.strength = 0.34 + vfx.hitFlashBoost * 0.24;
+        }
         stadium.stepAmbient(dt, vfx.hitFlashBoost);
 
         const activeEnvRender = normalizeArenaEnvironment(
@@ -2908,8 +2988,39 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             }
 
             const nowMs = performance.now();
+            const activeUserIds = new Set(mp.players.map((pl) => pl.userId));
+            for (const [uid, stale] of Array.from(mpRigs.entries())) {
+              if (!activeUserIds.has(uid)) {
+                scene.remove(stale.rig.root);
+                disposeObject(stale.rig.root);
+                mpRigs.delete(uid);
+                const staleBar = mpHpBars.get(uid);
+                if (staleBar) {
+                  scene.remove(staleBar.group);
+                  staleBar.dispose();
+                  mpHpBars.delete(uid);
+                }
+              }
+            }
             mp.players.forEach((pl, idx) => {
+              const mpDesignKey = JSON.stringify([
+                pl.chassisType,
+                (pl.components || []).map((c: any) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}`),
+                pl.appearance,
+              ]);
               let entry = mpRigs.get(pl.userId);
+              if (entry && entry.designKey !== mpDesignKey) {
+                scene.remove(entry.rig.root);
+                disposeObject(entry.rig.root);
+                mpRigs.delete(pl.userId);
+                const oldBar = mpHpBars.get(pl.userId);
+                if (oldBar) {
+                  scene.remove(oldBar.group);
+                  oldBar.dispose();
+                  mpHpBars.delete(pl.userId);
+                }
+                entry = undefined;
+              }
               if (!entry) {
                 const wType = resolveRobotWeapon(pl.chassisType, pl.components).type;
                 const rig = buildCombat3DRobot({
@@ -2926,6 +3037,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                 scene.add(rig.root);
                 entry = {
                   rig,
+                  designKey: mpDesignKey,
                   x: pl.x,
                   y: pl.y,
                   angle: pl.angle,
@@ -3263,13 +3375,22 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+        renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', clearPressedKeys);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         stadiumRef.current = null;
         stadium.dispose();
         vfx.dispose();
         p1HpBar.dispose();
         p2HpBar.dispose();
+        mpRigs.forEach((entry) => {
+          scene.remove(entry.rig.root);
+          disposeObject(entry.rig.root);
+        });
+        mpRigs.clear();
         mpHpBars.forEach((b) => b.dispose());
         mpHpBars.clear();
         envRT.dispose();
@@ -3278,6 +3399,9 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         bloomPass.dispose();
         composer.dispose();
         renderer.dispose();
+        if (renderer.domElement.parentNode === container) {
+          container.removeChild(renderer.domElement);
+        }
       };
     }, [mode, effectiveLayout, playerDesignKey, oppDesignKey, isMultiplayer]);
 
@@ -3286,7 +3410,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         ref={mountRef}
         className="w-full h-full relative cursor-crosshair select-none"
         aria-label="3D Robot Combat Arena"
-      />
+      >
+        {webglError && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-[var(--text-secondary)]">
+            {webglError}
+          </div>
+        )}
+      </div>
     );
   }
 );

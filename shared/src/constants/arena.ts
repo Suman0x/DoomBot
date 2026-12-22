@@ -27,6 +27,22 @@ export const LAST_STANDING_SD_SHRINK_PER_SEC = 15;
 export const SPAWN_P1 = { x: 270, y: ARENA_CENTER_Y, angle: 0 };
 export const SPAWN_P2 = { x: 1080, y: ARENA_CENTER_Y, angle: 180 };
 
+export function getSpawnsForMode(mode: BattleMode): {
+  p1: { x: number; y: number; angle: number };
+  p2: { x: number; y: number; angle: number };
+} {
+  if (mode === 'sumo') {
+    return {
+      p1: { x: ARENA_CENTER_X - 150, y: ARENA_CENTER_Y, angle: 0 },
+      p2: { x: ARENA_CENTER_X + 150, y: ARENA_CENTER_Y, angle: 180 },
+    };
+  }
+  return {
+    p1: { ...SPAWN_P1 },
+    p2: { ...SPAWN_P2 },
+  };
+}
+
 export const CRATE_SPAWN_BOUNDS = {
   minX: 340,
   width: 670,

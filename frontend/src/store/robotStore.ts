@@ -14,13 +14,19 @@ interface HistorySnapshot {
   components: PlacedComponent[];
   appearance: RobotAppearance;
   name: string;
+  description: string;
+  isPublished: boolean;
+  program: RobotDesign['program'];
 }
 
 interface RobotState {
   robots: RobotDesign[];
   activeRobot: RobotDesign | null;
   loading: boolean;
+  creating: boolean;
   saving: boolean;
+  fetchError: string | null;
+  lastFetchFailed: boolean;
   dirtyIds: string[];
   revision: number;
   historyPast: HistorySnapshot[];
@@ -45,15 +51,23 @@ interface RobotState {
   redo: () => void;
 }
 
-function pushSnapshot(robot: RobotDesign, past: HistorySnapshot[]): HistorySnapshot[] {
-  const snap: HistorySnapshot = {
+function snapshotRobot(robot: RobotDesign): HistorySnapshot {
+  return {
     chassisType: robot.chassisType,
     components: robot.components.map((c) => ({ ...c })),
     appearance: { ...robot.appearance },
     name: robot.name,
+    description: robot.description,
+    isPublished: robot.isPublished,
+    program: robot.program,
   };
-  return [...past.slice(-24), snap];
 }
+
+function pushSnapshot(robot: RobotDesign, past: HistorySnapshot[]): HistorySnapshot[] {
+  return [...past.slice(-24), snapshotRobot(robot)];
+}
+
+let inFlightCreateDraft: Promise<RobotDesign> | null = null;
 
 function applyRobotEdit(
   s: RobotState,
@@ -80,14 +94,17 @@ export const useRobotStore = create<RobotState>((set, get) => ({
   robots: [],
   activeRobot: null,
   loading: false,
+  creating: false,
   saving: false,
+  fetchError: null,
+  lastFetchFailed: false,
   dirtyIds: [],
   revision: 0,
   historyPast: [],
   historyFuture: [],
 
   fetchMyRobots: async () => {
-    set({ loading: true });
+    set({ loading: true, fetchError: null, lastFetchFailed: false });
     try {
       const { data } = await api.get('/robots');
       const fetched: RobotDesign[] = data.robots || [];
@@ -110,12 +127,15 @@ export const useRobotStore = create<RobotState>((set, get) => ({
           robots: merged,
           activeRobot: nextActive,
           loading: false,
+          fetchError: null,
+          lastFetchFailed: false,
         };
       });
       return get().robots;
-    } catch {
-      set({ loading: false });
-      return [];
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to load robots';
+      set({ loading: false, fetchError: msg, lastFetchFailed: true });
+      return get().robots;
     }
   },
 
@@ -145,27 +165,41 @@ export const useRobotStore = create<RobotState>((set, get) => ({
   },
 
   createNewDraft: async (name = 'Prototype Mk-I') => {
+    if (inFlightCreateDraft) return inFlightCreateDraft;
+    set({ creating: true });
+    const now = Date.now();
     const starterComponents: PlacedComponent[] = [
-      { instanceId: `c_${Date.now()}_1`, componentId: 'move_standard_wheel', slotId: 'slot_wl', x: -58, y: 0, rotation: 0 },
-      { instanceId: `c_${Date.now()}_2`, componentId: 'move_standard_wheel', slotId: 'slot_wr', x: 58, y: 0, rotation: 0 },
-      { instanceId: `c_${Date.now()}_3`, componentId: 'sensor_ultrasonic', slotId: 'slot_front', x: 0, y: -64, rotation: 0 },
+      { instanceId: `c_${now}_1`, componentId: 'move_standard_wheel', slotId: 'slot_wl', x: -58, y: 0, rotation: 0 },
+      { instanceId: `c_${now}_2`, componentId: 'move_standard_wheel', slotId: 'slot_wr', x: 58, y: 0, rotation: 0 },
+      { instanceId: `c_${now}_3`, componentId: 'sensor_ultrasonic', slotId: 'slot_front', x: 0, y: -64, rotation: 0 },
     ];
-    const { data } = await api.post('/robots', {
-      name,
-      description: 'Modular autonomous prototype.',
-      chassisType: 'body_basic',
-      components: starterComponents,
-      appearance: APPEARANCE_PRESETS[0].appearance,
-      isPublished: false,
-    });
-    const created: RobotDesign = data.robot;
-    set((s) => ({
-      robots: [created, ...s.robots],
-      activeRobot: created,
-      historyPast: [],
-      historyFuture: [],
-    }));
-    return created;
+    inFlightCreateDraft = (async () => {
+      try {
+        const { data } = await api.post('/robots', {
+          name,
+          description: 'Modular autonomous prototype.',
+          chassisType: 'body_basic',
+          components: starterComponents,
+          appearance: APPEARANCE_PRESETS[0].appearance,
+          isPublished: false,
+        });
+        const created: RobotDesign = data.robot;
+        set((s) => ({
+          robots: [created, ...s.robots],
+          activeRobot: created,
+          creating: false,
+          historyPast: [],
+          historyFuture: [],
+        }));
+        return created;
+      } catch (err) {
+        set({ creating: false });
+        throw err;
+      } finally {
+        inFlightCreateDraft = null;
+      }
+    })();
+    return inFlightCreateDraft;
   },
 
   saveActiveRobot: async () => {
@@ -216,8 +250,9 @@ export const useRobotStore = create<RobotState>((set, get) => ({
   updateDraftMeta: (patch) =>
     set((s) => {
       if (!s.activeRobot) return s;
+      const past = pushSnapshot(s.activeRobot, s.historyPast);
       const updated = { ...s.activeRobot, ...patch };
-      return applyRobotEdit(s, updated, s.historyPast, s.historyFuture);
+      return applyRobotEdit(s, updated, past, []);
     }),
 
   setChassisType: (chassisType) =>
@@ -273,6 +308,7 @@ export const useRobotStore = create<RobotState>((set, get) => ({
   applyProgram: (workspaceJson, compiled) =>
     set((s) => {
       if (!s.activeRobot) return s;
+      const past = pushSnapshot(s.activeRobot, s.historyPast);
       return applyRobotEdit(
         s,
         {
@@ -283,8 +319,8 @@ export const useRobotStore = create<RobotState>((set, get) => ({
             updatedAt: new Date().toISOString(),
           },
         },
-        s.historyPast,
-        s.historyFuture
+        past,
+        []
       );
     }),
 
@@ -292,12 +328,7 @@ export const useRobotStore = create<RobotState>((set, get) => ({
     set((s) => {
       if (!s.activeRobot || s.historyPast.length === 0) return s;
       const prev = s.historyPast[s.historyPast.length - 1];
-      const currentSnap: HistorySnapshot = {
-        chassisType: s.activeRobot.chassisType,
-        components: s.activeRobot.components,
-        appearance: s.activeRobot.appearance,
-        name: s.activeRobot.name,
-      };
+      const currentSnap = snapshotRobot(s.activeRobot);
       const stats = calculateRobotStats(prev.chassisType, prev.components);
       return applyRobotEdit(
         s,
@@ -311,12 +342,7 @@ export const useRobotStore = create<RobotState>((set, get) => ({
     set((s) => {
       if (!s.activeRobot || s.historyFuture.length === 0) return s;
       const next = s.historyFuture[0];
-      const currentSnap: HistorySnapshot = {
-        chassisType: s.activeRobot.chassisType,
-        components: s.activeRobot.components,
-        appearance: s.activeRobot.appearance,
-        name: s.activeRobot.name,
-      };
+      const currentSnap = snapshotRobot(s.activeRobot);
       const stats = calculateRobotStats(next.chassisType, next.components);
       return applyRobotEdit(
         s,

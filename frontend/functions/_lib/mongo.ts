@@ -15,7 +15,49 @@ export interface StoredUser extends UserProfile {
   passwordHash: string;
 }
 
-const DB_NAME = 'doombot';
+const DEFAULT_DB_NAME = 'doombot';
+let indexesReady = false;
+let starterSeedReady = false;
+let initPromise: Promise<void> | null = null;
+
+function resolveDbNameFromUri(uri: string): string {
+  const match = uri.match(/^mongodb(?:\+srv)?:\/\/[^/?#]+\/([^/?#]+)/i);
+  if (!match?.[1]) return DEFAULT_DB_NAME;
+  try {
+    const decoded = decodeURIComponent(match[1]).trim();
+    return decoded || DEFAULT_DB_NAME;
+  } catch {
+    return DEFAULT_DB_NAME;
+  }
+}
+
+async function ensureUserIndexes(db: Db): Promise<void> {
+  if (indexesReady) return;
+  if (!initPromise) {
+    initPromise = (async () => {
+      const usersCol = db.collection('users');
+      await Promise.all([
+        usersCol.createIndex({ email: 1 }, { unique: true, name: 'uniq_users_email' }),
+        usersCol.createIndex(
+          { username: 1 },
+          { unique: true, name: 'uniq_users_username', collation: { locale: 'en', strength: 2 } }
+        ),
+      ]);
+      indexesReady = true;
+    })().catch((err) => {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          scope: 'pages-mongo-indexes',
+          timestamp: new Date().toISOString(),
+          message: err instanceof Error ? err.message : String(err),
+        })
+      );
+      initPromise = null;
+    });
+  }
+  await initPromise;
+}
 
 /**
  * Connect to MongoDB Atlas for a single Worker/Pages invocation and ensure the client closes cleanly.
@@ -25,6 +67,7 @@ export async function withMongoDb<T>(env: PagesEnv, fn: (db: Db) => Promise<T>):
   if (!uri) {
     throw new Error('MONGODB_URI is not configured in Cloudflare Pages environment variables.');
   }
+  const dbName = resolveDbNameFromUri(uri);
   const client = new MongoClient(uri, {
     serverSelectionTimeoutMS: 8000,
     connectTimeoutMS: 8000,
@@ -32,7 +75,8 @@ export async function withMongoDb<T>(env: PagesEnv, fn: (db: Db) => Promise<T>):
   });
   try {
     await client.connect();
-    const db = client.db(DB_NAME);
+    const db = client.db(dbName);
+    await ensureUserIndexes(db);
     return await fn(db);
   } finally {
     await client.close().catch(() => undefined);
@@ -161,21 +205,32 @@ function defaultStarterProgram() {
 
 /**
  * Seed starter engineers and community blueprints if the MongoDB users collection is empty.
+ * Guarded by an isolate-level flag so hot requests avoid repeated countDocuments calls.
  */
-export async function ensureStarterSeed(db: Db): Promise<void> {
+export async function ensureStarterSeed(db: Db, env?: PagesEnv): Promise<void> {
+  if (starterSeedReady) return;
   const usersCol = db.collection('users');
   const existing = await usersCol.countDocuments({}, { limit: 1 });
-  if (existing > 0) return;
+  if (existing > 0) {
+    starterSeedReady = true;
+    return;
+  }
 
   const now = new Date();
-  const demoHash = await hashPassword('DoomBot!2026');
+  const seedDemoEnabled = env?.SEED_DEMO_ACCOUNTS === 'true';
+  const kaelPasswordHash = seedDemoEnabled
+    ? await hashPassword('DoomBot!2026')
+    : `disabled_seed$${crypto.randomUUID()}$${crypto.randomUUID()}`;
+  const novaPasswordHash = seedDemoEnabled
+    ? await hashPassword('DoomBot!2026')
+    : `disabled_seed$${crypto.randomUUID()}$${crypto.randomUUID()}`;
   const allComponents = COMPONENT_CATALOG.map((c) => c.id);
 
   const seedUsers = [
     {
       username: 'kael_robotics',
       email: 'kael@doombot.dev',
-      passwordHash: demoHash,
+      passwordHash: kaelPasswordHash,
       avatarColor: '#A3E635',
       bio: 'Autonomous pathfinding & LiDAR navigation specialist.',
       xp: 3850,
@@ -190,7 +245,7 @@ export async function ensureStarterSeed(db: Db): Promise<void> {
     {
       username: 'nova_dynamics',
       email: 'nova@doombot.dev',
-      passwordHash: demoHash,
+      passwordHash: novaPasswordHash,
       avatarColor: '#60A5FA',
       bio: 'High-torque Sumo chassis designer and PID tuner.',
       xp: 2940,
@@ -297,4 +352,5 @@ export async function ensureStarterSeed(db: Db): Promise<void> {
       n === 0 ? db.collection('achievements').insertMany(ACHIEVEMENTS.map((a) => ({ ...a }))) : undefined
     ),
   ]);
+  starterSeedReady = true;
 }

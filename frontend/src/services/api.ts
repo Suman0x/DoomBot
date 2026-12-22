@@ -37,11 +37,11 @@ api.interceptors.response.use(
     if (
       !rawApiOrigin &&
       err?.config &&
-      (!err.response || status === 404 || status === 405 || status === 502 || status === 504 || isHtmlPayload(err.response.data))
+      (!err.response || isHtmlPayload(err.response.data))
     ) {
       return handleLocalDemoRequest(err.config);
     }
-    if (status === 401) {
+    if (status === 401 && !err?.isDemoFallback) {
       const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
       if (currentPath.startsWith('/app')) {
         try {

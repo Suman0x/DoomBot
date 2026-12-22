@@ -12,11 +12,15 @@ import {
   stepMpSimulation,
 } from '@doombot/shared';
 
+import type { Server as SocketServer } from 'socket.io';
+
 const TEST_DB_FILE = path.join(os.tmpdir(), `doombot-mp-test-${Date.now()}.json`);
+process.env.DOOMBOT_DATA_PATH = TEST_DB_FILE;
 process.env.DOOMBOT_DATA_FILE = TEST_DB_FILE;
 process.env.MONGODB_URI = '';
 
 let server: http.Server;
+let io: SocketServer;
 let baseUrl: string;
 let token1 = '';
 let token2 = '';
@@ -63,6 +67,7 @@ beforeAll(async () => {
   const { createAppServer } = await import('../index');
   const appServer = await createAppServer();
   server = appServer.server;
+  io = appServer.io;
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
@@ -80,8 +85,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  server.closeAllConnections?.();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await new Promise<void>((resolve) => io.close(() => resolve()));
+  if (server.listening) {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
   if (fs.existsSync(TEST_DB_FILE)) {
     fs.unlinkSync(TEST_DB_FILE);
   }
@@ -130,7 +138,7 @@ describe('Authoritative Multiplayer Engine & Socket.IO', () => {
       const createdPromise = waitForEvent(s1, 'room:updated');
       s1.emit('room:create', { robotId: 'r1', robotName: 'Alpha', mode: 'last_standing' });
       const created = await createdPromise;
-      expect(created.roomId).toHaveLength(6);
+      expect(created.roomId).toHaveLength(8);
 
       // Same-user join must fail
       const s1Clone = await connectSocket(token1);
@@ -219,11 +227,48 @@ describe('Authoritative Multiplayer Engine & Socket.IO', () => {
       const chatRoom = await chatPromise;
       expect(chatRoom.logs.some((l: string) => l.includes('Good luck!'))).toBe(true);
 
+      // Non-host cannot modify arena settings
+      const settingsErrPromise = waitForEvent(s2, 'room:error');
+      s2.emit('room:settings', { roomId: created.roomId, mode: 'last_standing' });
+      const settingsErr = await settingsErrPromise;
+      expect(settingsErr.message).toContain('host');
+
       s1.emit('room:leave', { roomId: created.roomId });
       s2.emit('room:leave', { roomId: created.roomId });
     } finally {
       s1.disconnect();
       s2.disconnect();
+    }
+  }, 15000);
+
+  it('prevents spectators from posting to room chat and rejects invalid payloads', async () => {
+    const u3 = await registerUser(`spec_${Date.now()}`);
+    const host = await connectSocket(token1);
+    const spec = await connectSocket(u3.token);
+
+    try {
+      const createdPromise = waitForEvent(host, 'room:updated');
+      host.emit('room:create', { robotId: 'r1', robotName: 'Host', mode: 'last_standing' });
+      const created = await createdPromise;
+
+      const spectatedPromise = waitForEvent(host, 'room:updated', (r) => (r.spectatorCount || 0) === 1);
+      spec.emit('room:spectate', { roomId: created.roomId });
+      await spectatedPromise;
+
+      const chatErrPromise = waitForEvent(spec, 'room:error');
+      spec.emit('room:chat', { roomId: created.roomId, text: 'I should not be able to chat' });
+      const chatErr = await chatErrPromise;
+      expect(chatErr.message).toContain('participants');
+
+      const badCreateErr = waitForEvent(host, 'room:error');
+      host.emit('room:create', 'not-an-object');
+      const err = await badCreateErr;
+      expect(err.message).toContain('Invalid');
+
+      host.emit('room:leave', { roomId: created.roomId });
+    } finally {
+      host.disconnect();
+      spec.disconnect();
     }
   }, 15000);
 });

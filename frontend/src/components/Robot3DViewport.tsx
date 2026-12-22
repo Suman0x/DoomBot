@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -96,6 +96,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   const isLightMode = effectiveTheme === 'light';
 
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -144,7 +145,14 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     camera.position.set(4.9, 3.7, 5.2);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      setWebglError('WebGL is unavailable on this device or browser.');
+      return;
+    }
+    setWebglError(null);
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
@@ -154,6 +162,17 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    let contextLost = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+    };
+    const onContextRestored = () => {
+      contextLost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     // Real studio IBL reflections (RoomEnvironment)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -332,7 +351,8 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     const clock = new THREE.Clock();
     const animate = () => {
       animId = requestAnimationFrame(animate);
-      const dt = clock.getDelta();
+      if (contextLost) return;
+      const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
       const active = poweredOnRef.current;
 
@@ -358,7 +378,8 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       }
 
       if (targetCamPosRef.current) {
-        camera.position.lerp(targetCamPosRef.current, 0.14);
+        const alpha = 1 - Math.exp(-9 * dt);
+        camera.position.lerp(targetCamPosRef.current, alpha);
         if (camera.position.distanceTo(targetCamPosRef.current) < 0.04) {
           camera.position.copy(targetCamPosRef.current);
           targetCamPosRef.current = null;
@@ -374,11 +395,16 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       envRT.dispose();
       textures.dispose();
       disposeObject(scene);
       renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 
@@ -1435,6 +1461,12 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       onDrop={handleDrop}
       className={`w-full h-full relative cursor-grab active:cursor-grabbing ${className}`}
       aria-label="Interactive 3D Robot Viewport"
-    />
+    >
+      {webglError && (
+        <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs text-[var(--text-secondary)]">
+          {webglError}
+        </div>
+      )}
+    </div>
   );
 };

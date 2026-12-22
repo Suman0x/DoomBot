@@ -137,8 +137,13 @@ export const WorkshopPage: React.FC = () => {
 
   useEffect(() => {
     fetchMyRobots().then((list) => {
+      const { lastFetchFailed, fetchError } = useRobotStore.getState();
+      if (lastFetchFailed) {
+        addToast({ title: fetchError || 'Could not load robots', variant: 'error' });
+        return;
+      }
       if (list.length === 0) {
-        createNewDraft('Prototype Mk-I');
+        createNewDraft('Prototype Mk-I').catch(() => {});
       }
     });
     return () => {
@@ -306,8 +311,12 @@ export const WorkshopPage: React.FC = () => {
       await saveActiveRobot();
       soundEngine.playSuccess();
       addToast({ title: 'Robot saved', variant: 'success' });
-    } catch {
-      addToast({ title: 'Could not save robot (check name length 2–40 chars)', variant: 'error' });
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Could not save robot (check name length 2–40 chars)';
+      addToast({ title: msg, variant: 'error' });
     }
   };
 

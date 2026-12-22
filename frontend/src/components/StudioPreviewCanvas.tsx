@@ -297,7 +297,7 @@ export const StudioPreviewCanvas: React.FC<StudioPreviewCanvasProps> = ({
         ctx.stroke();
 
         ctx.fillStyle = '#FCA5A5';
-        ctx.font = 'bold 17px monospace';
+        ctx.font = '600 17px "Geist Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`DRAG TARGET (${Math.round(distToDummy)}px)`, dummy.x, dummy.y - 44);
       }

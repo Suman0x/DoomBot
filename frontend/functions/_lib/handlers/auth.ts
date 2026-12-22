@@ -1,20 +1,21 @@
 import { changePasswordSchema, COMPONENT_CATALOG, googleAuthSchema, loginSchema, registerSchema, updateProfileSchema } from '@doombot/shared';
 import type { ApiContext } from '../types';
-import { hashPassword, signJwt, verifyPassword } from '../crypto';
+import { hashPassword, resolveJwtSecret, signJwt, verifyPassword } from '../crypto';
 import { HttpError, jsonResponse, readJsonBody } from '../http';
 import { ensureStarterSeed, mapMongoRobot, mapMongoUser, sanitizeUser, toObjectId } from '../mongo';
 
-const DEFAULT_JWT_SECRET = 'doombot-dev-secret-change-in-production';
+const GOOGLE_OAUTH_TIMEOUT_MS = 8000;
 
-function getJwtSecret(env: ApiContext['env']): string {
-  return env.JWT_SECRET?.trim() || DEFAULT_JWT_SECRET;
+function getJwtSecret(ctx: ApiContext): string {
+  return resolveJwtSecret(ctx.env.JWT_SECRET, ctx.request.url);
 }
 
 export async function handleRegister(ctx: ApiContext): Promise<Response> {
   const body = await readJsonBody(ctx.request);
   const parsed = registerSchema.parse(body);
+  const jwtSecret = getJwtSecret(ctx);
 
-  await ensureStarterSeed(ctx.db);
+  await ensureStarterSeed(ctx.db, ctx.env);
   const usersCol = ctx.db.collection('users');
 
   const email = parsed.email.toLowerCase().trim();
@@ -62,15 +63,16 @@ export async function handleRegister(ctx: ApiContext): Promise<Response> {
 
   const result = await usersCol.insertOne(insertDoc);
   const created = sanitizeUser(mapMongoUser({ ...insertDoc, _id: result.insertedId }));
-  const token = await signJwt({ userId: created.id, username: created.username }, getJwtSecret(ctx.env), ctx.env.JWT_EXPIRES_IN);
+  const token = await signJwt({ userId: created.id, username: created.username }, jwtSecret, ctx.env.JWT_EXPIRES_IN);
   return jsonResponse({ token, user: created }, 201);
 }
 
 export async function handleLogin(ctx: ApiContext): Promise<Response> {
   const body = await readJsonBody(ctx.request);
   const parsed = loginSchema.parse(body);
+  const jwtSecret = getJwtSecret(ctx);
 
-  await ensureStarterSeed(ctx.db);
+  await ensureStarterSeed(ctx.db, ctx.env);
   const usersCol = ctx.db.collection('users');
 
   const email = parsed.email.toLowerCase().trim();
@@ -81,7 +83,10 @@ export async function handleLogin(ctx: ApiContext): Promise<Response> {
 
   const user = mapMongoUser(doc);
   if (user.passwordHash.startsWith('$2')) {
-    throw new HttpError(401, 'This account uses a legacy local bcrypt password; please register a new account.');
+    throw new HttpError(
+      401,
+      'This account uses a legacy bcrypt password hash not supported on Cloudflare Pages. Please reset your password or sign in via the Node/Express backend to migrate your account.'
+    );
   }
 
   const valid = await verifyPassword(parsed.password, user.passwordHash);
@@ -89,7 +94,7 @@ export async function handleLogin(ctx: ApiContext): Promise<Response> {
     throw new HttpError(401, 'Invalid email or password');
   }
 
-  const token = await signJwt({ userId: user.id, username: user.username }, getJwtSecret(ctx.env), ctx.env.JWT_EXPIRES_IN);
+  const token = await signJwt({ userId: user.id, username: user.username }, jwtSecret, ctx.env.JWT_EXPIRES_IN);
   return jsonResponse({ token, user: sanitizeUser(user) });
 }
 
@@ -105,25 +110,53 @@ function deriveGoogleUsername(email: string, name?: string): string {
 export async function handleGoogleAuth(ctx: ApiContext): Promise<Response> {
   const body = await readJsonBody(ctx.request);
   const parsed = googleAuthSchema.parse(body);
+  const jwtSecret = getJwtSecret(ctx);
   const expectedClientId = ctx.env.GOOGLE_CLIENT_ID?.trim() || '';
+  if (!expectedClientId) {
+    throw new HttpError(503, 'Google sign-in is not configured on this server');
+  }
 
   let profile: { sub: string; email: string; name?: string } | null = null;
   if (parsed.credential) {
-    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(parsed.credential)}`);
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(parsed.credential)}`,
+      { signal: AbortSignal.timeout(GOOGLE_OAUTH_TIMEOUT_MS) }
+    );
     if (res.ok) {
-      const info = (await res.json()) as { sub?: string; email?: string; email_verified?: string | boolean; name?: string; aud?: string };
-      if (info.email && (info.email_verified === true || info.email_verified === 'true') && (!expectedClientId || !info.aud || info.aud === expectedClientId)) {
-        profile = { sub: info.sub || '', email: info.email.toLowerCase().trim(), name: info.name };
+      const info = (await res.json()) as {
+        sub?: string;
+        email?: string;
+        email_verified?: string | boolean;
+        name?: string;
+        aud?: string;
+      };
+      if (
+        info.sub &&
+        info.email &&
+        (info.email_verified === true || info.email_verified === 'true') &&
+        info.aud === expectedClientId
+      ) {
+        profile = { sub: info.sub, email: info.email.toLowerCase().trim(), name: info.name };
       }
     }
   } else if (parsed.accessToken) {
-    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${parsed.accessToken}` },
-    });
-    if (res.ok) {
-      const info = (await res.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string };
-      if (info.email && info.email_verified) {
-        profile = { sub: info.sub || '', email: info.email.toLowerCase().trim(), name: info.name };
+    const tokenInfoRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(parsed.accessToken)}`,
+      { signal: AbortSignal.timeout(GOOGLE_OAUTH_TIMEOUT_MS) }
+    );
+    if (tokenInfoRes.ok) {
+      const tokenInfo = (await tokenInfoRes.json()) as { aud?: string };
+      if (tokenInfo.aud === expectedClientId) {
+        const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${parsed.accessToken}` },
+          signal: AbortSignal.timeout(GOOGLE_OAUTH_TIMEOUT_MS),
+        });
+        if (res.ok) {
+          const info = (await res.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string };
+          if (info.sub && info.email && info.email_verified === true) {
+            profile = { sub: info.sub, email: info.email.toLowerCase().trim(), name: info.name };
+          }
+        }
       }
     }
   }
@@ -132,16 +165,22 @@ export async function handleGoogleAuth(ctx: ApiContext): Promise<Response> {
     throw new HttpError(401, 'Invalid or unverified Google credentials');
   }
 
-  await ensureStarterSeed(ctx.db);
+  await ensureStarterSeed(ctx.db, ctx.env);
   const usersCol = ctx.db.collection('users');
   const existingDoc = await usersCol.findOne({ email: profile.email });
 
   if (existingDoc) {
     const existing = mapMongoUser(existingDoc);
-    if (profile.sub && !existingDoc.googleId) {
-      await usersCol.updateOne({ _id: existingDoc._id }, { $set: { googleId: profile.sub, updatedAt: new Date() } });
+    if (existingDoc.googleId && String(existingDoc.googleId) !== profile.sub) {
+      throw new HttpError(403, 'Google account does not match the linked account for this email');
     }
-    const token = await signJwt({ userId: existing.id, username: existing.username }, getJwtSecret(ctx.env), ctx.env.JWT_EXPIRES_IN);
+    if (profile.sub && !existingDoc.googleId) {
+      await usersCol.updateOne(
+        { _id: existingDoc._id, $or: [{ googleId: { $exists: false } }, { googleId: '' }] },
+        { $set: { googleId: profile.sub, updatedAt: new Date() } }
+      );
+    }
+    const token = await signJwt({ userId: existing.id, username: existing.username }, jwtSecret, ctx.env.JWT_EXPIRES_IN);
     return jsonResponse({ token, user: sanitizeUser(existing) });
   }
 
@@ -180,8 +219,8 @@ export async function handleGoogleAuth(ctx: ApiContext): Promise<Response> {
   };
   const result = await usersCol.insertOne(insertDoc);
   const created = sanitizeUser(mapMongoUser({ ...insertDoc, _id: result.insertedId }));
-  const token = await signJwt({ userId: created.id, username: created.username }, getJwtSecret(ctx.env), ctx.env.JWT_EXPIRES_IN);
-  return jsonResponse({ token, user: created }, 201);
+  const googleToken = await signJwt({ userId: created.id, username: created.username }, jwtSecret, ctx.env.JWT_EXPIRES_IN);
+  return jsonResponse({ token: googleToken, user: created }, 201);
 }
 
 export async function handleGetMe(ctx: ApiContext): Promise<Response> {
@@ -205,7 +244,21 @@ export async function handleUpdateProfile(ctx: ApiContext): Promise<Response> {
   if (typeof parsed.bio === 'string') patch.bio = parsed.bio;
   if (typeof parsed.avatarColor === 'string') patch.avatarColor = parsed.avatarColor;
   if (typeof parsed.avatarIcon === 'string') patch.avatarIcon = parsed.avatarIcon;
-  if (typeof parsed.featuredRobotId === 'string') patch.featuredRobotId = parsed.featuredRobotId;
+  if (typeof parsed.featuredRobotId === 'string') {
+    if (parsed.featuredRobotId === '') {
+      patch.featuredRobotId = '';
+    } else {
+      const robotOid = toObjectId(parsed.featuredRobotId);
+      if (!robotOid) {
+        throw new HttpError(400, 'Invalid featured robot ID');
+      }
+      const ownedRobot = await ctx.db.collection('robots').findOne({ _id: robotOid, ownerId: ctx.userId });
+      if (!ownedRobot) {
+        throw new HttpError(403, 'Featured robot must belong to your account');
+      }
+      patch.featuredRobotId = parsed.featuredRobotId;
+    }
+  }
   if (typeof parsed.username === 'string') {
     const escaped = parsed.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const taken = await ctx.db.collection('users').findOne({ username: new RegExp(`^${escaped}$`, 'i') });
@@ -237,7 +290,10 @@ export async function handleChangePassword(ctx: ApiContext): Promise<Response> {
 
   const user = mapMongoUser(doc);
   if (user.passwordHash.startsWith('$2')) {
-    throw new HttpError(401, 'Legacy bcrypt accounts cannot verify passwords on Edge; please re-register.');
+    throw new HttpError(
+      401,
+      'This account uses a legacy bcrypt password hash not supported on Cloudflare Pages. Please reset your password or sign in via the Node/Express backend.'
+    );
   }
   const valid = await verifyPassword(parsed.currentPassword, user.passwordHash);
   if (!valid) throw new HttpError(401, 'Current password is incorrect');
@@ -248,7 +304,7 @@ export async function handleChangePassword(ctx: ApiContext): Promise<Response> {
 }
 
 export async function handleGetPublicProfile(ctx: ApiContext, username: string): Promise<Response> {
-  await ensureStarterSeed(ctx.db);
+  await ensureStarterSeed(ctx.db, ctx.env);
   const escaped = decodeURIComponent(username).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const doc = await ctx.db.collection('users').findOne({ username: new RegExp(`^${escaped}$`, 'i') });
   if (!doc) throw new HttpError(404, 'Engineer not found');

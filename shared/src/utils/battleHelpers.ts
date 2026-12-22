@@ -46,7 +46,7 @@ export const BATTLE_ABILITY_SPECS: Record<BattleAbilityType, AbilitySpec> = {
   kinetic_brace: {
     type: 'kinetic_brace',
     label: 'Kinetic Brace',
-    shortDesc: 'Halves incoming collision damage & boosts knockback',
+    shortDesc: 'Halves incoming damage, adds parry window & boosts knockback',
     cooldownSec: 6.5,
     durationSec: 2.2,
     energyCost: 12,
@@ -171,6 +171,10 @@ export function resolveRobotAbility(
   components: PlacedComponent[] | undefined
 ): AbilitySpec {
   const ids = new Set((components || []).map((c) => c.componentId));
+  // Explicit EMP Coil takes priority so armor/heavy chassis doesn't silently override it
+  if (ids.has('add_emp_coil')) {
+    return BATTLE_ABILITY_SPECS.emp_pulse;
+  }
   if (
     ids.has('add_armor_plate') ||
     ids.has('add_plasma_shield') ||
@@ -181,7 +185,6 @@ export function resolveRobotAbility(
     return BATTLE_ABILITY_SPECS.kinetic_brace;
   }
   if (
-    ids.has('add_emp_coil') ||
     ids.has('sensor_camera') ||
     ids.has('sensor_ultrasonic') ||
     ids.has('sensor_radar_dish') ||

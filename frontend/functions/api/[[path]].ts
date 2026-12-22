@@ -1,5 +1,5 @@
 import { COMPONENT_CATALOG } from '@doombot/shared';
-import { verifyJwt } from '../_lib/crypto';
+import { isLocalRequestUrl, resolveJwtSecret, verifyJwt } from '../_lib/crypto';
 import {
   handleChangePassword,
   handleGetMe,
@@ -11,11 +11,13 @@ import {
 } from '../_lib/handlers/auth';
 import {
   handleAssistant,
+  handleBattleAnalyze,
   handleDashboard,
   handleLeaderboards,
   handleListBattles,
   handleListChallenges,
   handleListMyChallengeResults,
+  handleStudioAnalyze,
   handleStudioNlToBlocks,
   handleSubmitBattle,
   handleSubmitChallenge,
@@ -34,14 +36,149 @@ import { handleApiError, HttpError, jsonResponse } from '../_lib/http';
 import { withMongoDb } from '../_lib/mongo';
 import type { ApiContext, PagesEnv } from '../_lib/types';
 
-const DEFAULT_JWT_SECRET = 'doombot-dev-secret-change-in-production';
+type RateCategory = 'auth' | 'ai' | 'mutation';
+
+const RATE_LIMITS: Record<RateCategory, { max: number; windowMs: number }> = {
+  auth: { max: 20, windowMs: 60_000 },
+  ai: { max: 15, windowMs: 60_000 },
+  mutation: { max: 60, windowMs: 60_000 },
+};
+
+const rateLimitWindows = new Map<string, number[]>();
+
+function getClientIp(request: Request): string {
+  return (
+    request.headers.get('CF-Connecting-IP') ||
+    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'unknown'
+  );
+}
+
+function classifyRateLimit(method: string, path: string): RateCategory | null {
+  if (
+    method === 'POST' &&
+    (path === '/auth/login' ||
+      path === '/auth/register' ||
+      path === '/auth/google' ||
+      path === '/auth/change-password')
+  ) {
+    return 'auth';
+  }
+  if (
+    method === 'POST' &&
+    (path === '/assistant' ||
+      path === '/studio/nl-to-blocks' ||
+      path === '/studio/analyze' ||
+      path === '/battle/analyze')
+  ) {
+    return 'ai';
+  }
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+    return 'mutation';
+  }
+  return null;
+}
+
+function checkRateLimit(category: RateCategory, key: string): { allowed: boolean; retryAfterSec: number } {
+  const { max, windowMs } = RATE_LIMITS[category];
+  const now = Date.now();
+  const cutoff = now - windowMs;
+
+  if (rateLimitWindows.size > 500) {
+    for (const [entryKey, timestamps] of rateLimitWindows.entries()) {
+      const active = timestamps.filter((t) => t > cutoff);
+      if (active.length === 0) rateLimitWindows.delete(entryKey);
+      else rateLimitWindows.set(entryKey, active);
+    }
+  }
+
+  const bucketKey = `${category}:${key}`;
+  const recent = (rateLimitWindows.get(bucketKey) || []).filter((t) => t > cutoff);
+  if (recent.length >= max) {
+    const oldest = recent[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    rateLimitWindows.set(bucketKey, recent);
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  rateLimitWindows.set(bucketKey, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function buildCorsHeaders(request: Request, env: PagesEnv): Record<string, string> {
+  const origin = request.headers.get('Origin');
+  if (!origin) return {};
+
+  const configured = (env.CLIENT_URL || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s !== '*');
+
+  let isAllowed = configured.includes(origin);
+  if (!isAllowed && isLocalRequestUrl(request.url)) {
+    isAllowed = isLocalRequestUrl(origin);
+  }
+  if (!isAllowed) return {};
+
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
+  };
+}
+
+function withCors(response: Response, corsHeaders: Record<string, string>): Response {
+  const entries = Object.entries(corsHeaders);
+  if (entries.length === 0) return response;
+  const headers = new Headers(response.headers);
+  for (const [k, v] of entries) {
+    headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function isProtectedRoute(method: string, path: string): boolean {
+  if (method === 'GET' && path === '/auth/me') return true;
+  if (method === 'PATCH' && path === '/auth/profile') return true;
+  if (method === 'POST' && path === '/auth/change-password') return true;
+
+  if (method === 'GET' && path === '/dashboard') return true;
+  if (
+    method === 'POST' &&
+    (path === '/assistant' ||
+      path === '/studio/nl-to-blocks' ||
+      path === '/studio/analyze' ||
+      path === '/battle/analyze')
+  ) {
+    return true;
+  }
+
+  if (method === 'GET' && path === '/robots') return true;
+  if (method === 'POST' && path === '/robots') return true;
+  if (method === 'POST' && /^\/robots\/[^/]+\/(like|clone)$/.test(path)) return true;
+  if ((method === 'PUT' || method === 'DELETE') && /^\/robots\/[^/]+$/.test(path)) return true;
+
+  if (method === 'GET' && path === '/challenges/results') return true;
+  if (method === 'POST' && path === '/challenges/submit') return true;
+
+  if (method === 'GET' && path === '/battles') return true;
+  if (method === 'POST' && path === '/battles/submit') return true;
+
+  return false;
+}
 
 async function extractUserId(request: Request, env: PagesEnv): Promise<string | null> {
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
   if (!token) return null;
-  const claims = await verifyJwt(token, env.JWT_SECRET?.trim() || DEFAULT_JWT_SECRET);
+  const secret = resolveJwtSecret(env.JWT_SECRET, request.url);
+  const claims = await verifyJwt(token, secret);
   return claims?.userId || null;
 }
 
@@ -63,6 +200,8 @@ async function dispatchRoute(method: string, path: string, ctx: ApiContext): Pro
   if (method === 'GET' && path === '/dashboard') return handleDashboard(ctx);
   if (method === 'POST' && path === '/assistant') return handleAssistant(ctx);
   if (method === 'POST' && path === '/studio/nl-to-blocks') return handleStudioNlToBlocks(ctx);
+  if (method === 'POST' && path === '/studio/analyze') return handleStudioAnalyze(ctx);
+  if (method === 'POST' && path === '/battle/analyze') return handleBattleAnalyze(ctx);
 
   if (method === 'GET' && path === '/robots') return handleListMyRobots(ctx);
   if (method === 'GET' && path === '/robots/explore') return handleExploreRobots(ctx);
@@ -101,25 +240,48 @@ export async function onRequest(context: {
   const { request, env, params } = context;
   const method = request.method.toUpperCase();
   const path = normalizePath(request.url);
+  const corsHeaders = buildCorsHeaders(request, env);
 
   if (method === 'OPTIONS') {
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: 204, headers: corsHeaders });
   }
 
   if (method === 'GET' && path === '/components') {
-    return jsonResponse({ components: COMPONENT_CATALOG }, 200, {
-      'Cache-Control': 'public, max-age=3600',
-    });
+    return withCors(
+      jsonResponse({ components: COMPONENT_CATALOG }, 200, {
+        'Cache-Control': 'public, max-age=3600',
+      }),
+      corsHeaders
+    );
   }
 
   if (method === 'GET' && path === '/auth/providers') {
     const googleClientId = env.GOOGLE_CLIENT_ID?.trim() || '';
-    return jsonResponse({ googleEnabled: Boolean(googleClientId), googleClientId });
+    return withCors(jsonResponse({ googleEnabled: Boolean(googleClientId), googleClientId }), corsHeaders);
   }
 
   try {
     const userId = await extractUserId(request, env);
-    return await withMongoDb(env, async (db) => {
+
+    if (isProtectedRoute(method, path) && !userId) {
+      throw new HttpError(401, 'Unauthorized');
+    }
+
+    const rateCategory = classifyRateLimit(method, path);
+    if (rateCategory) {
+      const rateKey = rateCategory === 'auth' ? getClientIp(request) : userId || getClientIp(request);
+      const { allowed, retryAfterSec } = checkRateLimit(rateCategory, rateKey);
+      if (!allowed) {
+        return withCors(
+          jsonResponse({ message: 'Too many requests. Please try again shortly.' }, 429, {
+            'Retry-After': String(retryAfterSec),
+          }),
+          corsHeaders
+        );
+      }
+    }
+
+    const response = await withMongoDb(env, async (db) => {
       if (method === 'GET' && path === '/health') {
         await db.command({ ping: 1 });
         return jsonResponse({
@@ -131,7 +293,8 @@ export async function onRequest(context: {
       }
       return dispatchRoute(method, path, { request, env, db, userId, params });
     });
+    return withCors(response, corsHeaders);
   } catch (err) {
-    return handleApiError(err);
+    return withCors(handleApiError(err), corsHeaders);
   }
 }

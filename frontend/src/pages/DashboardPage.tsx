@@ -225,7 +225,7 @@ export const DashboardPage: React.FC = () => {
                     onClick={() => openBotIn(bot, '/app/workshop')}
                     className={`rounded-[20px] overflow-hidden transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-lg cursor-pointer ${
                       isHeroCard
-                        ? 'bg-[#FFFFFF] text-[#09090B] border border-[#E5E7EB] dark:border-transparent p-4 space-y-3'
+                        ? 'bg-[#FFFFFF] text-[#09090B] border border-[#C2CEDD] shadow-[0_8px_22px_-12px_rgba(15,23,42,0.16)] dark:border-transparent dark:shadow-none p-4 space-y-3'
                         : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
                     }`}
                   >
@@ -391,10 +391,15 @@ export const DashboardPage: React.FC = () => {
                 <g transform="translate(270, 26)">
                   <rect width="116" height="36" rx="18" fill="var(--squircle-bg)" stroke="var(--border-strong)" strokeWidth="1" />
                   <circle cx="18" cy="18" r="10" fill="rgba(108,233,158,0.22)" />
-                  <text x="18" y="22" textAnchor="middle" fill="#6CE99E" fontSize="11" fontWeight="bold">
-                    ↑
-                  </text>
-                  <text x="36" y="16" fill="var(--squircle-fg)" fontSize="11" fontWeight="700" fontFamily="monospace">
+                  <path
+                    d="M18 22V14M14.5 17.5L18 14L21.5 17.5"
+                    fill="none"
+                    stroke="#6CE99E"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <text x="36" y="16" fill="var(--squircle-fg)" fontSize="11" fontWeight="600" className="font-mono-tech">
                     +{avgScore} PWR
                   </text>
                   <text x="36" y="28" fill="var(--squircle-fg)" opacity="0.72" fontSize="9">
@@ -402,9 +407,9 @@ export const DashboardPage: React.FC = () => {
                   </text>
                 </g>
 
-                <text x="515" y="24" fill="var(--text-secondary)" fontSize="10" fontFamily="monospace">100%</text>
-                <text x="515" y="64" fill="var(--text-secondary)" fontSize="10" fontFamily="monospace">60%</text>
-                <text x="515" y="136" fill="var(--text-secondary)" fontSize="10" fontFamily="monospace">0%</text>
+                <text x="515" y="24" fill="var(--text-secondary)" fontSize="10" className="font-mono-tech">100%</text>
+                <text x="515" y="64" fill="var(--text-secondary)" fontSize="10" className="font-mono-tech">60%</text>
+                <text x="515" y="136" fill="var(--text-secondary)" fontSize="10" className="font-mono-tech">0%</text>
               </svg>
 
               {/* Segmented Color Bottom Axis Pill Strip */}

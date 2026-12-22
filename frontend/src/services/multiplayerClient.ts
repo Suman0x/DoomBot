@@ -3,12 +3,27 @@ import type { MpPublicRoomListing } from '@doombot/shared';
 
 export type MpConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
+export type MpEventHandler<T = any> = (data: T) => void;
+
 export interface MpClient {
   transport: 'socketio' | 'cloudflare-do';
   emit: (event: string, data?: Record<string, unknown>) => void;
-  on: (event: string, handler: (data: any) => void) => void;
+  on: <T = any>(event: string, handler: MpEventHandler<T>) => void;
+  off: <T = any>(event: string, handler: MpEventHandler<T>) => void;
   fetchPublicRooms: () => Promise<MpPublicRoomListing[]>;
   disconnect: () => void;
+}
+
+function generateRoomId(): string {
+  const bytes = new Uint8Array(4);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
 interface CreateClientOptions {
@@ -34,7 +49,7 @@ function toHttpOrigin(raw: string): string {
 function createDoWebSocketClient(baseOrigin: string, options: CreateClientOptions): MpClient {
   const wsOrigin = toWsOrigin(baseOrigin);
   const httpOrigin = toHttpOrigin(baseOrigin);
-  const listeners = new Map<string, Array<(data: any) => void>>();
+  const listeners = new Map<string, Array<MpEventHandler<any>>>();
   let roomWs: WebSocket | null = null;
   let matchWs: WebSocket | null = null;
   let pingTimer: number | null = null;
@@ -46,8 +61,9 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
   let closed = false;
 
   const dispatch = (event: string, data: any) => {
-    const handlers = listeners.get(event) || [];
-    for (const h of handlers) h(data);
+    const handlers = listeners.get(event);
+    if (!handlers) return;
+    for (const h of [...handlers]) h(data);
   };
 
   const stopPing = () => {
@@ -161,9 +177,15 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
   options.onStatus('connecting');
   fetch(`${httpOrigin}/health`)
     .then((r) => {
-      if (!closed) {
-        if (r.ok) options.onStatus('connected');
-        else options.onStatus('error', `Multiplayer server returned HTTP ${r.status}`);
+      if (closed) return;
+      if (!r.ok) {
+        options.onStatus('error', `Multiplayer server returned HTTP ${r.status}`);
+      } else if (roomWs && roomWs.readyState === WebSocket.OPEN) {
+        options.onStatus('connected');
+      } else if (matchWs && matchWs.readyState === WebSocket.OPEN) {
+        options.onStatus('connected');
+      } else if (!roomWs && !matchWs) {
+        options.onStatus('disconnected', 'Multiplayer server reachable; join or create a room to connect.');
       }
     })
     .catch(() => {
@@ -174,8 +196,15 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
     transport: 'cloudflare-do',
     on(event, handler) {
       const list = listeners.get(event) || [];
-      list.push(handler);
+      list.push(handler as MpEventHandler<any>);
       listeners.set(event, list);
+    },
+    off(event, handler) {
+      const list = listeners.get(event);
+      if (!list) return;
+      const next = list.filter((h) => h !== handler);
+      if (next.length > 0) listeners.set(event, next);
+      else listeners.delete(event);
     },
     emit(event, data = {}) {
       if (event === 'matchmaking:join') {
@@ -200,7 +229,7 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
         return;
       }
       if (event === 'room:create') {
-        const roomId = Math.random().toString(16).slice(2, 8).toUpperCase();
+        const roomId = generateRoomId();
         openRoomSocket(roomId, 'player', { event: 'room:create', data: { ...data, roomId } });
         return;
       }
@@ -249,6 +278,7 @@ function createDoWebSocketClient(baseOrigin: string, options: CreateClientOption
       currentRoomId = null;
       stopPing();
       stopReconnect();
+      listeners.clear();
       roomWs?.close(1000, 'Unmount');
       matchWs?.close(1000, 'Unmount');
       roomWs = null;
@@ -322,7 +352,10 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
       socket.emit(event, data);
     },
     on(event, handler) {
-      socket.on(event, handler);
+      socket.on(event, handler as (...args: any[]) => void);
+    },
+    off(event, handler) {
+      socket.off(event, handler as (...args: any[]) => void);
     },
     async fetchPublicRooms() {
       if (!socket.connected) return [];
@@ -342,6 +375,7 @@ export function createMultiplayerClient(options: CreateClientOptions): MpClient 
     },
     disconnect() {
       if (pingTimer !== null) window.clearInterval(pingTimer);
+      socket.removeAllListeners();
       socket.disconnect();
     },
   };

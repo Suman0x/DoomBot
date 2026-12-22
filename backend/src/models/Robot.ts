@@ -15,6 +15,7 @@ export interface IRobotDoc extends Document {
   likedBy: string[];
   clonesCount: number;
   remixedFromId?: string;
+  compileXpAwarded?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -35,6 +36,7 @@ const RobotSchema = new Schema<IRobotDoc>(
     likedBy: { type: [String], default: [] },
     clonesCount: { type: Number, default: 0 },
     remixedFromId: { type: String },
+    compileXpAwarded: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

@@ -32,5 +32,12 @@
       "tag": "v1",
       "new_sqlite_classes": ["MatchmakerDO", "BattleRoomDO"]
     }
-  ]
+  ],
+  // Set secrets in production with:
+  //   wrangler secret put JWT_SECRET
+  //   wrangler secret put MONGODB_URI
+  // Configure allowed CORS origins via CLIENT_URL (comma-separated).
+  "vars": {
+    "CLIENT_URL": ""
+  }
 }

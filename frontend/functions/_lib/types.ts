@@ -5,8 +5,10 @@ export interface PagesEnv {
   JWT_SECRET?: string;
   JWT_EXPIRES_IN?: string;
   GEMINI_API_KEY?: string;
+  GEMINI_MODELS?: string;
   GOOGLE_CLIENT_ID?: string;
   CLIENT_URL?: string;
+  SEED_DEMO_ACCOUNTS?: string;
 }
 
 export interface ApiContext {

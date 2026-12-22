@@ -74,7 +74,7 @@ function createTextSprite(text: string, color: string): THREE.Sprite {
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
-  ctx.font = 'bold 28px "JetBrains Mono", monospace';
+  ctx.font = '600 28px "Geist Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(0,0,0,0.75)';

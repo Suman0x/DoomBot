@@ -506,6 +506,11 @@ export const DOOMBOT_TOOLBOX = {
 export const DOOMBOT_BLOCKLY_THEME = Blockly.Theme.defineTheme('doombot_dark', {
   name: 'doombot_dark',
   base: Blockly.Themes.Classic,
+  fontStyle: {
+    family: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif",
+    weight: '500',
+    size: 12,
+  },
   componentStyles: {
     workspaceBackgroundColour: '#08080A',
     toolboxBackgroundColour: '#101013',

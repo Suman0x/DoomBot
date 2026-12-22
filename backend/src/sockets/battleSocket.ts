@@ -1,6 +1,5 @@
 import { Server as SocketServer, Socket } from 'socket.io';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import {
   applyMpPlayerInput,
   ARENA_CENTER_X,
@@ -26,15 +25,18 @@ import {
   updateMpPlayerRobot,
   updateMpRoomSettings,
 } from '@doombot/shared';
-import { env } from '../config/env';
+import { verifyJwtToken } from '../middleware/authMiddleware';
 import { dataStore } from '../services/dataStore';
 import { awardXpAndCheckProgress } from '../services/gamificationService';
 
 interface ActiveRoom extends MpRoomState {
   timer?: NodeJS.Timeout;
   countdownTimer?: NodeJS.Timeout;
+  evictTimer?: NodeJS.Timeout;
   disconnectTimers: Map<string, NodeJS.Timeout>;
+  pendingJoins: Set<string>;
   finalized: boolean;
+  finishedAt?: number;
 }
 
 interface QueueEntry {
@@ -47,6 +49,56 @@ interface QueueEntry {
   controlMode: 'manual' | 'autonomous';
   elo: number;
   enqueuedAt: number;
+}
+
+const VALID_BATTLE_MODES = new Set<BattleMode>(['last_standing', 'sumo', 'king_of_arena', 'capture_flag']);
+const VALID_LAYOUTS = new Set<ArenaLayoutPreset>(['standard', 'open_pit', 'hazard_cross']);
+const VALID_ENVIRONMENTS = new Set<ArenaEnvironmentId>(['battlebox', 'cryo_vault', 'orbital_deck', 'overgrown_ruin']);
+const MAX_SPECTATORS = 20;
+const FINISHED_ROOM_TTL_MS = 5 * 60 * 1000;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function parseRoomCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,16}$/.test(code)) return '';
+  return code;
+}
+
+function parseShortString(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, maxLen);
+}
+
+function parseFiniteNumber(raw: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function parseBattleMode(raw: unknown, fallback: BattleMode = 'last_standing'): BattleMode {
+  return typeof raw === 'string' && VALID_BATTLE_MODES.has(raw as BattleMode) ? (raw as BattleMode) : fallback;
+}
+
+function parseLayout(raw: unknown, fallback: ArenaLayoutPreset = 'standard'): ArenaLayoutPreset {
+  return typeof raw === 'string' && VALID_LAYOUTS.has(raw as ArenaLayoutPreset) ? (raw as ArenaLayoutPreset) : fallback;
+}
+
+function parseEnvironment(raw: unknown): ArenaEnvironmentId | undefined {
+  return typeof raw === 'string' && VALID_ENVIRONMENTS.has(raw as ArenaEnvironmentId)
+    ? (raw as ArenaEnvironmentId)
+    : undefined;
+}
+
+function parseControlMode(raw: unknown): 'manual' | 'autonomous' {
+  return raw === 'autonomous' ? 'autonomous' : 'manual';
+}
+
+function generateRoomId(): string {
+  return crypto.randomBytes(4).toString('hex').toUpperCase();
 }
 
 const rooms = new Map<string, ActiveRoom>();
@@ -98,10 +150,29 @@ function clearRoomTimers(room: ActiveRoom) {
     clearInterval(room.countdownTimer);
     room.countdownTimer = undefined;
   }
+  if (room.evictTimer) {
+    clearTimeout(room.evictTimer);
+    room.evictTimer = undefined;
+  }
   for (const t of room.disconnectTimers.values()) {
     clearTimeout(t);
   }
   room.disconnectTimers.clear();
+}
+
+function scheduleFinishedRoomEviction(room: ActiveRoom) {
+  if (room.evictTimer) {
+    clearTimeout(room.evictTimer);
+    room.evictTimer = undefined;
+  }
+  room.finishedAt = Date.now();
+  room.evictTimer = setTimeout(() => {
+    if (room.status === 'finished') {
+      clearRoomTimers(room);
+      rooms.delete(room.roomId);
+    }
+  }, FINISHED_ROOM_TTL_MS);
+  room.evictTimer.unref?.();
 }
 
 async function buildRoomPlayer(
@@ -146,6 +217,7 @@ async function finalizeMatch(io: SocketServer, room: ActiveRoom, winnerIndex: nu
   }
   room.status = 'finished';
   room.winnerIndex = winnerIndex;
+  scheduleFinishedRoomEviction(room);
 
   const [p1, p2] = room.players;
   if (!p1 || !p2) {
@@ -163,8 +235,8 @@ async function finalizeMatch(io: SocketServer, room: ActiveRoom, winnerIndex: nu
   eloDeltas[p1.userId] = delta0;
   eloDeltas[p2.userId] = delta1;
 
-  if (u0) await dataStore.updateUser(p1.userId, { elo: Math.max(100, elo0 + delta0) }).catch(() => {});
-  if (u1) await dataStore.updateUser(p2.userId, { elo: Math.max(100, elo1 + delta1) }).catch(() => {});
+  if (u0) await dataStore.updateUserEloDelta(p1.userId, delta0).catch(() => {});
+  if (u1) await dataStore.updateUserEloDelta(p2.userId, delta1).catch(() => {});
 
   for (let i = 0; i < 2; i++) {
     const pl = room.players[i];
@@ -207,7 +279,12 @@ async function finalizeMatch(io: SocketServer, room: ActiveRoom, winnerIndex: nu
 }
 
 function beginCountdownAndMatch(io: SocketServer, room: ActiveRoom) {
+  if (room.evictTimer) {
+    clearTimeout(room.evictTimer);
+    room.evictTimer = undefined;
+  }
   room.finalized = false;
+  room.finishedAt = undefined;
   room.players.forEach((p, idx) => resetPlayerForMatch(p, idx === 0 ? 0 : 1));
   room.status = 'countdown';
   room.countdownSec = 3;
@@ -304,6 +381,32 @@ async function handlePlayerForfeitOrLeave(io: SocketServer, room: ActiveRoom, le
 }
 
 export function initBattleSockets(io: SocketServer) {
+  // Periodic sweep of finished rooms and stale rate buckets
+  const sweepTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [roomId, room] of rooms.entries()) {
+      if (room.status === 'finished' && room.finishedAt && now - room.finishedAt >= FINISHED_ROOM_TTL_MS) {
+        clearRoomTimers(room);
+        rooms.delete(roomId);
+      }
+    }
+    for (const [k, bucket] of socketRateBuckets.entries()) {
+      if (now - bucket.windowStart > 10_000) socketRateBuckets.delete(k);
+    }
+  }, 60_000);
+  sweepTimer.unref?.();
+
+  // Clear all timers cleanly when Socket.IO shuts down
+  io.httpServer?.on('close', () => {
+    clearInterval(sweepTimer);
+    for (const room of rooms.values()) {
+      clearRoomTimers(room);
+    }
+    rooms.clear();
+    matchmakingQueue.length = 0;
+    socketRateBuckets.clear();
+  });
+
   // Enforce JWT authentication on every Socket.IO handshake
   io.use((socket, next) => {
     const token =
@@ -314,17 +417,13 @@ export function initBattleSockets(io: SocketServer) {
     if (!token) {
       return next(new Error('Authentication required for multiplayer'));
     }
-    try {
-      const decoded = jwt.verify(token, env.JWT_SECRET) as { userId: string; username: string };
-      if (!decoded?.userId || !decoded?.username) {
-        return next(new Error('Invalid authentication token'));
-      }
-      socket.data.userId = decoded.userId;
-      socket.data.username = decoded.username;
-      return next();
-    } catch {
+    const decoded = verifyJwtToken(token);
+    if (!decoded) {
       return next(new Error('Invalid or expired authentication token'));
     }
+    socket.data.userId = decoded.userId;
+    socket.data.username = decoded.username;
+    return next();
   });
 
   io.on('connection', (socket: Socket) => {
@@ -340,80 +439,106 @@ export function initBattleSockets(io: SocketServer) {
       socket.emit('rooms:listed', listPublicRooms());
     });
 
-    socket.on(
-      'room:create',
-      async (payload: {
-        robotId: string;
-        robotName: string;
-        controlMode?: 'manual' | 'autonomous';
-        mode: BattleMode;
-        layout?: ArenaLayoutPreset;
-        environment?: ArenaEnvironmentId;
-      }) => {
-        if (!allowSocketEvent(socket.id, 'room:create', 4)) {
-          socket.emit('room:error', { message: 'Too many room requests. Please wait a moment.' });
-          return;
-        }
-        removeFromQueues(socket.id);
-        const roomId = crypto.randomBytes(3).toString('hex').toUpperCase();
-        const player = await buildRoomPlayer(socket, payload, 0);
-        const base = createMpRoomState(
-          roomId,
-          payload.mode || 'last_standing',
-          [player],
-          payload.layout || 'standard',
-          normalizeArenaEnvironment(payload.environment)
-        );
-        base.logs.push(`Room ${roomId} created by ${authUsername}.`);
-        const room: ActiveRoom = {
-          ...base,
-          disconnectTimers: new Map(),
-          finalized: false,
-        };
-        rooms.set(roomId, room);
-        socket.join(roomId);
-        socket.emit('room:updated', sanitizeMpRoom(room, true));
+    socket.on('room:create', async (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:create', 4)) {
+        socket.emit('room:error', { message: 'Too many room requests. Please wait a moment.' });
+        return;
       }
-    );
+      if (!isPlainObject(rawPayload)) {
+        socket.emit('room:error', { message: 'Invalid room creation payload.' });
+        return;
+      }
+      const payload = {
+        robotId: parseShortString(rawPayload.robotId, 128),
+        robotName: parseShortString(rawPayload.robotName, 40) || 'DoomBot',
+        controlMode: parseControlMode(rawPayload.controlMode),
+        mode: parseBattleMode(rawPayload.mode, 'last_standing'),
+        layout: parseLayout(rawPayload.layout, 'standard'),
+        environment: parseEnvironment(rawPayload.environment),
+      };
 
-    socket.on(
-      'room:join',
-      async (payload: {
-        roomId: string;
-        robotId: string;
-        robotName: string;
-        controlMode?: 'manual' | 'autonomous';
-      }) => {
-        if (!allowSocketEvent(socket.id, 'room:join', 5)) return;
-        removeFromQueues(socket.id);
-        const code = String(payload.roomId || '').trim().toUpperCase();
-        const room = rooms.get(code);
-        if (!room) {
-          socket.emit('room:error', { message: `Room ${code} not found.` });
+      removeFromQueues(socket.id);
+      const roomId = generateRoomId();
+      const player = await buildRoomPlayer(socket, payload, 0);
+      if (!socket.connected) return;
+      const base = createMpRoomState(
+        roomId,
+        payload.mode,
+        [player],
+        payload.layout,
+        normalizeArenaEnvironment(payload.environment)
+      );
+      base.logs.push(`Room ${roomId} created by ${authUsername}.`);
+      const room: ActiveRoom = {
+        ...base,
+        disconnectTimers: new Map(),
+        pendingJoins: new Set(),
+        finalized: false,
+      };
+      rooms.set(roomId, room);
+      socket.join(roomId);
+      socket.emit('room:updated', sanitizeMpRoom(room, true));
+    });
+
+    socket.on('room:join', async (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:join', 5)) return;
+      if (!isPlainObject(rawPayload)) {
+        socket.emit('room:error', { message: 'Invalid room join payload.' });
+        return;
+      }
+      const code = parseRoomCode(rawPayload.roomId);
+      if (!code) {
+        socket.emit('room:error', { message: 'Invalid room code.' });
+        return;
+      }
+      removeFromQueues(socket.id);
+      const room = rooms.get(code);
+      if (!room) {
+        socket.emit('room:error', { message: `Room ${code} not found.` });
+        return;
+      }
+      if (room.players.some((p) => p.userId === authUserId) || room.pendingJoins.has(authUserId)) {
+        socket.emit('room:error', { message: 'You are already in this room. Join from another account to battle.' });
+        return;
+      }
+      if (room.players.length + room.pendingJoins.size >= 2) {
+        socket.emit('room:error', { message: 'Room is already full (2/2).' });
+        return;
+      }
+      if (room.status !== 'lobby') {
+        socket.emit('room:error', { message: 'Match already in progress.' });
+        return;
+      }
+
+      // Reserve slot synchronously before awaiting DB lookup to eliminate concurrent join races
+      room.pendingJoins.add(authUserId);
+      try {
+        const player = await buildRoomPlayer(
+          socket,
+          {
+            robotId: parseShortString(rawPayload.robotId, 128),
+            robotName: parseShortString(rawPayload.robotName, 40) || 'DoomBot',
+            controlMode: parseControlMode(rawPayload.controlMode),
+          },
+          1
+        );
+        if (!socket.connected || rooms.get(code) !== room || room.status !== 'lobby' || room.players.length >= 2) {
+          socket.emit('room:error', { message: 'Room is no longer available to join.' });
           return;
         }
-        if (room.players.some((p) => p.userId === authUserId)) {
-          socket.emit('room:error', { message: 'You are already in this room. Join from another account to battle.' });
-          return;
-        }
-        if (room.players.length >= 2) {
-          socket.emit('room:error', { message: 'Room is already full (2/2).' });
-          return;
-        }
-        if (room.status !== 'lobby') {
-          socket.emit('room:error', { message: 'Match already in progress.' });
-          return;
-        }
-        const player = await buildRoomPlayer(socket, payload, 1);
         room.players.push(player);
         room.logs.push(`${authUsername} joined with ${player.robotName}.`);
         socket.join(code);
         io.to(code).emit('room:updated', sanitizeMpRoom(room, true));
+      } finally {
+        room.pendingJoins.delete(authUserId);
       }
-    );
+    });
 
-    socket.on('room:rejoin', (payload: { roomId: string }) => {
-      const code = String(payload.roomId || '').trim().toUpperCase();
+    socket.on('room:rejoin', (rawPayload: unknown) => {
+      if (!isPlainObject(rawPayload)) return;
+      const code = parseRoomCode(rawPayload.roomId);
+      if (!code) return;
       const room = rooms.get(code);
       if (!room) {
         socket.emit('room:error', { message: `Room ${code} no longer exists.` });
@@ -436,14 +561,25 @@ export function initBattleSockets(io: SocketServer) {
       io.to(code).emit('room:updated', sanitizeMpRoom(room, true));
     });
 
-    socket.on('room:spectate', (payload: { roomId: string }) => {
-      const code = String(payload.roomId || '').trim().toUpperCase();
+    socket.on('room:spectate', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:spectate', 4)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const code = parseRoomCode(rawPayload.roomId);
+      if (!code) return;
       const room = rooms.get(code);
       if (!room) {
         socket.emit('room:error', { message: `Room ${code} not found.` });
         return;
       }
+      if (room.players.some((p) => p.userId === authUserId)) {
+        socket.join(code);
+        return;
+      }
       if (!room.spectators.some((s) => s.connectionId === socket.id)) {
+        if (room.spectators.length >= MAX_SPECTATORS) {
+          socket.emit('room:error', { message: 'Spectator limit reached for this room.' });
+          return;
+        }
         room.spectators.push({ connectionId: socket.id, username: authUsername });
       }
       socket.join(code);
@@ -451,9 +587,11 @@ export function initBattleSockets(io: SocketServer) {
       io.to(code).emit('room:updated', sanitizeMpRoom(room, true));
     });
 
-    socket.on('room:leave', async (payload: { roomId: string }) => {
+    socket.on('room:leave', async (rawPayload: unknown) => {
+      if (!isPlainObject(rawPayload)) return;
       removeFromQueues(socket.id);
-      const code = String(payload.roomId || '').trim().toUpperCase();
+      const code = parseRoomCode(rawPayload.roomId);
+      if (!code) return;
       const room = rooms.get(code);
       if (!room) return;
       socket.leave(code);
@@ -466,144 +604,170 @@ export function initBattleSockets(io: SocketServer) {
       await handlePlayerForfeitOrLeave(io, room, authUserId, 'forfeited the match');
     });
 
-    socket.on(
-      'matchmaking:join',
-      async (payload: { robotId: string; robotName: string; mode: BattleMode | 'any'; controlMode?: 'manual' | 'autonomous' }) => {
-        if (!allowSocketEvent(socket.id, 'matchmaking', 4)) return;
-        removeFromQueues(socket.id);
-        const reqMode: BattleMode | 'any' = payload.mode || 'last_standing';
-        const user = await dataStore.findUserById(authUserId).catch(() => null);
-        const myElo = user?.elo ?? 1000;
-        const now = Date.now();
+    socket.on('matchmaking:join', async (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'matchmaking', 4)) return;
+      if (!isPlainObject(rawPayload)) return;
+      removeFromQueues(socket.id);
+      const reqMode: BattleMode | 'any' =
+        rawPayload.mode === 'any' ? 'any' : parseBattleMode(rawPayload.mode, 'last_standing');
+      const payload = {
+        robotId: parseShortString(rawPayload.robotId, 128),
+        robotName: parseShortString(rawPayload.robotName, 40) || 'DoomBot',
+        controlMode: parseControlMode(rawPayload.controlMode),
+      };
+      const user = await dataStore.findUserById(authUserId).catch(() => null);
+      if (!socket.connected) return;
+      const myElo = user?.elo ?? 1000;
+      const now = Date.now();
 
-        let opponentIdx = -1;
-        for (let i = 0; i < matchmakingQueue.length; i++) {
-          const candidate = matchmakingQueue[i];
-          if (candidate.userId === authUserId) continue;
-          if (reqMode !== 'any' && candidate.mode !== 'any' && candidate.mode !== reqMode) continue;
-          const waitSec = (now - candidate.enqueuedAt) / 1000;
-          const tolerance = 150 + waitSec * 30;
-          if (Math.abs(candidate.elo - myElo) <= tolerance) {
-            opponentIdx = i;
-            break;
-          }
+      let opponentIdx = -1;
+      for (let i = 0; i < matchmakingQueue.length; i++) {
+        const candidate = matchmakingQueue[i];
+        if (candidate.userId === authUserId) continue;
+        if (reqMode !== 'any' && candidate.mode !== 'any' && candidate.mode !== reqMode) continue;
+        const waitSec = (now - candidate.enqueuedAt) / 1000;
+        const tolerance = 150 + waitSec * 30;
+        if (Math.abs(candidate.elo - myElo) <= tolerance) {
+          opponentIdx = i;
+          break;
         }
-
-        if (opponentIdx === -1) {
-          matchmakingQueue.push({
-            socketId: socket.id,
-            userId: authUserId,
-            username: authUsername,
-            robotId: payload.robotId,
-            robotName: payload.robotName,
-            mode: reqMode,
-            controlMode: payload.controlMode === 'autonomous' ? 'autonomous' : 'manual',
-            elo: myElo,
-            enqueuedAt: now,
-          });
-          socket.emit('matchmaking:searching', { mode: reqMode, queueSize: matchmakingQueue.length });
-          return;
-        }
-
-        const oppEntry = matchmakingQueue.splice(opponentIdx, 1)[0];
-        const oppSocket = io.sockets.sockets.get(oppEntry.socketId);
-        if (!oppSocket) {
-          matchmakingQueue.push({
-            socketId: socket.id,
-            userId: authUserId,
-            username: authUsername,
-            robotId: payload.robotId,
-            robotName: payload.robotName,
-            mode: reqMode,
-            controlMode: payload.controlMode === 'autonomous' ? 'autonomous' : 'manual',
-            elo: myElo,
-            enqueuedAt: now,
-          });
-          socket.emit('matchmaking:searching', { mode: reqMode, queueSize: matchmakingQueue.length });
-          return;
-        }
-
-        const resolvedMode: BattleMode =
-          reqMode === 'any' ? (oppEntry.mode === 'any' ? 'last_standing' : oppEntry.mode) : reqMode;
-        const roomId = crypto.randomBytes(3).toString('hex').toUpperCase();
-        const p1 = await buildRoomPlayer(oppSocket, oppEntry, 0);
-        const p2 = await buildRoomPlayer(socket, payload, 1);
-        p1.ready = true;
-        p2.ready = true;
-
-        const base = createMpRoomState(roomId, resolvedMode, [p1, p2], 'standard');
-        base.logs.push(`Quick Match paired ${p1.username} vs ${p2.username} in ${resolvedMode}.`);
-        const room: ActiveRoom = {
-          ...base,
-          disconnectTimers: new Map(),
-          finalized: false,
-        };
-        rooms.set(roomId, room);
-        oppSocket.join(roomId);
-        socket.join(roomId);
-        io.to(roomId).emit('room:updated', sanitizeMpRoom(room, true));
-        beginCountdownAndMatch(io, room);
       }
-    );
+
+      if (opponentIdx === -1) {
+        matchmakingQueue.push({
+          socketId: socket.id,
+          userId: authUserId,
+          username: authUsername,
+          robotId: payload.robotId,
+          robotName: payload.robotName,
+          mode: reqMode,
+          controlMode: payload.controlMode,
+          elo: myElo,
+          enqueuedAt: now,
+        });
+        socket.emit('matchmaking:searching', { mode: reqMode, queueSize: matchmakingQueue.length });
+        return;
+      }
+
+      const oppEntry = matchmakingQueue.splice(opponentIdx, 1)[0];
+      const oppSocket = io.sockets.sockets.get(oppEntry.socketId);
+      if (!oppSocket || !oppSocket.connected) {
+        matchmakingQueue.push({
+          socketId: socket.id,
+          userId: authUserId,
+          username: authUsername,
+          robotId: payload.robotId,
+          robotName: payload.robotName,
+          mode: reqMode,
+          controlMode: payload.controlMode,
+          elo: myElo,
+          enqueuedAt: now,
+        });
+        socket.emit('matchmaking:searching', { mode: reqMode, queueSize: matchmakingQueue.length });
+        return;
+      }
+
+      const resolvedMode: BattleMode =
+        reqMode === 'any' ? (oppEntry.mode === 'any' ? 'last_standing' : oppEntry.mode) : reqMode;
+      const roomId = generateRoomId();
+      const p1 = await buildRoomPlayer(oppSocket, oppEntry, 0);
+      const p2 = await buildRoomPlayer(socket, payload, 1);
+      if (!oppSocket.connected || !socket.connected) return;
+      p1.ready = true;
+      p2.ready = true;
+
+      const base = createMpRoomState(roomId, resolvedMode, [p1, p2], 'standard');
+      base.logs.push(`Quick Match paired ${p1.username} vs ${p2.username} in ${resolvedMode}.`);
+      const room: ActiveRoom = {
+        ...base,
+        disconnectTimers: new Map(),
+        pendingJoins: new Set(),
+        finalized: false,
+      };
+      rooms.set(roomId, room);
+      oppSocket.join(roomId);
+      socket.join(roomId);
+      io.to(roomId).emit('room:updated', sanitizeMpRoom(room, true));
+      beginCountdownAndMatch(io, room);
+    });
 
     socket.on('matchmaking:leave', () => {
       removeFromQueues(socket.id);
       socket.emit('matchmaking:cancelled');
     });
 
-    socket.on('room:control_mode', (payload: { roomId: string; controlMode: 'manual' | 'autonomous' }) => {
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+    socket.on('room:control_mode', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:control_mode', 5)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room || room.status !== 'lobby') return;
       const p = room.players.find((pl) => pl.userId === authUserId);
       if (!p) return;
-      p.controlMode = payload.controlMode === 'autonomous' ? 'autonomous' : 'manual';
+      p.controlMode = parseControlMode(rawPayload.controlMode);
       room.logs.push(`${p.username} switched to ${p.controlMode.toUpperCase()} control.`);
       io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, false));
     });
 
-    socket.on('room:robot', async (payload: { roomId: string; robotId: string; robotName: string }) => {
+    socket.on('room:robot', async (rawPayload: unknown) => {
       if (!allowSocketEvent(socket.id, 'room:robot', 4)) return;
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room || room.status !== 'lobby') return;
-      const dbRobot = await dataStore.findRobotById(payload.robotId).catch(() => null);
+      if (!room.players.some((pl) => pl.userId === authUserId)) return;
+      const robotId = parseShortString(rawPayload.robotId, 128);
+      const robotName = parseShortString(rawPayload.robotName, 40) || 'DoomBot';
+      const dbRobot = robotId ? await dataStore.findRobotById(robotId).catch(() => null) : null;
       const ownedOrPublic = dbRobot && (dbRobot.ownerId === authUserId || dbRobot.isPublished) ? dbRobot : null;
-      const updated = updateMpPlayerRobot(room, authUserId, ownedOrPublic, payload.robotId, payload.robotName);
+      const updated = updateMpPlayerRobot(room, authUserId, ownedOrPublic, robotId, robotName);
       if (!updated) return;
       room.logs.push(`${updated.username} equipped ${updated.robotName}.`);
       io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
     });
 
-    socket.on(
-      'room:settings',
-      (payload: { roomId: string; mode?: BattleMode; layout?: ArenaLayoutPreset; environment?: ArenaEnvironmentId }) => {
-        if (!allowSocketEvent(socket.id, 'room:settings', 4)) return;
-        const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
-        if (!room || room.status !== 'lobby') return;
-        if (!room.players.some((pl) => pl.userId === authUserId)) return;
-        updateMpRoomSettings(room, { mode: payload.mode, layout: payload.layout, environment: payload.environment });
-        room.logs.push(
-          `${authUsername} set arena to ${room.mode.replace(/_/g, ' ')} (${room.layout} • ${room.environment}).`
-        );
-        io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
+    socket.on('room:settings', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:settings', 4)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
+      if (!room || room.status !== 'lobby') return;
+      // Host-only: only players[0] may alter arena settings
+      if (room.players[0]?.userId !== authUserId) {
+        socket.emit('room:error', { message: 'Only the room host can change arena settings.' });
+        return;
       }
-    );
+      const mode = rawPayload.mode !== undefined ? parseBattleMode(rawPayload.mode, room.mode) : undefined;
+      const layout = rawPayload.layout !== undefined ? parseLayout(rawPayload.layout, room.layout || 'standard') : undefined;
+      const environment = rawPayload.environment !== undefined ? parseEnvironment(rawPayload.environment) : undefined;
+      updateMpRoomSettings(room, { mode, layout, environment });
+      room.logs.push(
+        `${authUsername} set arena to ${room.mode.replace(/_/g, ' ')} (${room.layout} • ${room.environment}).`
+      );
+      io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
+    });
 
-    socket.on('room:chat', (payload: { roomId: string; text: string }) => {
+    socket.on('room:chat', (rawPayload: unknown) => {
       if (!allowSocketEvent(socket.id, 'room:chat', 4)) return;
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room) return;
-      const clean = String(payload.text || '').trim().slice(0, 80);
+      // Participant-only: spectators cannot post to room chat
+      if (!room.players.some((pl) => pl.userId === authUserId)) {
+        socket.emit('room:error', { message: 'Only match participants can send chat messages.' });
+        return;
+      }
+      const clean = parseShortString(rawPayload.text, 80);
       if (!clean) return;
       room.logs.push(`${authUsername}: ${clean}`);
       io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, false));
     });
 
-    socket.on('room:ready', (payload: { roomId: string; ready: boolean }) => {
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+    socket.on('room:ready', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:ready', 6)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room || room.status !== 'lobby') return;
       const p = room.players.find((pl) => pl.userId === authUserId);
       if (!p) return;
-      p.ready = Boolean(payload.ready);
+      p.ready = Boolean(rawPayload.ready);
       room.logs.push(`${p.username} is ${p.ready ? 'READY' : 'not ready'}.`);
       io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, false));
 
@@ -612,8 +776,10 @@ export function initBattleSockets(io: SocketServer) {
       }
     });
 
-    socket.on('room:rematch', (payload: { roomId: string }) => {
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+    socket.on('room:rematch', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'room:rematch', 4)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room || room.status !== 'finished') return;
       if (room.players.length < 2) {
         socket.emit('room:error', { message: 'Opponent has left the room.' });
@@ -626,8 +792,13 @@ export function initBattleSockets(io: SocketServer) {
       room.logs.push(`${requester.username} voted for a Rematch (${room.players.filter((p) => p.rematchRequested).length}/2).`);
 
       if (room.players.every((p) => p.rematchRequested)) {
+        if (room.evictTimer) {
+          clearTimeout(room.evictTimer);
+          room.evictTimer = undefined;
+        }
         resetRoomForRematch(room);
         room.finalized = false;
+        room.finishedAt = undefined;
         room.logs.push('Both pilots accepted Rematch!');
         io.to(room.roomId).emit('room:updated', sanitizeMpRoom(room, true));
       } else {
@@ -635,29 +806,39 @@ export function initBattleSockets(io: SocketServer) {
       }
     });
 
-    socket.on(
-      'match:input',
-      (payload: { roomId: string; throttle: number; turn: number; strafe?: number; boost?: boolean; aimAngle?: number; seq?: number }) => {
-        if (!allowSocketEvent(socket.id, 'match:input', 45)) return;
-        const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
-        if (!room) return;
-        applyMpPlayerInput(room, authUserId, payload);
-      }
-    );
-
-    socket.on('match:attack', (payload: { roomId: string; aimAngle?: number; secondary?: boolean }) => {
-      if (!allowSocketEvent(socket.id, 'match:attack', 10)) return;
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+    socket.on('match:input', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'match:input', 45)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room) return;
-      const res = performMpAttack(room, authUserId, { aimAngle: payload.aimAngle, secondary: payload.secondary });
+      applyMpPlayerInput(room, authUserId, {
+        throttle: parseFiniteNumber(rawPayload.throttle, -1, 1, 0),
+        turn: parseFiniteNumber(rawPayload.turn, -1, 1, 0),
+        strafe: rawPayload.strafe !== undefined ? parseFiniteNumber(rawPayload.strafe, -1, 1, 0) : undefined,
+        boost: typeof rawPayload.boost === 'boolean' ? rawPayload.boost : undefined,
+        aimAngle: rawPayload.aimAngle !== undefined ? parseFiniteNumber(rawPayload.aimAngle, -Math.PI * 4, Math.PI * 4, 0) : undefined,
+        seq: rawPayload.seq !== undefined ? parseFiniteNumber(rawPayload.seq, 0, Number.MAX_SAFE_INTEGER, 0) : undefined,
+      });
+    });
+
+    socket.on('match:attack', (rawPayload: unknown) => {
+      if (!allowSocketEvent(socket.id, 'match:attack', 10)) return;
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
+      if (!room) return;
+      const res = performMpAttack(room, authUserId, {
+        aimAngle: rawPayload.aimAngle !== undefined ? parseFiniteNumber(rawPayload.aimAngle, -Math.PI * 4, Math.PI * 4, 0) : undefined,
+        secondary: typeof rawPayload.secondary === 'boolean' ? rawPayload.secondary : undefined,
+      });
       for (const ev of res.events) {
         io.to(room.roomId).emit('match:event', ev);
       }
     });
 
-    socket.on('match:ability', (payload: { roomId: string }) => {
+    socket.on('match:ability', (rawPayload: unknown) => {
       if (!allowSocketEvent(socket.id, 'match:ability', 6)) return;
-      const room = rooms.get(String(payload.roomId || '').trim().toUpperCase());
+      if (!isPlainObject(rawPayload)) return;
+      const room = rooms.get(parseRoomCode(rawPayload.roomId));
       if (!room) return;
       const res = triggerMpAbility(room, authUserId);
       for (const ev of res.events) {

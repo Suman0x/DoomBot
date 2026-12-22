@@ -275,7 +275,7 @@ export const ExplorePage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="font-display text-lg font-bold">{inspectedBot.name}</h2>
+                  <h2 className="font-display text-lg font-semibold tracking-tight">{inspectedBot.name}</h2>
                   <Badge tone="lime" className="font-mono-tech">
                     {inspectedBot.stats.performanceScore} PWR
                   </Badge>

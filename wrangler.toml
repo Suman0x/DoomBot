@@ -1,0 +1,4 @@
+# Monorepo root placeholder.
+# Active Wrangler configurations live in:
+# - frontend/wrangler.toml (Cloudflare Pages + Functions API)
+# - workers/multiplayer/wrangler.jsonc (Multiplayer Durable Objects Worker)

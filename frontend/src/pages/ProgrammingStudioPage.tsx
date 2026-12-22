@@ -64,7 +64,7 @@ export const ProgrammingStudioPage: React.FC = () => {
     saveActiveRobot,
     saving,
   } = useRobotStore();
-  const { addToast } = useUiStore();
+  const { addToast, showStudioHints } = useUiStore();
 
   const blocklyDivRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
@@ -82,7 +82,7 @@ export const ProgrammingStudioPage: React.FC = () => {
   const [compiledProgram, setCompiledProgram] = useState<CompiledRobotProgram | null>(null);
 
   const [onboardingOpen, setOnboardingOpen] = useState(() => {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined' || !useUiStore.getState().showStudioHints) return false;
     try {
       return localStorage.getItem(STUDIO_ONBOARDING_KEY) !== '1';
     } catch {
@@ -96,6 +96,14 @@ export const ProgrammingStudioPage: React.FC = () => {
   const [nlLoading, setNlLoading] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [aiAnalysisLoading, setAiAnalysisLoading] = useState(false);
+  const [aiAnalysis, setAiAnalysis] = useState<{
+    explanation: string;
+    tips: string[];
+    improvedPrompt?: string;
+    improvedSummary?: string;
+    source: string;
+  } | null>(null);
 
   const [previewRunning, setPreviewRunning] = useState(false);
   const [previewHasDummy, setPreviewHasDummy] = useState(true);
@@ -153,7 +161,12 @@ export const ProgrammingStudioPage: React.FC = () => {
   // Fetch initial robots & auto-save unsaved program edits on unmount
   useEffect(() => {
     fetchMyRobots().then((list) => {
-      if (list.length === 0) createNewDraft('Prototype Mk-I');
+      const { lastFetchFailed, fetchError } = useRobotStore.getState();
+      if (lastFetchFailed) {
+        addToast({ title: fetchError || 'Could not load robots', variant: 'error' });
+        return;
+      }
+      if (list.length === 0) createNewDraft('Prototype Mk-I').catch(() => {});
     });
     return () => {
       const st = useRobotStore.getState();
@@ -850,48 +863,110 @@ export const ProgrammingStudioPage: React.FC = () => {
             {inspectorTab === 'code' && (
               <>
                 <Panel className="p-2.5 space-y-2 bg-[var(--bg-panel)]">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--tone-blue)]">
                       Generated Pseudocode
                     </span>
-                    <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(readableCode);
-                        setCodeCopied(true);
-                        setTimeout(() => setCodeCopied(false), 1400);
-                      }}
-                      className="px-2.5 py-0.5 rounded-full border border-[var(--border-subtle)] text-[10px] flex items-center gap-1 cursor-pointer"
-                    >
-                      {codeCopied ? <Check className="h-3 w-3 text-[var(--tone-green)]" /> : <Copy className="h-3 w-3" />}
-                      {codeCopied ? 'Copied' : 'Copy'}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={aiAnalysisLoading}
+                        onClick={async () => {
+                          setAiAnalysisLoading(true);
+                          try {
+                            const { data } = await api.post('/studio/analyze', {
+                              code: readableCode,
+                              warnings: compileWarnings,
+                              robotId: activeRobot?.id,
+                            });
+                            setAiAnalysis(data);
+                          } catch {
+                            addToast({ title: 'Could not analyze code', variant: 'error' });
+                          } finally {
+                            setAiAnalysisLoading(false);
+                          }
+                        }}
+                        className="px-2.5 py-0.5 rounded-full border border-[#648CFF]/45 bg-[#648CFF]/12 text-[#8FAFFF] text-[10px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        <Bot className="h-3 w-3" /> {aiAnalysisLoading ? 'Analyzing...' : 'AI Explain & Fix'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(readableCode);
+                          setCodeCopied(true);
+                          setTimeout(() => setCodeCopied(false), 1400);
+                        }}
+                        className="px-2.5 py-0.5 rounded-full border border-[var(--border-subtle)] text-[10px] flex items-center gap-1 cursor-pointer"
+                      >
+                        {codeCopied ? <Check className="h-3 w-3 text-[var(--tone-green)]" /> : <Copy className="h-3 w-3" />}
+                        {codeCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
                   </div>
+
+                  {aiAnalysis && (
+                    <div className="rounded-xl border border-[#648CFF]/35 bg-[#648CFF]/10 p-2.5 space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-tech text-[10px] uppercase font-semibold text-[#8FAFFF]">
+                          {aiAnalysis.source === 'gemini' ? 'Gemini Code Review' : 'Engineering Review'}
+                        </span>
+                        {aiAnalysis.improvedPrompt && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const built = buildWorkspaceFromDescription(aiAnalysis.improvedPrompt!);
+                              loadWorkspaceJson(built.workspaceJson, aiAnalysis.improvedSummary || built.summary);
+                              addToast({
+                                title: 'Applied AI Optimization',
+                                description: aiAnalysis.improvedSummary || built.summary,
+                                variant: 'success',
+                              });
+                            }}
+                            className="px-2 py-0.5 rounded-full bg-[#6CE99E]/20 border border-[#6CE99E]/50 text-[#6CE99E] font-semibold text-[10px] cursor-pointer"
+                          >
+                            Apply Optimization
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[var(--text-primary)] leading-relaxed">{aiAnalysis.explanation}</p>
+                      {aiAnalysis.tips?.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-0.5 text-[var(--text-secondary)]">
+                          {aiAnalysis.tips.map((t, idx) => (
+                            <li key={idx}>{t}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
                   <pre className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono-tech text-[11px] text-[var(--text-primary)] overflow-x-auto leading-relaxed">
                     {readableCode}
                   </pre>
                 </Panel>
 
-                <Panel className="p-2.5 space-y-2 bg-[var(--bg-panel)] text-xs">
-                  <div className="font-semibold flex items-center gap-1.5 text-[var(--tone-amber)]">
-                    <Lightbulb className="h-3.5 w-3.5" /> Quick Coding Recipes
-                  </div>
-                  <div className="space-y-1.5 text-[11px] text-[var(--text-secondary)]">
-                    <p>
-                      <strong className="text-[var(--text-primary)]">Easy Battle Loop:</strong> Open{' '}
-                      <span className="text-[var(--tone-green)] font-semibold">Quick AI</span> → snap{' '}
-                      <code>chase enemy</code> + <code>if enemy within 180px → strike</code> inside{' '}
-                      <code>repeat forever</code>.
-                    </p>
-                    <p>
-                      <strong className="text-[var(--text-primary)]">Kiting & Lasers:</strong> Use{' '}
-                      <code>circle-strafe enemy</code> or <code>aim &amp; face enemy</code> for ranged plasma builds.
-                    </p>
-                    <p>
-                      <strong className="text-[var(--text-primary)]">Shortcuts:</strong>{' '}
-                      <code>Ctrl+Enter</code> Test Run • <code>Ctrl+S</code> Save • <code>F8</code> Step Block.
-                    </p>
-                  </div>
-                </Panel>
+                {showStudioHints && (
+                  <Panel className="p-2.5 space-y-2 bg-[var(--bg-panel)] text-xs">
+                    <div className="font-semibold flex items-center gap-1.5 text-[var(--tone-amber)]">
+                      <Lightbulb className="h-3.5 w-3.5" /> Quick Coding Recipes
+                    </div>
+                    <div className="space-y-1.5 text-[11px] text-[var(--text-secondary)]">
+                      <p>
+                        <strong className="text-[var(--text-primary)]">Easy Battle Loop:</strong> Open{' '}
+                        <span className="text-[var(--tone-green)] font-semibold">Quick AI</span> → snap{' '}
+                        <code>chase enemy</code> + <code>if enemy within 180px → strike</code> inside{' '}
+                        <code>repeat forever</code>.
+                      </p>
+                      <p>
+                        <strong className="text-[var(--text-primary)]">Kiting & Lasers:</strong> Use{' '}
+                        <code>circle-strafe enemy</code> or <code>aim &amp; face enemy</code> for ranged plasma builds.
+                      </p>
+                      <p>
+                        <strong className="text-[var(--text-primary)]">Shortcuts:</strong>{' '}
+                        <code>Ctrl+Enter</code> Test Run • <code>Ctrl+S</code> Save • <code>F8</code> Step Block.
+                      </p>
+                    </div>
+                  </Panel>
+                )}
               </>
             )}
 

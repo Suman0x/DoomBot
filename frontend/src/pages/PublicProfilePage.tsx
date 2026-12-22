@@ -78,7 +78,7 @@ export const PublicProfilePage: React.FC = () => {
               <EngineerAvatar username={profile.username} color={profile.avatarColor} icon={profile.avatarIcon} size="lg" />
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-display text-lg font-bold">@{profile.username}</h1>
+                  <h1 className="font-display text-lg font-semibold tracking-tight">@{profile.username}</h1>
                   <Badge tone="lime">{profile.rank}</Badge>
                   <Badge tone="blue">ELO {profile.elo ?? 1000}</Badge>
                 </div>

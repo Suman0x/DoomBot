@@ -15,7 +15,6 @@ import {
   Sun,
   Moon,
   LogOut,
-  Cpu,
   Volume2,
   VolumeX,
   Menu,
@@ -58,17 +57,30 @@ export const AppShell: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const notifRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((o) => !o);
+      } else if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (notifOpen && notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [notifOpen]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -88,15 +100,15 @@ export const AppShell: React.FC = () => {
 
           <NavLink
             to="/app/overview"
-            className="flex items-center gap-2.5 group"
+            className="flex items-center gap-2 group"
             title="DoomBot Robotics Platform"
           >
-            <div className="h-10 w-10 rounded-2xl bg-[var(--squircle-bg)] text-[var(--squircle-fg)] border border-[var(--border-subtle)] flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105">
-              <Cpu className="h-5 w-5 stroke-[2.1]" />
-            </div>
-            <span className="hidden sm:inline font-display font-bold tracking-tight text-sm text-[var(--text-primary)]">
-              DOOMBOT
-            </span>
+            <img
+              src="/img/doombot-logo.png"
+              alt="DOOMBOT"
+              draggable={false}
+              className="h-9 sm:h-10 w-auto object-contain select-none transition-transform duration-200 group-hover:scale-105"
+            />
           </NavLink>
         </div>
 
@@ -174,7 +186,7 @@ export const AppShell: React.FC = () => {
             {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
 
-          <div className="relative">
+          <div className="relative" ref={notifRef}>
             <button
               onClick={() => {
                 setNotifOpen((o) => !o);
@@ -182,6 +194,7 @@ export const AppShell: React.FC = () => {
               }}
               className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/70 cursor-pointer relative transition-colors"
               aria-label="Notifications"
+              aria-expanded={notifOpen}
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
@@ -194,12 +207,14 @@ export const AppShell: React.FC = () => {
                   initial={{ opacity: 0, y: 6, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.14 }}
                   className="absolute right-0 mt-2 w-72 rounded-2xl glass-pill p-2.5 z-50"
                 >
                   <div className="px-2 py-1.5 text-xs font-semibold border-b border-[var(--border-subtle)] flex justify-between">
                     <span>Notifications</span>
                     <button
                       onClick={() => setNotifOpen(false)}
+                      aria-label="Close notifications"
                       className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -247,6 +262,7 @@ export const AppShell: React.FC = () => {
                   key={item.to}
                   to={item.to}
                   title={item.label}
+                  aria-label={item.label}
                   className={({ isActive }) =>
                     `relative h-9 w-9 rounded-full flex items-center justify-center transition-colors duration-150 ${
                       isActive
@@ -339,15 +355,28 @@ export const AppShell: React.FC = () => {
               className="fixed inset-0 z-50 md:hidden bg-black/80 flex"
             >
               <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Navigation menu"
                 initial={{ x: -250 }}
                 animate={{ x: 0 }}
                 exit={{ x: -250 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 className="w-64 bg-[var(--bg-main)] border-r border-[var(--border-subtle)] flex flex-col h-full p-4 justify-between"
               >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="font-display font-bold text-sm">DOOMBOT</span>
-                    <button onClick={() => setMobileMenuOpen(false)} className="p-1.5 rounded-full bg-[var(--bg-elevated)]">
+                    <img
+                      src="/img/doombot-logo.png"
+                      alt="DOOMBOT"
+                      draggable={false}
+                      className="h-8 w-auto object-contain select-none"
+                    />
+                    <button
+                      onClick={() => setMobileMenuOpen(false)}
+                      aria-label="Close navigation menu"
+                      className="p-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] cursor-pointer"
+                    >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
@@ -403,10 +432,10 @@ export const AppShell: React.FC = () => {
         <main className="flex-1 min-w-0 min-h-0 overflow-y-auto">
           <motion.div
             key={location.pathname}
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="h-full"
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full will-change-transform"
           >
             <Outlet />
           </motion.div>

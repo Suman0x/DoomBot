@@ -1,8 +1,10 @@
 import React, { Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useAuthStore } from './store/authStore';
+import { useUiStore } from './store/uiStore';
 import { AppShell } from './layouts/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ui/Primitives';
 import { LandingPage } from './pages/LandingPage';
 
@@ -16,7 +18,7 @@ const ProfilePage = React.lazy(() => import('./pages/UtilityPages').then((m) => 
 const PublicProfilePage = React.lazy(() =>
   import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
 );
-const SettingsPage = React.lazy(() => import('./pages/UtilityPages').then((m) => ({ default: m.SettingsPage })));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const WorkshopPage = React.lazy(() =>
   import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage }))
 );
@@ -56,10 +58,10 @@ const AnimatedRoutes: React.FC = () => {
     <AnimatePresence mode="wait">
       <motion.div
         key={routeKey}
-        initial={{ opacity: 0, y: 6 }}
+        initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -6 }}
-        transition={{ duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}
+        exit={{ opacity: 0, y: -4 }}
+        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
       >
         <Suspense fallback={<PageLoader />}>
           <Routes location={location}>
@@ -104,17 +106,25 @@ const AnimatedRoutes: React.FC = () => {
 };
 
 export const App: React.FC = () => {
-  const { fetchMe } = useAuthStore();
+  const fetchMe = useAuthStore((s) => s.fetchMe);
+  const motionPreference = useUiStore((s) => s.motionPreference);
 
   useEffect(() => {
     fetchMe();
-  }, []);
+  }, [fetchMe]);
+
+  const reducedMotion =
+    motionPreference === 'reduced' ? 'always' : motionPreference === 'full' ? 'never' : 'user';
 
   return (
-    <BrowserRouter>
-      <AnimatedRoutes />
-      <ToastContainer />
-    </BrowserRouter>
+    <ErrorBoundary>
+      <MotionConfig reducedMotion={reducedMotion}>
+        <BrowserRouter>
+          <AnimatedRoutes />
+          <ToastContainer />
+        </BrowserRouter>
+      </MotionConfig>
+    </ErrorBoundary>
   );
 };
 

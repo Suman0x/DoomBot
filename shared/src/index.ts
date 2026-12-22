@@ -8,4 +8,5 @@ export * from './utils/robotInterpreter';
 export * from './utils/battleHelpers';
 export * from './utils/battlePhysics';
 export * from './utils/multiplayerEngine';
+export * from './utils/tacticSynthesizer';
 export * from './schemas';

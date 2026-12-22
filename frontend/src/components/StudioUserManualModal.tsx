@@ -92,7 +92,7 @@ export const StudioOnboardingModal: React.FC<StudioOnboardingModalProps> = ({
     <ModalShell open={open} onClose={completeOnboarding} maxWidth="max-w-xl">
       <div className="p-5 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-          <h2 className="font-display font-bold text-base text-[var(--text-primary)]">
+          <h2 className="font-display font-semibold tracking-tight text-base text-[var(--text-primary)]">
             Welcome to DoomBot Programming Studio
           </h2>
           <button
@@ -130,7 +130,7 @@ export const StudioOnboardingModal: React.FC<StudioOnboardingModalProps> = ({
               <Icon className={`h-4.5 w-4.5 ${current.color}`} />
             </div>
             <div>
-              <h3 className="font-display font-bold text-sm text-[var(--text-primary)]">
+              <h3 className="font-display font-semibold tracking-tight text-sm text-[var(--text-primary)]">
                 {current.step}. {current.title}
               </h3>
               <p className="text-xs text-[var(--text-secondary)]">{current.summary}</p>

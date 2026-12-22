@@ -16,6 +16,12 @@ export interface SensorSnapshot {
   enemyAngleDeg?: number; // -180 to 180 relative to bot facing
   selfHpPct?: number;
   arenaCenterDistPx?: number;
+  arenaCenterAngleDeg?: number; // -180 to 180 relative to bot facing
+  arenaCenterX?: number;
+  arenaCenterY?: number;
+  selfX?: number;
+  selfY?: number;
+  selfAngleDeg?: number;
   zoneDistancePx?: number;
   abilityReady?: boolean;
 }
@@ -37,12 +43,31 @@ interface ExecFrame {
   index: number;
   kind: 'seq' | 'repeat' | 'forever';
   remaining?: number;
+  isObstacle?: boolean;
+}
+
+const MAX_STACK_DEPTH = 32;
+const MAX_EVAL_DEPTH = 24;
+const MAX_VARIABLES = 64;
+const MAX_VAR_NAME_LEN = 64;
+
+function clampFinite(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function normalizeAngle180(deg: number): number {
+  let d = deg % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
 }
 
 export class SafeRobotInterpreter {
   private program: CompiledRobotProgram;
   private stack: ExecFrame[] = [];
-  private variables: Record<string, number> = {};
+  private variables: Map<string, number> = new Map();
   private waitRemainingSec = 0;
   private speedCapPct = 100;
   private activeThrottle = 0;
@@ -58,13 +83,17 @@ export class SafeRobotInterpreter {
   }
 
   reset() {
+    const onStart = Array.isArray(this.program?.onStart) ? this.program.onStart : [];
     this.stack =
-      this.program.onStart.length > 0
-        ? [{ list: this.program.onStart, index: 0, kind: 'seq' }]
+      onStart.length > 0
+        ? [{ list: onStart, index: 0, kind: 'seq' }]
         : [];
-    this.variables = {};
-    for (const v of this.program.variables || []) {
-      this.variables[v] = 0;
+    this.variables = new Map();
+    const declaredVars = Array.isArray(this.program?.variables) ? this.program.variables : [];
+    for (const v of declaredVars) {
+      if (typeof v === 'string' && v.length > 0 && v.length <= MAX_VAR_NAME_LEN && this.variables.size < MAX_VARIABLES) {
+        this.variables.set(v, 0);
+      }
     }
     this.waitRemainingSec = 0;
     this.speedCapPct = 100;
@@ -76,8 +105,12 @@ export class SafeRobotInterpreter {
     this.finished = this.stack.length === 0;
   }
 
-  getVariables() {
-    return { ...this.variables };
+  getVariables(): Record<string, number> {
+    const out: Record<string, number> = Object.create(null);
+    for (const [k, v] of this.variables.entries()) {
+      out[k] = v;
+    }
+    return out;
   }
 
   getLogs() {
@@ -89,50 +122,60 @@ export class SafeRobotInterpreter {
     if (this.logs.length > 60) this.logs.shift();
   }
 
-  private evalExpr(expr: RobotExpression, sensors: SensorSnapshot): number {
+  private setVar(name: string, value: number) {
+    if (typeof name !== 'string' || name.length === 0 || name.length > MAX_VAR_NAME_LEN) return;
+    if (!this.variables.has(name) && this.variables.size >= MAX_VARIABLES) return;
+    this.variables.set(name, Number.isFinite(value) ? value : 0);
+  }
+
+  private evalExpr(expr: RobotExpression | undefined, sensors: SensorSnapshot, depth = 0): number {
+    if (!expr || depth > MAX_EVAL_DEPTH) return 0;
     switch (expr.kind) {
       case 'NUMBER':
-        return expr.value;
+        return clampFinite(expr.value, 0, -1_000_000, 1_000_000);
       case 'VAR':
-        return this.variables[expr.name] ?? 0;
+        return typeof expr.name === 'string' ? (this.variables.get(expr.name) ?? 0) : 0;
       case 'SENSOR_DISTANCE':
-        return Math.round(sensors.distancePx);
+        return Math.round(clampFinite(sensors.distancePx, 0, 0, 10_000));
       case 'SENSOR_DISTANCE_LEFT':
-        return Math.round(sensors.distanceLeftPx ?? sensors.distancePx);
+        return Math.round(clampFinite(sensors.distanceLeftPx ?? sensors.distancePx, 0, 0, 10_000));
       case 'SENSOR_DISTANCE_RIGHT':
-        return Math.round(sensors.distanceRightPx ?? sensors.distancePx);
+        return Math.round(clampFinite(sensors.distanceRightPx ?? sensors.distancePx, 0, 0, 10_000));
       case 'SENSOR_BATTERY':
-        return Math.round(sensors.batteryPct);
+        return Math.round(clampFinite(sensors.batteryPct, 0, 0, 100));
       case 'SENSOR_LIGHT':
         return 100;
       case 'ENEMY_DISTANCE':
-        return Math.round(sensors.enemyDistancePx ?? sensors.distancePx);
+        return Math.round(clampFinite(sensors.enemyDistancePx ?? sensors.distancePx, 0, 0, 10_000));
       case 'ENEMY_ANGLE':
-        return Math.round(sensors.enemyAngleDeg ?? 0);
+        return Math.round(clampFinite(sensors.enemyAngleDeg ?? 0, 0, -180, 180));
       case 'SELF_HP':
-        return Math.round(sensors.selfHpPct ?? 100);
+        return Math.round(clampFinite(sensors.selfHpPct ?? 100, 100, 0, 100));
       case 'ARENA_CENTER_DIST':
-        return Math.round(sensors.arenaCenterDistPx ?? 0);
+        return Math.round(clampFinite(sensors.arenaCenterDistPx ?? 0, 0, 0, 10_000));
       case 'ZONE_DISTANCE':
-        return Math.round(sensors.zoneDistancePx ?? 0);
+        return Math.round(clampFinite(sensors.zoneDistancePx ?? 0, 0, 0, 10_000));
+      default:
+        return 0;
     }
   }
 
-  private evalCond(cond: RobotCondition, sensors: SensorSnapshot): boolean {
+  private evalCond(cond: RobotCondition | undefined, sensors: SensorSnapshot, depth = 0): boolean {
+    if (!cond || depth > MAX_EVAL_DEPTH) return false;
     switch (cond.kind) {
       case 'OBSTACLE_DETECTED':
-        return sensors.obstacleDetected;
+        return Boolean(sensors.obstacleDetected);
       case 'TOUCH_ACTIVATED':
-        return sensors.touchActivated;
+        return Boolean(sensors.touchActivated);
       case 'ABILITY_READY':
         return Boolean(sensors.abilityReady);
       case 'ENEMY_WITHIN':
-        return (sensors.enemyDistancePx ?? sensors.distancePx) <= cond.distancePx;
+        return clampFinite(sensors.enemyDistancePx ?? sensors.distancePx, Infinity, 0, 100_000) <= clampFinite(cond.distancePx, 0, 0, 5000);
       case 'HP_BELOW':
-        return (sensors.selfHpPct ?? 100) < cond.pct;
+        return clampFinite(sensors.selfHpPct ?? 100, 100, 0, 100) < clampFinite(cond.pct, 0, 0, 100);
       case 'COMPARE': {
-        const l = this.evalExpr(cond.left, sensors);
-        const r = this.evalExpr(cond.right, sensors);
+        const l = this.evalExpr(cond.left, sensors, depth + 1);
+        const r = this.evalExpr(cond.right, sensors, depth + 1);
         switch (cond.op) {
           case 'EQ':
             return l === r;
@@ -146,36 +189,75 @@ export class SafeRobotInterpreter {
             return l > r;
           case 'GTE':
             return l >= r;
+          default:
+            return false;
         }
       }
       case 'LOGIC':
         return cond.op === 'AND'
-          ? this.evalCond(cond.left, sensors) && this.evalCond(cond.right, sensors)
-          : this.evalCond(cond.left, sensors) || this.evalCond(cond.right, sensors);
+          ? this.evalCond(cond.left, sensors, depth + 1) && this.evalCond(cond.right, sensors, depth + 1)
+          : this.evalCond(cond.left, sensors, depth + 1) || this.evalCond(cond.right, sensors, depth + 1);
       case 'NOT':
-        return !this.evalCond(cond.operand, sensors);
+        return !this.evalCond(cond.operand, sensors, depth + 1);
+      default:
+        return false;
     }
   }
 
+  private resolveCenterBearing(sensors: SensorSnapshot): number | null {
+    if (typeof sensors.arenaCenterAngleDeg === 'number' && Number.isFinite(sensors.arenaCenterAngleDeg)) {
+      return normalizeAngle180(sensors.arenaCenterAngleDeg);
+    }
+    if (
+      typeof sensors.selfX === 'number' &&
+      Number.isFinite(sensors.selfX) &&
+      typeof sensors.selfY === 'number' &&
+      Number.isFinite(sensors.selfY) &&
+      typeof sensors.selfAngleDeg === 'number' &&
+      Number.isFinite(sensors.selfAngleDeg) &&
+      typeof sensors.arenaCenterX === 'number' &&
+      Number.isFinite(sensors.arenaCenterX) &&
+      typeof sensors.arenaCenterY === 'number' &&
+      Number.isFinite(sensors.arenaCenterY)
+    ) {
+      const targetDeg = (Math.atan2(sensors.arenaCenterY - sensors.selfY, sensors.arenaCenterX - sensors.selfX) * 180) / Math.PI;
+      return normalizeAngle180(targetDeg - sensors.selfAngleDeg);
+    }
+    return null;
+  }
+
   step(dtSec: number, sensors: SensorSnapshot, maxStepsPerTick = 12): InterpreterOutput {
+    const dt = clampFinite(dtSec, 0, 0, 0.25);
+    const stepLimit = Math.floor(clampFinite(maxStepsPerTick, 12, 1, 64));
+
     if (this.obstacleCooldownSec > 0) {
-      this.obstacleCooldownSec = Math.max(0, this.obstacleCooldownSec - dtSec);
+      this.obstacleCooldownSec = Math.max(0, this.obstacleCooldownSec - dt);
     }
 
-    if (!this.lowBatteryFired && sensors.batteryPct < 25 && this.program.onLowBattery?.length > 0) {
+    const onLowBattery = Array.isArray(this.program?.onLowBattery) ? this.program.onLowBattery : [];
+    if (
+      !this.lowBatteryFired &&
+      clampFinite(sensors.batteryPct, 100, 0, 100) < 25 &&
+      onLowBattery.length > 0 &&
+      this.stack.length < MAX_STACK_DEPTH
+    ) {
       this.lowBatteryFired = true;
       this.pushLog('EVENT: Battery < 25% triggered.');
-      this.stack.push({ list: this.program.onLowBattery, index: 0, kind: 'seq' });
+      this.stack.push({ list: onLowBattery, index: 0, kind: 'seq' });
     }
 
+    const onObstacle = Array.isArray(this.program?.onObstacle) ? this.program.onObstacle : [];
+    const inObstacleHandler = this.stack.some((frame) => frame.isObstacle);
     if (
       sensors.obstacleDetected &&
       this.obstacleCooldownSec <= 0 &&
-      this.program.onObstacle?.length > 0
+      onObstacle.length > 0 &&
+      !inObstacleHandler &&
+      this.stack.length < MAX_STACK_DEPTH
     ) {
       this.obstacleCooldownSec = 0.7;
       this.pushLog('EVENT: Obstacle interrupt triggered.');
-      this.stack.push({ list: this.program.onObstacle, index: 0, kind: 'seq' });
+      this.stack.push({ list: onObstacle, index: 0, kind: 'seq', isObstacle: true });
     }
 
     let turnDeltaDeg = 0;
@@ -184,7 +266,7 @@ export class SafeRobotInterpreter {
     let performStrike = false;
 
     if (this.waitRemainingSec > 0) {
-      this.waitRemainingSec = Math.max(0, this.waitRemainingSec - dtSec);
+      this.waitRemainingSec = Math.max(0, this.waitRemainingSec - dt);
       return {
         throttle: this.activeThrottle,
         strafe: 0,
@@ -201,14 +283,14 @@ export class SafeRobotInterpreter {
     const newLogs: string[] = [];
     let steps = 0;
 
-    while (this.stack.length > 0 && steps < maxStepsPerTick) {
+    while (this.stack.length > 0 && steps < stepLimit) {
       steps += 1;
       const top = this.stack[this.stack.length - 1];
-      if (top.index >= top.list.length) {
-        if (top.kind === 'forever') {
+      if (!Array.isArray(top.list) || top.index >= top.list.length) {
+        if (top.kind === 'forever' && Array.isArray(top.list) && top.list.length > 0) {
           top.index = 0;
           break;
-        } else if (top.kind === 'repeat' && (top.remaining ?? 0) > 1) {
+        } else if (top.kind === 'repeat' && (top.remaining ?? 0) > 1 && Array.isArray(top.list) && top.list.length > 0) {
           top.remaining = (top.remaining ?? 1) - 1;
           top.index = 0;
           break;
@@ -220,20 +302,21 @@ export class SafeRobotInterpreter {
 
       const inst = top.list[top.index];
       top.index += 1;
+      if (!inst) continue;
       this.activeBlockId = inst.blockId;
 
       switch (inst.type) {
         case 'MOVE_FORWARD':
-          this.activeThrottle = Math.min(1, Math.max(0.1, (inst.speed ?? 80) / 100));
+          this.activeThrottle = clampFinite(inst.speed ?? 80, 80, 10, 100) / 100;
           break;
         case 'MOVE_BACKWARD':
-          this.activeThrottle = -Math.min(1, Math.max(0.1, (inst.speed ?? 60) / 100));
+          this.activeThrottle = -clampFinite(inst.speed ?? 60, 60, 10, 100) / 100;
           break;
         case 'TURN_LEFT':
-          turnDeltaDeg -= inst.angle ?? 45;
+          turnDeltaDeg -= clampFinite(inst.angle ?? 45, 45, -360, 360);
           break;
         case 'TURN_RIGHT':
-          turnDeltaDeg += inst.angle ?? 45;
+          turnDeltaDeg += clampFinite(inst.angle ?? 45, 45, -360, 360);
           break;
         case 'STOP':
           this.activeThrottle = 0;
@@ -241,7 +324,7 @@ export class SafeRobotInterpreter {
           this.pushLog('STOP motors');
           break;
         case 'SET_MOTOR_SPEED':
-          this.speedCapPct = Math.min(100, Math.max(10, inst.speed));
+          this.speedCapPct = clampFinite(inst.speed, 100, 10, 100);
           break;
         case 'ACTIVATE_ABILITY':
           activateAbility = true;
@@ -260,82 +343,81 @@ export class SafeRobotInterpreter {
           strafe = 0.75;
           break;
         case 'FACE_ENEMY': {
-          const ang = sensors.enemyAngleDeg ?? 0;
-          const stepRate = Math.max(0.016, dtSec);
-          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 240 * stepRate);
+          const ang = clampFinite(sensors.enemyAngleDeg ?? 0, 0, -180, 180);
+          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 240 * dt);
           break;
         }
         case 'CHASE_ENEMY': {
-          const ang = sensors.enemyAngleDeg ?? 0;
-          const stepRate = Math.max(0.016, dtSec);
-          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 200 * stepRate);
-          this.activeThrottle = Math.min(1, Math.max(0.2, (inst.speed ?? 90) / 100));
+          const ang = clampFinite(sensors.enemyAngleDeg ?? 0, 0, -180, 180);
+          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 200 * dt);
+          this.activeThrottle = clampFinite(inst.speed ?? 90, 90, 20, 100) / 100;
           break;
         }
         case 'ORBIT_ENEMY': {
-          const ang = sensors.enemyAngleDeg ?? 0;
-          const dist = sensors.enemyDistancePx ?? sensors.distancePx;
-          const stepRate = Math.max(0.016, dtSec);
-          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 210 * stepRate);
+          const ang = clampFinite(sensors.enemyAngleDeg ?? 0, 0, -180, 180);
+          const dist = clampFinite(sensors.enemyDistancePx ?? sensors.distancePx, 200, 0, 10_000);
+          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 210 * dt);
           strafe = inst.direction === 'LEFT' ? -0.85 : 0.85;
           this.activeThrottle = dist > 190 ? 0.52 : dist < 110 ? -0.35 : 0.14;
           break;
         }
         case 'HOLD_CENTER': {
-          const centerDist = sensors.arenaCenterDistPx ?? 0;
-          const stepRate = Math.max(0.016, dtSec);
+          const centerDist = clampFinite(sensors.arenaCenterDistPx ?? 0, 0, 0, 10_000);
           if (centerDist > 45) {
             this.activeThrottle = 0.78;
+            const centerBearing = this.resolveCenterBearing(sensors);
             if (sensors.obstacleDetected) {
-              const dl = sensors.distanceLeftPx ?? 100;
-              const dr = sensors.distanceRightPx ?? 100;
-              turnDeltaDeg += (dl > dr ? -1 : 1) * 140 * stepRate;
+              const dl = clampFinite(sensors.distanceLeftPx ?? 100, 100, 0, 10_000);
+              const dr = clampFinite(sensors.distanceRightPx ?? 100, 100, 0, 10_000);
+              turnDeltaDeg += (dl > dr ? -1 : 1) * 140 * dt;
+            } else if (centerBearing !== null) {
+              turnDeltaDeg += Math.sign(centerBearing) * Math.min(Math.abs(centerBearing), 200 * dt);
             }
           } else {
             this.activeThrottle = 0.15;
-            turnDeltaDeg += 45 * stepRate;
+            turnDeltaDeg += 45 * dt;
           }
           break;
         }
         case 'RETREAT_FROM_ENEMY': {
-          const ang = sensors.enemyAngleDeg ?? 0;
-          const stepRate = Math.max(0.016, dtSec);
-          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 140 * stepRate);
+          const ang = clampFinite(sensors.enemyAngleDeg ?? 0, 0, -180, 180);
+          turnDeltaDeg += Math.sign(ang) * Math.min(Math.abs(ang), 140 * dt);
           this.activeThrottle = -0.85;
           strafe = ang >= 0 ? -0.4 : 0.4;
           break;
         }
         case 'WAIT':
-          this.waitRemainingSec = inst.seconds;
-          steps = maxStepsPerTick;
+          this.waitRemainingSec = clampFinite(inst.seconds, 0, 0, 10);
+          steps = stepLimit;
           break;
         case 'SET_VAR':
-          this.variables[inst.name] = this.evalExpr(inst.value, sensors);
+          this.setVar(inst.name, this.evalExpr(inst.value, sensors));
           break;
         case 'CHANGE_VAR':
-          this.variables[inst.name] =
-            (this.variables[inst.name] ?? 0) + this.evalExpr(inst.delta, sensors);
+          this.setVar(inst.name, (this.variables.get(inst.name) ?? 0) + this.evalExpr(inst.delta, sensors));
           break;
         case 'IF': {
           const ok = this.evalCond(inst.condition, sensors);
           const branch = ok ? inst.thenBranch : inst.elseBranch;
-          if (branch && branch.length > 0) {
+          if (Array.isArray(branch) && branch.length > 0 && this.stack.length < MAX_STACK_DEPTH) {
             this.stack.push({ list: branch, index: 0, kind: 'seq' });
           }
           break;
         }
-        case 'REPEAT':
-          if (inst.body.length > 0) {
+        case 'REPEAT': {
+          const count = Math.floor(clampFinite(inst.count, 0, 0, 1000));
+          if (count > 0 && Array.isArray(inst.body) && inst.body.length > 0 && this.stack.length < MAX_STACK_DEPTH) {
             this.stack.push({
               list: inst.body,
               index: 0,
               kind: 'repeat',
-              remaining: inst.count,
+              remaining: count,
             });
           }
           break;
+        }
         case 'FOREVER':
-          if (inst.body.length > 0) {
+          if (Array.isArray(inst.body) && inst.body.length > 0 && this.stack.length < MAX_STACK_DEPTH) {
             this.stack.push({ list: inst.body, index: 0, kind: 'forever' });
           }
           break;
@@ -349,10 +431,10 @@ export class SafeRobotInterpreter {
     }
 
     return {
-      throttle: this.activeThrottle,
-      strafe,
-      turnDeltaDeg,
-      speedCapPct: this.speedCapPct,
+      throttle: clampFinite(this.activeThrottle, 0, -1, 1),
+      strafe: clampFinite(strafe, 0, -1, 1),
+      turnDeltaDeg: clampFinite(turnDeltaDeg, 0, -720, 720),
+      speedCapPct: clampFinite(this.speedCapPct, 100, 10, 100),
       activateAbility,
       performStrike,
       activeBlockId: this.activeBlockId,

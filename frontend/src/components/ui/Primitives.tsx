@@ -136,6 +136,8 @@ export const ModalShell: React.FC<{
         className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
       >
         <motion.div
+          role="dialog"
+          aria-modal="true"
           initial={{ opacity: 0, scale: 0.96, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.97, y: 4 }}
@@ -234,10 +236,16 @@ export const StatBar: React.FC<{
 };
 
 export const ToastContainer: React.FC = () => {
-  const { toasts, removeToast } = useUiStore();
+  const { toasts, removeToast, toastPosition } = useUiStore();
   const visibleToasts = toasts.slice(-3);
+  const posClass =
+    toastPosition === 'bottom-center'
+      ? 'fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none'
+      : toastPosition === 'bottom-right'
+        ? 'fixed bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none'
+        : 'fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none';
   return (
-    <div className="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+    <div className={posClass}>
       <AnimatePresence>
         {visibleToasts.map((t) => {
           const Icon =

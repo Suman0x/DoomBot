@@ -28,8 +28,33 @@ interface StandaloneDb {
 }
 
 const STORAGE_KEY = 'doombot_standalone_db_v1';
+const DEMO_PW_PREFIX = 'db_h1:';
 let memoryDbFallback: StandaloneDb | null = null;
 const memoryStorageFallback = new Map<string, string>();
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function hashDemoPassword(raw: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i * 31;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${DEMO_PW_PREFIX}${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function verifyDemoPassword(stored: string, candidate: string): boolean {
+  if (stored.startsWith(DEMO_PW_PREFIX)) {
+    return stored === hashDemoPassword(candidate);
+  }
+  return stored === candidate;
+}
 
 function safeGetStorage(key: string): string | null {
   try {
@@ -67,7 +92,7 @@ function buildInitialDb(): StandaloneDb {
     id: 'local_user_kael',
     username: 'kael_robotics',
     email: 'kael@doombot.dev',
-    password: 'DoomBot!2026',
+    password: hashDemoPassword('DoomBot!2026'),
     avatarColor: '#648CFF',
     bio: 'Autonomous pathfinding & combat robotics engineer.',
     xp: 1250,
@@ -142,8 +167,13 @@ function sanitize(u: StandaloneUser): UserProfile {
 }
 
 function makeErr(status: number, message: string, config: AxiosRequestConfig) {
-  const err = new Error(message) as Error & { response?: AxiosResponse; config: AxiosRequestConfig };
+  const err = new Error(message) as Error & {
+    response?: AxiosResponse;
+    config: AxiosRequestConfig;
+    isDemoFallback?: boolean;
+  };
   err.config = config;
+  err.isDemoFallback = true;
   err.response = {
     status,
     statusText: String(status),
@@ -178,7 +208,20 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
   const method = (config.method || 'GET').toUpperCase();
   const rawUrl = (config.url || '').split('?')[0].replace(/^https?:\/\/[^/]+/, '').replace(/^\/api/, '');
   const path = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-  const body = typeof config.data === 'string' ? JSON.parse(config.data || '{}') : config.data || {};
+  let body: Record<string, any> = {};
+  if (typeof config.data === 'string') {
+    const trimmed = config.data.trim();
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        body = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        throw makeErr(400, 'Invalid JSON request body', config);
+      }
+    }
+  } else if (config.data && typeof config.data === 'object') {
+    body = config.data;
+  }
   const now = new Date().toISOString();
 
   if (method === 'GET' && path === '/auth/providers') {
@@ -201,10 +244,10 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
       throw makeErr(409, 'This username is already taken', config);
     }
     const newUser: StandaloneUser = {
-      id: `u_${Date.now().toString(36)}`,
+      id: makeId('u'),
       username: uname,
       email,
-      password: parsed.data.password,
+      password: hashDemoPassword(parsed.data.password),
       avatarColor: '#648CFF',
       bio: 'Robotics engineer building autonomous machines.',
       xp: 0,
@@ -226,8 +269,12 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     if (!parsed.success) throw makeErr(400, parsed.error.errors[0]?.message || 'Invalid credentials', config);
     const email = parsed.data.email.toLowerCase().trim();
     const user = db.users.find((u) => u.email.toLowerCase() === email);
-    if (!user || user.password !== parsed.data.password) {
+    if (!user || !verifyDemoPassword(user.password, parsed.data.password)) {
       throw makeErr(401, 'Invalid email or password', config);
+    }
+    if (!user.password.startsWith(DEMO_PW_PREFIX)) {
+      user.password = hashDemoPassword(parsed.data.password);
+      saveDb(db);
     }
     return makeOk({ token: `local_tok_${user.id}`, user: sanitize(user) }, config);
   }
@@ -264,8 +311,10 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     if (!user) throw makeErr(401, 'Unauthorized', config);
     const parsed = changePasswordSchema.safeParse(body);
     if (!parsed.success) throw makeErr(400, parsed.error.errors[0]?.message || 'Validation failed', config);
-    if (user.password !== parsed.data.currentPassword) throw makeErr(401, 'Current password is incorrect', config);
-    user.password = parsed.data.newPassword;
+    if (!verifyDemoPassword(user.password, parsed.data.currentPassword)) {
+      throw makeErr(401, 'Current password is incorrect', config);
+    }
+    user.password = hashDemoPassword(parsed.data.newPassword);
     saveDb(db);
     return makeOk({ updated: true }, config);
   }
@@ -309,14 +358,14 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     const comps = Array.isArray(body.components) ? body.components : [];
     const chassisType = body.chassisType || 'body_basic';
     const robot: RobotDesign = {
-      id: `bot_${Date.now().toString(36)}`,
+      id: makeId('bot'),
       ownerId: user.id,
       ownerUsername: user.username,
       name: body.name || 'DoomBot Prototype',
       description: body.description || '',
       chassisType,
       components: comps,
-      appearance: body.appearance || APPEARANCE_PRESETS[0],
+      appearance: body.appearance || APPEARANCE_PRESETS[0].appearance,
       stats: calculateRobotStats(chassisType, comps),
       program: body.program || makeDefaultProgram(),
       isPublished: Boolean(body.isPublished),
@@ -333,15 +382,21 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
   }
 
   if (method === 'PUT' && path.startsWith('/robots/')) {
+    const user = getCurrentUser(db, config);
+    if (!user) throw makeErr(401, 'Unauthorized', config);
     const id = path.split('/')[2];
     const idx = db.robots.findIndex((r) => r.id === id);
     if (idx === -1) throw makeErr(404, 'Robot not found', config);
     const cur = db.robots[idx];
+    if (cur.ownerId !== user.id) throw makeErr(403, 'You do not own this robot', config);
     const chassisType = body.chassisType || cur.chassisType;
     const comps = Array.isArray(body.components) ? body.components : cur.components;
     const updated: RobotDesign = {
       ...cur,
       ...body,
+      id: cur.id,
+      ownerId: cur.ownerId,
+      ownerUsername: cur.ownerUsername,
       chassisType,
       components: comps,
       stats: calculateRobotStats(chassisType, comps),
@@ -353,8 +408,14 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
   }
 
   if (method === 'DELETE' && path.startsWith('/robots/')) {
+    const user = getCurrentUser(db, config);
+    if (!user) throw makeErr(401, 'Unauthorized', config);
     const id = path.split('/')[2];
+    const target = db.robots.find((r) => r.id === id);
+    if (!target) throw makeErr(404, 'Robot not found', config);
+    if (target.ownerId !== user.id) throw makeErr(403, 'You do not own this robot', config);
     db.robots = db.robots.filter((r) => r.id !== id);
+    user.stats.totalRobots = db.robots.filter((r) => r.ownerId === user.id).length;
     saveDb(db);
     return makeOk({ success: true }, config);
   }
@@ -368,7 +429,7 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     src.clonesCount += 1;
     const cloned: RobotDesign = {
       ...src,
-      id: `bot_${Date.now().toString(36)}`,
+      id: makeId('bot'),
       ownerId: user.id,
       ownerUsername: user.username,
       name: `${src.name} Remix`,
@@ -379,6 +440,7 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
       updatedAt: now,
     };
     db.robots.unshift(cloned);
+    user.stats.totalRobots = db.robots.filter((r) => r.ownerId === user.id).length;
     saveDb(db);
     return makeOk({ robot: cloned }, config, 201);
   }
@@ -414,12 +476,13 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     user.xp += xpEarned;
     Object.assign(user, computeLevelFromXp(user.xp));
     if (body.completed) user.stats.challengesCompleted += 1;
+    const matchedRobot = db.robots.find((r) => r.id === body.robotId);
     const result: ChallengeResultRecord = {
-      id: `cr_${Date.now().toString(36)}`,
+      id: makeId('cr'),
       userId: user.id,
       username: user.username,
       robotId: body.robotId || '',
-      robotName: 'DoomBot',
+      robotName: matchedRobot?.name || body.robotName || 'DoomBot',
       challengeId: body.challengeId || '',
       completed: Boolean(body.completed),
       timeSec: body.timeSec || 10,
@@ -443,13 +506,14 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     user.xp += xpEarned;
     Object.assign(user, computeLevelFromXp(user.xp));
     if (body.winner === 'player') user.stats.battleVictories += 1;
+    const matchedRobot = db.robots.find((r) => r.id === body.playerRobotId);
     const battle: BattleRecord = {
-      id: `bat_${Date.now().toString(36)}`,
+      id: makeId('bat'),
       mode: body.mode || 'last_standing',
       playerUserId: user.id,
       playerUsername: user.username,
       playerRobotId: body.playerRobotId || '',
-      playerRobotName: 'DoomBot',
+      playerRobotName: matchedRobot?.name || body.playerRobotName || 'DoomBot',
       opponentName: body.opponentName || 'AI',
       isMultiplayer: false,
       winner: body.winner || 'draw',
@@ -504,6 +568,107 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
         challenge: sorted.map((u, i) => ({ position: i + 1, ...sanitize(u), challengesCompleted: u.stats.challengesCompleted })),
         battle: sorted.map((u, i) => ({ position: i + 1, ...sanitize(u), elo: u.elo ?? 1000, battleVictories: u.stats.battleVictories })),
         efficiency: [],
+      },
+      config
+    );
+  }
+
+  if (method === 'POST' && path === '/assistant') {
+    const promptText = String(body.prompt || '').toLowerCase();
+    const isSumo = promptText.includes('sumo') || promptText.includes('heavy') || promptText.includes('ram');
+    const isMaze = promptText.includes('maze') || promptText.includes('obstacle') || promptText.includes('wall');
+    const isStrafe = promptText.includes('strafe') || promptText.includes('circle') || promptText.includes('orbit');
+    if (isSumo) {
+      return makeOk(
+        {
+          source: 'demo-local',
+          reply:
+            'For Sumo and center control, pair a heavy high-stability chassis with high-torque drive and hold the center ring before charging.',
+          tips: [
+            'Prioritize weight and stability so rival rams cause less knockback.',
+            'Stay within 155px of the center dohyo until the opponent closes in.',
+            'Trigger your tactical ability right before impact to absorb recoil.',
+          ],
+          suggestedChassis: 'body_heavy',
+        },
+        config
+      );
+    }
+    if (isMaze) {
+      return makeOk(
+        {
+          source: 'demo-local',
+          reply:
+            'Use dual proximity checks comparing Left vs Right distance sensors inside a forever loop to turn cleanly toward open corridors.',
+          tips: [
+            'Add a "when obstacle detected" handler as a fallback reverse-and-turn recovery.',
+            'Lower forward speed near tight turns to reduce wall collisions.',
+          ],
+        },
+        config
+      );
+    }
+    if (isStrafe) {
+      return makeOk(
+        {
+          source: 'demo-local',
+          reply:
+            'Circle-strafing keeps you off the opponent weapon line while maintaining lock-on with ranged weapons.',
+          tips: [
+            'Combine orbit enemy with an enemy-within strike check calibrated to your weapon range.',
+            'Trigger shield or dash automatically when HP drops below 45%.',
+          ],
+        },
+        config
+      );
+    }
+    return makeOk(
+      {
+        source: 'demo-local',
+        reply:
+          'Balance speed, hull durability, and weapon range for the selected arena mode. Running in offline demo mode — connect a backend for live Gemini suggestions.',
+        tips: [
+          'Equip at least one distance sensor so autonomous Blockly logic can react to walls and rivals.',
+          'Keep your primary attack distance below your weapon range to avoid wasted shots.',
+          'Save your Workshop changes before entering the Battle Arena.',
+        ],
+      },
+      config
+    );
+  }
+
+  if (method === 'POST' && path === '/battle/analyze') {
+    const winner = body.winner || 'draw';
+    const matchMode = String(body.mode || 'last_standing').replace(/_/g, ' ');
+    const tel = body.telemetry || {};
+    const damageDealt = Number(tel.damageDealt || 0);
+    const damageTaken = Number(tel.damageTaken || 0);
+    const headline =
+      winner === 'player'
+        ? `Strong ${matchMode} Victory`
+        : winner === 'draw'
+          ? `Close ${matchMode} Draw`
+          : `Tactical Review — ${matchMode}`;
+    const upgrades: string[] = [];
+    if (damageTaken > damageDealt) {
+      upgrades.push('Increase hull durability or add a shield/brace ability to survive sustained exchanges.');
+    }
+    if (Number(tel.shotsMissed || 0) > Number(tel.shotsHit || 0)) {
+      upgrades.push('Tighten your Blockly strike distance threshold to match your equipped weapon range.');
+    }
+    if (upgrades.length === 0) {
+      upgrades.push('Experiment with Circle Strafer or Aggressive Brawler presets in Programming Studio.');
+      upgrades.push('Test a higher-mobility chassis or secondary weapon for better pressure in sudden death.');
+    }
+    return makeOk(
+      {
+        source: 'demo-local',
+        headline,
+        analysis:
+          winner === 'player'
+            ? `You outscored ${body.opponentName || 'your rival'} (${body.playerScore ?? 0} vs ${body.opponentScore ?? 0}) in ${matchMode}.`
+            : `Final score was ${body.playerScore ?? 0} vs ${body.opponentScore ?? 0} against ${body.opponentName || 'your rival'}. Tuning engagement range and mobility will help turn the rematch.`,
+        upgrades,
       },
       config
     );
