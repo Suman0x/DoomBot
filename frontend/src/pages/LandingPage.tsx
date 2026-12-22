@@ -640,19 +640,17 @@ export const LandingPage: React.FC = () => {
               )}
             </AnimatePresence>
 
-            {/* HERO WORDMARK WITH PARALLAX + STENCIL DRAW-IN (#1, #10) */}
+            {/* HERO TAGLINE OVERLAY */}
             <motion.div
               style={prefersReduced ? undefined : { y: wordmarkY }}
               className="absolute inset-x-0 top-[34%] sm:top-[31%] -translate-y-1/2 px-6 flex flex-col items-center pointer-events-none"
             >
-              <h1 className="w-[78%] sm:w-[46%] max-w-[540px]">
-                <DoomBotWordmark animated={!prefersReduced} />
-              </h1>
+              <h1 className="sr-only">DoomBot — Build, Program &amp; Battle Robots</h1>
               <motion.p
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.55, delay: 0.65, ease: [0.2, 0.7, 0.2, 1] }}
-                className="mt-3 px-3.5 py-1 rounded-full bg-[#0F1B24]/75 text-white text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em]"
+                transition={{ duration: 0.55, delay: 0.25, ease: [0.2, 0.7, 0.2, 1] }}
+                className="px-3.5 py-1 rounded-full bg-[#0F1B24]/75 text-white text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em]"
               >
                 Build • Program • Battle 1v1
               </motion.p>

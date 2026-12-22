@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
-import { DoomBotEmblem, DoomBotWordmark } from '../components/DoomBotWordmark';
+import { DoomBotEmblem } from '../components/DoomBotWordmark';
 import { Robot3DViewport } from '../components/Robot3DViewport';
 import { getChamferedClipPath, getFeatureCardClipPath, getHeroClipPath } from '../lib/heroPath';
 
@@ -240,11 +240,6 @@ const AuthLayout: React.FC<{
                     background: 'linear-gradient(to bottom, rgba(15,27,36,0.34), rgba(15,27,36,0.12))',
                   }}
                 />
-                <div className="relative z-10 h-full flex flex-col items-center justify-center px-10 pb-4">
-                  <div className="w-[68%] max-w-[300px]">
-                    <DoomBotWordmark />
-                  </div>
-                </div>
               </div>
             </div>
 
