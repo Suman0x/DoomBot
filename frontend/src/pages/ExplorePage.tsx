@@ -269,7 +269,7 @@ export const ExplorePage: React.FC = () => {
       <ModalShell open={Boolean(inspectedBot)} onClose={() => setInspectedBot(null)} maxWidth="max-w-4xl">
         {inspectedBot && (
           <Panel
-            className="w-full bg-[var(--bg-secondary)] p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="w-full bg-[var(--bg-panel)] border-[var(--border-strong)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">

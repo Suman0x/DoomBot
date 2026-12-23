@@ -76,12 +76,12 @@ export const SponsorCard: React.FC<SponsorCardProps> = ({ sponsor, index = 0 }) 
     <motion.article
       ref={cardRef}
       layout
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 1, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 8 }}
+      exit={{ opacity: 0, y: 6 }}
       transition={{
-        duration: 0.28,
-        delay: Math.min(index * 0.05, 0.2),
+        duration: 0.18,
+        delay: Math.min(index * 0.03, 0.12),
         ease: [0.22, 1, 0.36, 1],
       }}
       onMouseMove={handleMouseMove}
@@ -377,11 +377,11 @@ export const AddSponsorSlot: React.FC<AddSponsorSlotProps> = ({
   return (
     <motion.div
       ref={slotRef}
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 1, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
-        duration: 0.28,
-        delay: Math.min(index * 0.05, 0.2),
+        duration: 0.18,
+        delay: Math.min(index * 0.03, 0.12),
         ease: [0.22, 1, 0.36, 1],
       }}
       onMouseMove={handleMouseMove}

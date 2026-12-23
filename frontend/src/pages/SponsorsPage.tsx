@@ -104,9 +104,9 @@ export const SponsorsPage: React.FC = () => {
       <main className="flex-1 max-w-5xl mx-auto w-full px-5 sm:px-8 pt-10 sm:pt-12 pb-16 space-y-8">
         {/* Clean Hero Header (kept minimal per request) */}
         <motion.section
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 1, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           className="space-y-6"
         >
           <div className="space-y-2">
@@ -175,9 +175,9 @@ export const SponsorsPage: React.FC = () => {
 
         {/* High-Contrast Inverted "Partner with us" Callout */}
         <motion.section
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 1, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           className="rounded-2xl bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] px-6 py-5 sm:px-7 sm:py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_22px_50px_-24px_rgba(0,0,0,0.55)]"
         >
           <div>

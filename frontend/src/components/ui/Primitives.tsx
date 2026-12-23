@@ -23,7 +23,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   const variants: Record<string, string> = {
     primary:
-      'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:brightness-95 active:scale-[0.97] font-semibold shadow-sm',
+      'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:opacity-90 active:scale-[0.98] font-semibold',
     secondary:
       'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] active:scale-[0.98]',
     outline:
@@ -133,7 +133,7 @@ export const ModalShell: React.FC<{
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}
-        className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+        className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
       >
         <motion.div
           role="dialog"
@@ -201,7 +201,7 @@ export const Badge: React.FC<{
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${tones[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.01em] border ${tones[tone]} ${className}`}
     >
       {children}
     </span>
@@ -227,7 +227,7 @@ export const StatBar: React.FC<{
       </div>
       <div className="h-1.5 w-full rounded-full bg-[var(--bg-main)] overflow-hidden border border-[var(--border-subtle)]">
         <div
-          className="h-full rounded-full transition-all duration-300"
+          className="h-full rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{ width: `${pct}%`, backgroundColor: accent }}
         />
       </div>
@@ -270,7 +270,7 @@ export const ToastContainer: React.FC = () => {
               initial={{ opacity: 0, y: -10, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.97 }}
-              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 py-3 shadow-xl"
+              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 py-3 surface-elevated"
             >
               <Icon className={`h-4 w-4 mt-0.5 shrink-0 ${color}`} />
               <div className="flex-1 min-w-0">

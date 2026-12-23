@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig, motion } from 'framer-motion';
 import { useAuthStore } from './store/authStore';
 import { useUiStore } from './store/uiStore';
 import { AppShell } from './layouts/AppShell';
@@ -56,54 +56,51 @@ const AnimatedRoutes: React.FC = () => {
   const routeKey = location.pathname.startsWith('/app') ? '/app' : location.pathname;
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={routeKey}
-        initial={{ opacity: 0, y: 4 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -4 }}
-        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <Suspense fallback={<PageLoader />}>
-          <Routes location={location}>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route
-              path="/explore"
-              element={
-                <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
-                  <ExplorePage />
-                </div>
-              }
-            />
-            <Route path="/u/:username" element={<PublicProfilePage />} />
-            <Route path="/partners" element={<SponsorsPage />} />
+    <motion.div
+      key={routeKey}
+      initial={routeKey === '/partners' ? false : { opacity: 0.92, y: 2 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <Suspense fallback={<PageLoader />}>
+        <Routes location={location}>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route
+            path="/explore"
+            element={
+              <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
+                <ExplorePage />
+              </div>
+            }
+          />
+          <Route path="/u/:username" element={<PublicProfilePage />} />
+          <Route path="/partners" element={<SponsorsPage />} />
 
-            <Route
-              path="/app"
-              element={
-                <ProtectedRoute>
-                  <AppShell />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<Navigate to="/app/overview" replace />} />
-              <Route path="overview" element={<DashboardPage />} />
-              <Route path="workshop" element={<WorkshopPage />} />
-              <Route path="studio" element={<ProgrammingStudioPage />} />
-              <Route path="arena" element={<BattleArenaPage />} />
-              <Route path="explore" element={<ExplorePage />} />
-              <Route path="leaderboard" element={<LeaderboardPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
+          <Route
+            path="/app"
+            element={
+              <ProtectedRoute>
+                <AppShell />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="/app/overview" replace />} />
+            <Route path="overview" element={<DashboardPage />} />
+            <Route path="workshop" element={<WorkshopPage />} />
+            <Route path="studio" element={<ProgrammingStudioPage />} />
+            <Route path="arena" element={<BattleArenaPage />} />
+            <Route path="explore" element={<ExplorePage />} />
+            <Route path="leaderboard" element={<LeaderboardPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+          </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </motion.div>
-    </AnimatePresence>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </motion.div>
   );
 };
 

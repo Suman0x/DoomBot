@@ -143,10 +143,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose })
             exit={{ opacity: 0, scale: 0.97, y: -6 }}
             transition={{ duration: 0.14 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-[22px] border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl overflow-hidden"
+            className="w-full max-w-xl rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] surface-elevated overflow-hidden"
           >
             <div className="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--border-subtle)]">
-              <Search className="h-4 w-4 text-[var(--tone-lime)] shrink-0" />
+              <Search className="h-4 w-4 text-[var(--text-secondary)] shrink-0" />
               <input
                 autoFocus
                 value={query}
@@ -154,7 +154,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose })
                 placeholder="Type a command, page, or robot name..."
                 className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
               />
-              <kbd className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono-tech text-[10px] text-[var(--text-secondary)]">
+              <kbd className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono-tech text-[10px] text-[var(--text-secondary)]">
                 ESC
               </kbd>
             </div>

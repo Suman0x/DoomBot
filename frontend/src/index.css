@@ -71,7 +71,7 @@
   --text-secondary: #8A8A94;
   --border-subtle: #202026;
   --border-strong: #2E2E36;
-  --panel-shadow: 0 18px 42px -16px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.035);
   --shadow-card: var(--panel-shadow);
 
   --status-success: #6CE99E;
@@ -263,6 +263,7 @@ body {
   line-height: 1.55;
   letter-spacing: -0.011em;
   font-optical-sizing: auto;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   text-rendering: optimizeLegibility;
   background-color: var(--bg-main);
   color: var(--text-primary);
@@ -272,12 +273,38 @@ body {
   transition: background-color 180ms ease, color 150ms ease;
 }
 
+/* Refined cross-browser scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-secondary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 h1,
 h2,
 h3,
 h4 {
   text-rendering: optimizeLegibility;
   font-kerning: normal;
+  letter-spacing: -0.02em;
 }
 
 .app-canvas {
@@ -338,11 +365,11 @@ h4 {
 }
 .cad-card:hover {
   border-color: var(--border-strong);
-  box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(100, 140, 255, 0.18);
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.62);
 }
 
 html.light .cad-card:hover {
-  box-shadow: 0 18px 36px -14px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.14);
 }
 
 .clip-slant-left {

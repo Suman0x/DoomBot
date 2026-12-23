@@ -149,12 +149,12 @@ export const DashboardPage: React.FC = () => {
       <div className="p-4 md:p-6 max-w-[1320px] mx-auto space-y-5">
         <Skeleton className="h-10 w-52" />
         <div className="grid lg:grid-cols-12 gap-5">
-          <Skeleton className="lg:col-span-5 h-[540px] rounded-[24px]" />
+          <Skeleton className="lg:col-span-5 h-[540px] rounded-2xl" />
           <div className="lg:col-span-7 space-y-5">
-            <Skeleton className="h-64 rounded-[24px]" />
+            <Skeleton className="h-64 rounded-2xl" />
             <div className="grid md:grid-cols-2 gap-5">
-              <Skeleton className="h-60 rounded-[24px]" />
-              <Skeleton className="h-60 rounded-[24px]" />
+              <Skeleton className="h-60 rounded-2xl" />
+              <Skeleton className="h-60 rounded-2xl" />
             </div>
           </div>
         </div>
@@ -239,15 +239,15 @@ export const DashboardPage: React.FC = () => {
                   <div
                     key={bot.id}
                     onClick={() => openBotIn(bot, '/app/workshop')}
-                    className={`rounded-[20px] overflow-hidden transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-lg cursor-pointer ${
+                    className={`rounded-2xl overflow-hidden transition-all duration-200 ease-out hover:-translate-y-0.5 cursor-pointer ${
                       isHeroCard
-                        ? 'bg-[#FFFFFF] text-[#09090B] border border-[#C2CEDD] shadow-[0_8px_22px_-12px_rgba(15,23,42,0.16)] dark:border-transparent dark:shadow-none p-4 space-y-3'
-                        : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
+                        ? 'bg-[#FFFFFF] text-[#09090B] border border-[#C2CEDD] dark:border-transparent p-4 space-y-3'
+                        : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)]'
                     }`}
                   >
                     {!isHeroCard && (
                       <div
-                        className="h-2 w-full"
+                        className="h-[2px] w-full opacity-80"
                         style={{ backgroundColor: band.bandBg }}
                       />
                     )}
@@ -307,8 +307,8 @@ export const DashboardPage: React.FC = () => {
                             onClick={() => openBotIn(bot, '/app/arena')}
                             className={`h-7 px-3.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                               isHeroCard
-                                ? 'bg-[#0B4EFF] text-[#FFFFFF] hover:brightness-110'
-                                : 'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:brightness-95'
+                                ? 'bg-[#09090B] text-[#FFFFFF] hover:opacity-88'
+                                : 'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:opacity-90'
                             }`}
                           >
                             Fight
@@ -480,7 +480,7 @@ export const DashboardPage: React.FC = () => {
                         <div className="text-xs font-medium truncate text-[var(--text-primary)]">{t.label}</div>
                         <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#648CFF] to-[#6CE99E] transition-all duration-500"
+                            className="h-full rounded-full bg-[var(--text-primary)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                             style={{ width: `${t.pct}%` }}
                           />
                         </div>
