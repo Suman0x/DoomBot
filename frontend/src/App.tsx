@@ -7,6 +7,7 @@ import { AppShell } from './layouts/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ui/Primitives';
 import { LandingPage } from './pages/LandingPage';
+import { SponsorsPage } from './pages/SponsorsPage';
 
 // Route-level code splitting keeps landing initial load slim
 const LoginPage = React.lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.LoginPage })));
@@ -17,9 +18,6 @@ const LeaderboardPage = React.lazy(() => import('./pages/LeaderboardPage').then(
 const ProfilePage = React.lazy(() => import('./pages/UtilityPages').then((m) => ({ default: m.ProfilePage })));
 const PublicProfilePage = React.lazy(() =>
   import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
-);
-const SponsorsPage = React.lazy(() =>
-  import('./pages/SponsorsPage').then((m) => ({ default: m.SponsorsPage }))
 );
 const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const WorkshopPage = React.lazy(() =>

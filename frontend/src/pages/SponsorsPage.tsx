@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowUpRight, Check, Copy, Mail, Moon, Sun } from 'lucide-react';
 import { DoomBotEmblem } from '../components/DoomBotWordmark';
 import { AddSponsorSlot, SponsorCard } from '../components/SponsorCard';
 import { SPONSOR_PARTNERS, SponsorTier } from '../data/sponsors';
+import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
 
 type TierFilter = 'All' | SponsorTier;
@@ -13,8 +14,17 @@ const CONTACT_EMAIL = 'oneaboveall00100@gmail.com';
 
 export const SponsorsPage: React.FC = () => {
   const { theme, toggleTheme } = useUiStore();
+  const { user, token } = useAuthStore();
+  const isSignedIn = Boolean(user || token);
+  const homePath = isSignedIn ? '/app/overview' : '/';
+  const homeLabel = isSignedIn ? 'Dashboard' : 'Home';
+  const explorePath = isSignedIn ? '/app/explore' : '/explore';
   const [activeTier, setActiveTier] = useState<TierFilter>('All');
   const [emailCopied, setEmailCopied] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
 
   const tierFilters = useMemo<TierFilter[]>(() => {
     const present = Array.from(new Set(SPONSOR_PARTNERS.map((s) => s.tier)));
@@ -51,9 +61,9 @@ export const SponsorsPage: React.FC = () => {
         <div className="max-w-5xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <Link
-              to="/"
+              to={homePath}
               className="group inline-flex items-center gap-2 text-[var(--text-primary)] hover:opacity-85 transition-opacity shrink-0"
-              aria-label="DoomBot Home"
+              aria-label={`DoomBot ${homeLabel}`}
             >
               <DoomBotEmblem className="h-6 w-6" />
               <span className="font-display font-bold text-sm tracking-tight hidden sm:inline">
@@ -62,11 +72,11 @@ export const SponsorsPage: React.FC = () => {
             </Link>
             <span className="h-4 w-px bg-[var(--border-strong)] shrink-0" />
             <Link
-              to="/"
+              to={homePath}
               className="group inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors truncate"
             >
               <ArrowLeft className="h-3.5 w-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
-              <span>Back to Home</span>
+              <span>Back to {homeLabel}</span>
             </Link>
           </div>
 
@@ -81,7 +91,7 @@ export const SponsorsPage: React.FC = () => {
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </motion.button>
             <Link
-              to="/explore"
+              to={explorePath}
               className="h-9 px-4 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center transition-colors"
             >
               Explore
@@ -165,10 +175,9 @@ export const SponsorsPage: React.FC = () => {
 
         {/* High-Contrast Inverted "Partner with us" Callout */}
         <motion.section
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
           className="rounded-2xl bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] px-6 py-5 sm:px-7 sm:py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_22px_50px_-24px_rgba(0,0,0,0.55)]"
         >
           <div>
@@ -231,10 +240,10 @@ export const SponsorsPage: React.FC = () => {
         <div className="max-w-5xl mx-auto px-5 sm:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
           <span>© {new Date().getFullYear()} DoomBot. All rights reserved.</span>
           <div className="flex items-center gap-5">
-            <Link to="/" className="hover:text-[var(--text-primary)] transition-colors">
-              Home
+            <Link to={homePath} className="hover:text-[var(--text-primary)] transition-colors">
+              {homeLabel}
             </Link>
-            <Link to="/explore" className="hover:text-[var(--text-primary)] transition-colors">
+            <Link to={explorePath} className="hover:text-[var(--text-primary)] transition-colors">
               Explore
             </Link>
             <a
