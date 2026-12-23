@@ -243,7 +243,7 @@ function buildRobotCombatProfile(dbRobot: RobotDesign | null) {
   const components = dbRobot?.components || [];
   const ability = resolveRobotAbility(chassisType, components);
   const loadout = resolveRobotLoadout(chassisType, components);
-  const passives = resolveRobotPassives(components);
+  const passives = resolveRobotPassives(components, chassisType);
   const applyRange = (w: WeaponSpec): WeaponSpec =>
     passives.weaponRangeMult !== 1.0 ? { ...w, rangePx: Math.round(w.rangePx * passives.weaponRangeMult) } : w;
   return {

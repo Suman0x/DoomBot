@@ -275,7 +275,10 @@ export interface RobotPassives {
   empRadiusMult: number;
 }
 
-export function resolveRobotPassives(components: PlacedComponent[] | undefined): RobotPassives {
+export function resolveRobotPassives(
+  components: PlacedComponent[] | undefined,
+  chassisType?: string
+): RobotPassives {
   const ids = new Set((components || []).map((c) => c.componentId));
   let hpRegenPerSec = 0;
   let energyRegenMult = 1.0;
@@ -299,6 +302,40 @@ export function resolveRobotPassives(components: PlacedComponent[] | undefined):
   let armorPierceBonus = 0;
   let weaponRangeMult = 1.0;
   let empRadiusMult = 1.0;
+
+  // Chassis innate combat perks (100% of chassis frames have real battle value)
+  if (chassisType === 'body_basic') {
+    cooldownMult *= 0.95;
+    abilityCostMult *= 0.95;
+  } else if (chassisType === 'body_heavy') {
+    knockbackResist *= 0.9;
+    ramDamageMult *= 1.1;
+  } else if (chassisType === 'body_lightweight') {
+    boostSpeedMult *= 1.08;
+    boostDrainMult *= 0.85;
+  } else if (chassisType === 'body_racing') {
+    boostSpeedMult *= 1.12;
+    turnRateMult *= 1.1;
+  } else if (chassisType === 'body_spider') {
+    knockbackResist *= 0.82;
+    strafeMult = Math.max(strafeMult, 1.15);
+  } else if (chassisType === 'body_stealth') {
+    critBonusMult *= 1.12;
+    abilityCooldownMult *= 0.9;
+  } else if (chassisType === 'body_juggernaut') {
+    knockbackResist *= 0.8;
+    wallSlamMult *= 0.88;
+  } else if (chassisType === 'body_interceptor') {
+    boostSpeedMult *= 1.1;
+    strafeMult = Math.max(strafeMult, 1.15);
+    cooldownMult *= 0.92;
+  } else if (chassisType === 'body_brawler') {
+    ramDamageMult *= 1.15;
+    closeRangeDamageMult *= 1.1;
+  } else if (chassisType === 'body_orbital') {
+    solarEnergyPerSec += 1.2;
+    weaponRangeMult *= 1.1;
+  }
 
   // Utility & Energy Modules
   if (ids.has('add_nano_repair')) hpRegenPerSec += 1.3;
@@ -349,6 +386,10 @@ export function resolveRobotPassives(components: PlacedComponent[] | undefined):
     boostSpeedMult *= 1.12;
   }
   if (ids.has('move_turbo_motor')) boostSpeedMult *= 1.1;
+  if (ids.has('move_standard_wheel')) {
+    knockbackResist *= 0.92;
+    boostDrainMult *= 0.92;
+  }
   if (ids.has('move_hydraulic_leg')) {
     wallSlamMult *= 0.6;
     knockbackResist *= 0.85;

@@ -6,6 +6,7 @@ import {
   resolveRobotAbility,
   resolveRobotWeapon,
   RobotDesign,
+  synthesizeLocalRobotBuild,
 } from '@doombot/shared';
 
 function buildDefaultStrategy(prompt: string): {
@@ -245,7 +246,17 @@ export async function generateAssistantAdvice(
   geminiModels?: string
 ) {
   const cleanPrompt = sanitizePromptText(prompt, 1000);
-  const base = buildDefaultStrategy(cleanPrompt);
+  const smartFallback = synthesizeLocalRobotBuild(cleanPrompt);
+  const base = {
+    reply: smartFallback.reply,
+    source: 'engineering-engine' as const,
+    suggestedName: smartFallback.suggestedName,
+    suggestedChassis: smartFallback.chassis,
+    suggestedComponents: smartFallback.components,
+    suggestedProgram: smartFallback.program,
+    tips: smartFallback.tips,
+  };
+  const chassisList = COMPONENT_CATALOG.filter((c) => c.category === 'body').map((c) => c.id).join('|');
   const catalogIds = COMPONENT_CATALOG.map((c) => `${c.id}(${c.category})`).join(', ');
   const sys = `You are DoomBot's Robotics Engineering AI. Design modular robots and Blockly tactics.
 Catalog: ${catalogIds}.
@@ -253,11 +264,12 @@ Reply ONLY with valid JSON:
 {
   "reply": "concise 2-3 sentence engineering answer",
   "tips": ["tip 1", "tip 2"],
-  "chassis": "body_basic|body_heavy|body_lightweight|body_racing|body_spider|body_stealth|body_juggernaut",
+  "chassis": "${chassisList}",
   "movementId": "valid movement id",
   "weaponId": "valid weapon id or empty string",
+  "secondaryWeaponId": "optional second weapon id or empty string",
   "sensorId": "valid sensor id",
-  "extraIds": ["valid additional id"],
+  "extraIds": ["up to 3 valid additional ids"],
   "tactic": {"movement":"chase|orbit_left|orbit_right|hold_center|retreat|patrol","speed":90,"strikeRangePx":180,"useAbility":true,"hpBelowPct":45,"avoidWalls":true}
 }`;
   const contextSummary = robot
@@ -273,6 +285,7 @@ Reply ONLY with valid JSON:
         chassis?: string;
         movementId?: string;
         weaponId?: string;
+        secondaryWeaponId?: string;
         sensorId?: string;
         extraIds?: string[];
         tactic?: Record<string, unknown>;
@@ -282,6 +295,7 @@ Reply ONLY with valid JSON:
           chassis: parsed.chassis,
           movementId: parsed.movementId,
           weaponId: parsed.weaponId,
+          secondaryWeaponId: parsed.secondaryWeaponId,
           sensorId: parsed.sensorId,
           extraIds: parsed.extraIds,
           tactic: parsed.tactic as any,

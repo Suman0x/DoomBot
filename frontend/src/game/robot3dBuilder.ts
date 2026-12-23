@@ -38,9 +38,9 @@ export function createBeveledHullGeometry(
   const bevel = Math.min(0.055, ch * 0.16);
   const shape = new THREE.Shape();
 
-  if (chassisType === 'body_heavy' || chassisType === 'body_juggernaut') {
-    const cx = hw * 0.34;
-    const cz = hl * 0.28;
+  if (chassisType === 'body_heavy' || chassisType === 'body_juggernaut' || chassisType === 'body_brawler') {
+    const cx = chassisType === 'body_brawler' ? hw * 0.22 : hw * 0.34;
+    const cz = chassisType === 'body_brawler' ? hl * 0.22 : hl * 0.28;
     shape.moveTo(-hw + cx, -hl);
     shape.lineTo(hw - cx, -hl);
     shape.lineTo(hw, -hl + cz);
@@ -50,7 +50,7 @@ export function createBeveledHullGeometry(
     shape.lineTo(-hw, hl - cz);
     shape.lineTo(-hw, -hl + cz);
     shape.closePath();
-  } else if (chassisType === 'body_spider') {
+  } else if (chassisType === 'body_spider' || chassisType === 'body_orbital') {
     const rx = hw * 0.96;
     const rz = hl * 0.96;
     for (let i = 0; i < 6; i++) {
@@ -61,7 +61,7 @@ export function createBeveledHullGeometry(
       else shape.lineTo(sx, sy);
     }
     shape.closePath();
-  } else if (chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth') {
+  } else if (chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth' || chassisType === 'body_interceptor') {
     const noseW = hw * 0.48;
     const chm = Math.min(hw, hl) * 0.14;
     shape.moveTo(-noseW, -hl);
@@ -388,13 +388,40 @@ export function buildCombat3DRobot(opts: {
     bodyTilt.add(hose);
   });
 
-  // Recessed armored optic bezel + dual LED scanner lenses
-  const visorZ = chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth' ? -cl * 0.44 : -cl * 0.49;
+  // Recessed armored optic bezel respecting Workshop eyeStyle selection
+  const visorZ = chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth' || chassisType === 'body_interceptor' ? -cl * 0.44 : -cl * 0.49;
+  const eyeStyle = app?.eyeStyle || 'visor';
   const bezel = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.56, 0.11, 0.06), darkRubberMat);
   bezel.position.set(0, chassisY + ch * 0.14, visorZ);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.46, 0.065, 0.07), ledMat);
-  visor.position.set(0, chassisY + ch * 0.14, visorZ - 0.008);
-  bodyTilt.add(bezel, visor);
+  bodyTilt.add(bezel);
+  if (eyeStyle === 'dual_optics') {
+    [-cw * 0.14, cw * 0.14].forEach((ex) => {
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.075, 12), ledMat);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(ex, chassisY + ch * 0.14, visorZ - 0.01);
+      bodyTilt.add(lens);
+    });
+  } else if (eyeStyle === 'cyclops') {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), ledMat);
+    eye.position.set(0, chassisY + ch * 0.14, visorZ - 0.018);
+    bodyTilt.add(eye);
+  } else if (eyeStyle === 'tactical') {
+    [-cw * 0.17, 0, cw * 0.17].forEach((ex) => {
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.11, 0.04, 0.075), ledMat);
+      slit.position.set(ex, chassisY + ch * 0.14, visorZ - 0.01);
+      bodyTilt.add(slit);
+    });
+  } else if (eyeStyle === 'matrix') {
+    [-0.16, -0.055, 0.055, 0.16].forEach((ex) => {
+      const dot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.075), ledMat);
+      dot.position.set(ex * cw * 1.1, chassisY + ch * 0.14, visorZ - 0.01);
+      bodyTilt.add(dot);
+    });
+  } else {
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.46, 0.065, 0.07), ledMat);
+    visor.position.set(0, chassisY + ch * 0.14, visorZ - 0.008);
+    bodyTilt.add(visor);
+  }
 
   // Appearance Accessories (Spoiler, Roll Cage, Antenna, Beacon)
   const acc = app?.accessory || 'none';
@@ -463,21 +490,64 @@ export function buildCombat3DRobot(opts: {
         buildSuspensionAssembly(bodyTilt, px, pz, innerX, sideSign, steelMat, copperMat, darkRubberMat, 0.25);
       }
 
-      if (def.id === 'move_hover_thruster') {
+      if (def.id === 'move_hover_thruster' || def.id === 'move_vector_jets') {
+        const isIon = def.id === 'move_vector_jets';
+        const jetHex = isIon ? 0x06b6d4 : 0x38bdf8;
         const hoverGroup = new THREE.Group();
         hoverGroup.position.set(px, 0.28, pz);
-        const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.2, 20, 1, true), secondaryMat);
+        const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, isIon ? 0.28 : 0.2, 20, 1, true), secondaryMat);
         shroud.castShadow = true;
+        if (isIon) shroud.rotation.x = Math.PI / 2;
         const rimCap = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.032, 8, 20), steelMat);
-        rimCap.rotation.x = Math.PI / 2;
-        rimCap.position.y = 0.09;
+        if (isIon) rimCap.position.z = 0.13;
+        else {
+          rimCap.rotation.x = Math.PI / 2;
+          rimCap.position.y = 0.09;
+        }
         const glow = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.22, 0.28, 0.18, 16),
-          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 })
+          isIon ? new THREE.ConeGeometry(0.22, 0.46, 12) : new THREE.CylinderGeometry(0.22, 0.28, 0.18, 16),
+          new THREE.MeshBasicMaterial({ color: jetHex, transparent: true, opacity: isIon ? 0.7 : 0.42 })
         );
-        glow.position.y = -0.15;
+        if (isIon) {
+          glow.rotation.x = Math.PI / 2;
+          glow.position.z = 0.36;
+          thrusterFlames.push(glow);
+        } else {
+          glow.position.y = -0.15;
+        }
         hoverGroup.add(shroud, rimCap, glow);
         bodyTilt.add(hoverGroup);
+      } else if (def.id === 'move_gyro_spheres') {
+        const orbGroup = new THREE.Group();
+        orbGroup.position.set(px, 0.25, pz);
+        const sphere = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 18, 18),
+          new THREE.MeshStandardMaterial({ color: 0x4c1d95, metalness: 0.55, roughness: 0.25 })
+        );
+        sphere.castShadow = true;
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.27, 0.025, 8, 20),
+          new THREE.MeshBasicMaterial({ color: 0xa78bfa })
+        );
+        halo.rotation.x = Math.PI / 2;
+        orbGroup.add(sphere, halo);
+        bodyTilt.add(orbGroup);
+        wheelMeshes.push(sphere);
+      } else if (def.id === 'move_quad_tracks') {
+        const trackGroup = new THREE.Group();
+        trackGroup.position.set(px, 0.23, pz);
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 1.32), darkRubberMat);
+        belt.castShadow = true;
+        const armorSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.17, 1.18), secondaryMat);
+        armorSkirt.position.y = 0.06;
+        trackGroup.add(belt, armorSkirt);
+        [-0.48, -0.16, 0.16, 0.48].forEach((rz) => {
+          const rw = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.4, 12), steelMat);
+          rw.rotation.z = Math.PI / 2;
+          rw.position.set(0, -0.05, rz);
+          trackGroup.add(rw);
+        });
+        bodyTilt.add(trackGroup);
       } else if (def.id === 'move_hydraulic_leg') {
         const legGroup = new THREE.Group();
         legGroup.position.set(px, 0.24, pz);
@@ -720,13 +790,67 @@ export function buildCombat3DRobot(opts: {
       }
       bodyTilt.add(wGrp);
     } else if (def.category === 'additional') {
-      const modMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.12, 0.22),
-        def.id.includes('armor') || def.id.includes('ram') ? steelMat : secondaryMat
-      );
-      modMesh.position.set(px, chassisY + ch * 0.25, pz);
-      modMesh.castShadow = true;
-      bodyTilt.add(modMesh);
+      const customMat = placed.colorOverride
+        ? new THREE.MeshStandardMaterial({ color: new THREE.Color(placed.colorOverride), metalness: 0.55, roughness: 0.38 })
+        : secondaryMat;
+      const modGrp = new THREE.Group();
+      modGrp.position.set(px, chassisY + ch * 0.28, pz);
+      modGrp.rotation.y = (-placed.rotation * Math.PI) / 180;
+      if (def.id === 'add_solar_array') {
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.04, 0.46),
+          new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.65, roughness: 0.18, emissive: 0x1e3a8a, emissiveIntensity: 0.35 })
+        );
+        panel.position.y = 0.08;
+        modGrp.add(panel);
+      } else if (def.id === 'add_cooling_fan') {
+        const fan = buildCoolingFanAssembly(steelMat, darkRubberMat, new THREE.MeshBasicMaterial({ color: 0x38bdf8 }), 0.14);
+        fan.group.position.y = 0.08;
+        modGrp.add(fan.group);
+        coolingFans.push(fan.rotor);
+      } else if (def.id === 'add_gyro_fin') {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.06), customMat);
+        fin.position.y = 0.12;
+        modGrp.add(fin);
+      } else if (def.id === 'add_reactive_thorns') {
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.16), steelMat);
+        modGrp.add(plate);
+        [-0.22, 0, 0.22].forEach((sx) => {
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 6), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+          spike.rotation.x = -Math.PI / 2;
+          spike.position.set(sx, 0.02, -0.16);
+          modGrp.add(spike);
+        });
+      } else if (def.id === 'add_nano_repair') {
+        const bay = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.3), darkRubberMat);
+        const cross1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.06), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+        cross1.position.y = 0.08;
+        const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.22), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+        cross2.position.y = 0.08;
+        modGrp.add(bay, cross1, cross2);
+      } else if (def.id === 'add_nitro_thruster') {
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.28), customMat);
+        const plume = new THREE.Mesh(
+          new THREE.ConeGeometry(0.09, 0.36, 8),
+          new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.8 })
+        );
+        plume.rotation.x = Math.PI / 2;
+        plume.position.set(0, 0, 0.28);
+        thrusterFlames.push(plume);
+        modGrp.add(pod, plume);
+      } else if (def.id === 'add_armor_plate' || def.id === 'add_plasma_shield' || def.id === 'add_hydraulic_ram') {
+        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.22, 0.16), def.id === 'add_plasma_shield' ? new THREE.MeshStandardMaterial({ color: 0x475569, emissive: 0x38bdf8, emissiveIntensity: 0.25, metalness: 0.75 }) : steelMat);
+        modGrp.add(shield);
+      } else if (def.id === 'add_led_bar') {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.1), ledMat);
+        bar.position.y = 0.06;
+        modGrp.add(bar);
+      } else {
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.26), def.id.includes('supercap') ? new THREE.MeshStandardMaterial({ color: 0x16a34a, emissive: 0x22c55e, emissiveIntensity: 0.25 }) : customMat);
+        pack.castShadow = true;
+        modGrp.add(pack);
+      }
+      bodyTilt.add(modGrp);
     }
   }
 
@@ -743,7 +867,7 @@ export function buildCombat3DRobot(opts: {
   }
 
   // Bold 3D Primary Weapon Assembly mounted cleanly in front of ANY nose cone (-Z forward)
-  const hasWedgeNose = chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth';
+  const hasWedgeNose = chassisType === 'body_racing' || chassisType === 'body_lightweight' || chassisType === 'body_stealth' || chassisType === 'body_interceptor';
   const noseExtentZ = hasWedgeNose ? cl * 0.66 : cl * 0.52;
   const frontZ = -noseExtentZ - 0.18;
   if (opts.weaponType === 'piston_ram') {

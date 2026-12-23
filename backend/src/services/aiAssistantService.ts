@@ -8,6 +8,7 @@ import {
   resolveRobotAbility,
   resolveRobotWeapon,
   RobotDesign,
+  synthesizeLocalRobotBuild,
 } from '@doombot/shared';
 import { env } from '../config/env';
 
@@ -435,17 +436,19 @@ export async function generateAssistantAdvice(prompt: string, robot?: RobotDesig
   const safeRobotName = robot ? sanitizeText(robot.name, 60) : '';
   const lower = safePrompt.toLowerCase();
   const catalogIds = COMPONENT_CATALOG.map((c) => `${c.id}(${c.category})`).join(', ');
+  const chassisList = COMPONENT_CATALOG.filter((c) => c.category === 'body').map((c) => c.id).join('|');
   const sys = `You are DoomBot's Robotics Engineering AI. Design custom modular robots and Blockly combat/navigation strategies.
 Available catalog IDs: ${catalogIds}.
 Reply ONLY with valid JSON:
 {
   "reply": "concise 2-3 sentence engineering advice explaining why this build & code work",
   "tips": ["tip 1", "tip 2"],
-  "chassis": "body_basic|body_heavy|body_lightweight|body_racing|body_spider|body_stealth|body_juggernaut",
+  "chassis": "${chassisList}",
   "movementId": "valid movement id",
   "weaponId": "valid weapon id or empty string for navigation",
+  "secondaryWeaponId": "optional second weapon id or empty string",
   "sensorId": "valid sensor id",
-  "extraIds": ["valid additional id"],
+  "extraIds": ["up to 3 valid additional ids"],
   "tactic": {
     "movement": "chase|orbit_left|orbit_right|hold_center|retreat|patrol",
     "speed": 30-100,
@@ -470,6 +473,7 @@ Reply ONLY with valid JSON:
         chassis?: string;
         movementId?: string;
         weaponId?: string;
+        secondaryWeaponId?: string;
         sensorId?: string;
         extraIds?: string[];
         tactic?: {
@@ -486,6 +490,7 @@ Reply ONLY with valid JSON:
           chassis: parsed.chassis,
           movementId: parsed.movementId,
           weaponId: parsed.weaponId,
+          secondaryWeaponId: parsed.secondaryWeaponId,
           sensorId: parsed.sensorId,
           extraIds: parsed.extraIds,
           tactic: parsed.tactic,
@@ -577,48 +582,15 @@ Reply ONLY with valid JSON:
     };
   }
 
-  if (lower.includes('battle') || lower.includes('sumo') || lower.includes('combat') || lower.includes('fight')) {
-    const preset = buildBattlePreset();
-    return {
-      reply: 'For Battle Arena and Robot Sumo, prioritize mass, traction, and impact armor. I recommend the Titan Heavy Chassis paired with Armored Tank Treads, a Composite Ram Shield, and a Tactile Impact Bumper programmed to surge forward on contact.',
-      source: 'engineering-engine',
-      suggestedChassis: preset.chassis,
-      suggestedComponents: preset.components,
-      suggestedProgram: preset.program,
-      tips: [
-        'Tank Treads provide +28 Stability per side to resist ring-out pushes.',
-        'Use "Touch Activated" inside a Forever loop to detect enemy hull contact immediately.',
-      ],
-    };
-  }
-
-  if (lower.includes('speed') || lower.includes('fast') || lower.includes('race')) {
-    const preset = buildSpeedPreset();
-    return {
-      reply: 'For maximum velocity on the Speed Challenge, strip excess armor and deploy the Apex Aero Chassis with dual Brushless Servo Drives and a rear Gyroscopic Stabilizer.',
-      source: 'engineering-engine',
-      suggestedChassis: preset.chassis,
-      suggestedComponents: preset.components,
-      suggestedProgram: preset.program,
-      tips: [
-        'Keep total weight under 25kg to prevent acceleration drag.',
-        'Use Set Motor Speed = 100 at simulation start.',
-      ],
-    };
-  }
-
-  // Default: Maze / Obstacle Navigation
-  const preset = buildMazePreset();
+  // Smart 61-part deterministic blueprint synthesis fallback
+  const smart = synthesizeLocalRobotBuild(safePrompt);
   return {
-    reply: 'To navigate a maze or obstacle field reliably, use the Mk-I Standard Chassis with All-Terrain Wheels, a front HC-SR04 Ultrasonic Array (+175px range), and a LiPo 6S Power Pack. Program a Forever loop checking "Distance to Obstacle < 85" to pivot 90 degrees cleanly before impact.',
+    reply: smart.reply,
     source: 'engineering-engine',
-    suggestedChassis: preset.chassis,
-    suggestedComponents: preset.components,
-    suggestedProgram: preset.program,
-    tips: [
-      'Mount Ultrasonic sensors on the Front Mount slot for forward raycasting.',
-      'Pair Turn Right (90°) with a short 0.3s Wait so the robot clears walls without spinning in place.',
-    ],
+    suggestedChassis: smart.chassis,
+    suggestedComponents: smart.components,
+    suggestedProgram: smart.program,
+    tips: smart.tips,
   };
 }
 

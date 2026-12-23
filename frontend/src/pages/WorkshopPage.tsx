@@ -24,6 +24,7 @@ import {
   Power,
   Expand,
   Swords,
+  Sparkles,
 } from 'lucide-react';
 import {
   APPEARANCE_PRESETS,
@@ -45,6 +46,7 @@ import { Robot3DViewport } from '../components/Robot3DViewport';
 import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { AnimatedTabs, Button, StatBar } from '../components/ui/Primitives';
+import { AiRobotBuilderModal } from '../components/AiRobotBuilderModal';
 import { soundEngine } from '../utils/sound';
 
 const CATEGORY_TABS: { id: 'all' | ComponentCategory; label: string }[] = [
@@ -114,6 +116,7 @@ export const WorkshopPage: React.FC = () => {
   const [rightTab, setRightTab] = useState<'build' | 'style'>('build');
   const [category, setCategory] = useState<'all' | ComponentCategory>('all');
   const [search, setSearch] = useState('');
+  const [aiBuilderOpen, setAiBuilderOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [cameraView, setCameraView] = useState<'iso' | 'top' | 'front' | 'side'>('iso');
 
@@ -449,6 +452,14 @@ export const WorkshopPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setAiBuilderOpen(true)}
+            title="Generate a robot build with AI"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> <span className="hidden sm:inline">AI Build</span>
+          </Button>
           <Button variant="primary" size="sm" onClick={handleSave} disabled={saving}>
             <Save className="h-3.5 w-3.5" /> {saving ? 'Saving' : 'Save'}
           </Button>
@@ -988,6 +999,8 @@ export const WorkshopPage: React.FC = () => {
           </div>
         </aside>
       </div>
+
+      <AiRobotBuilderModal open={aiBuilderOpen} onClose={() => setAiBuilderOpen(false)} />
     </div>
   );
 };

@@ -416,16 +416,18 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       playerRobot.id,
       playerRobot.name,
       playerRobot.chassisType,
-      (playerRobot.components || []).map((c) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}`),
+      (playerRobot.components || []).map((c) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}:${c.colorOverride || ''}`),
       playerRobot.appearance,
+      playerRobot.stats,
     ]);
     const oppDesignKey = opponent?.design
       ? JSON.stringify([
           opponent.design.id,
           opponent.design.name,
           opponent.design.chassisType,
-          (opponent.design.components || []).map((c) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}`),
+          (opponent.design.components || []).map((c) => `${c.componentId}:${c.slotId}:${c.x}:${c.y}:${c.rotation}:${c.colorOverride || ''}`),
           opponent.design.appearance,
+          opponent.design.stats,
         ])
       : opponent?.name || '';
 
@@ -1011,12 +1013,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         batt: number,
         sensorRange: number,
         comps: { componentId: string }[],
+        chassisType: string,
         ability: AbilitySpec,
         weapon: WeaponSpec,
         secondaryWeapon: WeaponSpec | null,
         rig: Combat3DRig
       ): SimBot => {
-        const passives = resolveRobotPassives(comps as PlacedComponent[]);
+        const passives = resolveRobotPassives(comps as PlacedComponent[], chassisType);
         return {
         name,
         x,
@@ -1081,8 +1084,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       };
 
       const modeSpawns = getSpawnsForMode(mode);
-      const applyRange = (w: WeaponSpec, comps: { componentId: string }[]): WeaponSpec => {
-        const mult = resolveRobotPassives(comps as PlacedComponent[]).weaponRangeMult;
+      const applyRange = (w: WeaponSpec, comps: { componentId: string }[], cType: string): WeaponSpec => {
+        const mult = resolveRobotPassives(comps as PlacedComponent[], cType).weaponRangeMult;
         return mult !== 1.0 ? { ...w, rangePx: Math.round(w.rangePx * mult) } : w;
       };
       const p1 = makeSimBot(
@@ -1098,9 +1101,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         playerRobot.stats.batteryCapacity || 180,
         playerRobot.stats.sensorRange || 140,
         playerRobot.components || [],
+        playerRobot.chassisType,
         p1Ability,
-        applyRange(p1Weapon, playerRobot.components || []),
-        p1Loadout.secondary ? applyRange(p1Loadout.secondary, playerRobot.components || []) : null,
+        applyRange(p1Weapon, playerRobot.components || [], playerRobot.chassisType),
+        p1Loadout.secondary ? applyRange(p1Loadout.secondary, playerRobot.components || [], playerRobot.chassisType) : null,
         p1Rig
       );
 
@@ -1117,9 +1121,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         oppDesign?.stats.batteryCapacity ?? opponent?.batteryCapacity ?? 200,
         oppDesign?.stats.sensorRange ?? opponent?.sensorRange ?? 180,
         oppSpec.components || [],
+        oppSpec.chassisType,
         p2Ability,
-        applyRange(p2Weapon, oppSpec.components || []),
-        p2Loadout.secondary ? applyRange(p2Loadout.secondary, oppSpec.components || []) : null,
+        applyRange(p2Weapon, oppSpec.components || [], oppSpec.chassisType),
+        p2Loadout.secondary ? applyRange(p2Loadout.secondary, oppSpec.components || [], oppSpec.chassisType) : null,
         p2Rig
       );
 
