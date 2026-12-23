@@ -569,3 +569,22 @@ html.light ::-webkit-scrollbar-thumb:hover {
 .blocklyTreeLabel {
   font-family: var(--font-family-sans) !important;
 }
+
+/* Subtle dot-grid surface texture for partner logo tiles */
+.partner-dot-grid {
+  background-image: radial-gradient(currentColor 0.85px, transparent 0.85px);
+  background-size: 14px 14px;
+}
+
+@keyframes partnerBeamSpin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.partner-beam-rotor {
+  animation: partnerBeamSpin 6.5s linear infinite;
+}

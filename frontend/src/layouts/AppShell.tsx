@@ -8,6 +8,7 @@ import {
   Swords,
   Compass,
   Trophy,
+  Handshake,
   Settings,
   User,
   Search,
@@ -34,6 +35,7 @@ const MAIN_NAV = [
   { to: '/app/arena', label: 'Battle Arena', icon: Swords },
   { to: '/app/explore', label: 'Explore', icon: Compass },
   { to: '/app/leaderboard', label: 'Rankings', icon: Trophy },
+  { to: '/partners', label: 'Partners', icon: Handshake },
 ];
 
 const DOCK_NAV = [

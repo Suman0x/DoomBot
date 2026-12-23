@@ -352,7 +352,11 @@ export const BattleArenaPage: React.FC = () => {
   const [publicRooms, setPublicRooms] = useState<MpPublicRoomListing[]>([]);
   const [refreshingRooms, setRefreshingRooms] = useState(false);
   const [mpControlMode, setMpControlMode] = useState<'manual' | 'autonomous'>('manual');
+  const [mpLobbySection, setMpLobbySection] = useState<'quick' | 'host' | 'join'>('quick');
   const [mpChatInput, setMpChatInput] = useState('');
+  useEffect(() => {
+    if (searchingQueue) setMpLobbySection('quick');
+  }, [searchingQueue]);
   const [copied, setCopied] = useState(false);
 
   const isFightActive =
@@ -1973,531 +1977,602 @@ export const BattleArenaPage: React.FC = () => {
           )}
         </div>
       ) : (
-        /* 3D MULTIPLAYER SOCKET.IO ARENA */
-        <div className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 relative' : 'flex-1 p-4 md:p-6 max-w-6xl mx-auto w-full flex flex-col gap-4 min-h-0 overflow-y-auto no-scrollbar'}>
+        /* 3D MULTIPLAYER ARENA */
+        <motion.div
+          key="mp-tab"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className={
+            inCombatFullscreen
+              ? 'flex-1 flex flex-col min-h-0 relative'
+              : 'flex-1 px-2 py-2 md:px-4 md:py-3 max-w-[1240px] mx-auto w-full flex flex-col gap-3 min-h-0 overflow-y-auto no-scrollbar'
+          }
+        >
           {!roomState ? (
-            <div className="space-y-4">
-              {/* Ranked PvP Command Strip — solid surface, zero gradients */}
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <Panel className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="h-11 w-11 shrink-0 rounded-xl bg-[#648CFF]/12 border border-[#648CFF]/30 flex items-center justify-center text-[#648CFF] light:bg-[#DBEAFE] light:border-[#93C5FD] light:text-[#1D4ED8]">
-                      <Swords className="h-5 w-5" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <h2 className="font-display font-bold text-base tracking-tight text-[var(--text-primary)]">
-                          Ranked PvP
-                        </h2>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[11px] font-mono-tech font-semibold text-[var(--tone-lime)]">
-                          <Trophy className="h-3 w-3" />
-                          {user?.elo ?? 1000} ELO
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-1 text-xs text-[var(--text-secondary)]">
-                        <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-                        <span className="truncate">{activeRobot?.name || 'No robot selected'}</span>
-                        <span className="text-[var(--border-strong)]">•</span>
-                        <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px]">
-                          {mpStatus === 'connected' ? (
-                            <>
-                              <span className="h-2 w-2 rounded-full bg-[#4ADE80]" />
-                              <span className="text-[var(--tone-lime)]">
-                                Online{mpLatencyMs !== null ? ` · ${mpLatencyMs}ms` : ''}
-                              </span>
-                            </>
-                          ) : mpStatus === 'connecting' ? (
-                            <>
-                              <Loader2 className="h-3 w-3 animate-spin text-[var(--tone-amber)]" />
-                              <span className="text-[var(--tone-amber)]">Connecting</span>
-                            </>
-                          ) : (
-                            <>
-                              <WifiOff className="h-3 w-3 text-[var(--tone-red)]" />
-                              <span className="text-[var(--tone-red)]">Offline</span>
-                            </>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+            <div className="space-y-3">
+              {/* Compact Dashboard-Style Header Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+                <div className="flex items-center gap-3 min-w-0">
+                  <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-[var(--text-primary)] leading-none">
+                    Multiplayer
+                  </h1>
+                  <span className="h-6 px-2.5 rounded-full bg-[var(--bg-panel)] border border-[var(--border-strong)] inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-medium text-[var(--text-primary)] tabular-nums">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        mpStatus === 'connected'
+                          ? 'bg-[#4ADE80]'
+                          : mpStatus === 'connecting'
+                            ? 'bg-[#FBBF24] animate-pulse'
+                            : 'bg-[#F87171]'
+                      }`}
+                    />
+                    {mpStatus === 'connected'
+                      ? `Online${mpLatencyMs !== null ? ` · ${mpLatencyMs}ms` : ''}`
+                      : mpStatus === 'connecting'
+                        ? 'Connecting'
+                        : 'Offline'}
+                  </span>
+                </div>
 
-                  {/* Segmented Control Mode Toggle */}
-                  <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] shrink-0">
+                {/* High-Contrast Control Toggle */}
+                <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--bg-panel)] border border-[var(--border-strong)] shrink-0">
+                  {(
+                    [
+                      { id: 'manual', label: '3D Pilot', icon: Gamepad2 },
+                      { id: 'autonomous', label: 'Auto Logic', icon: Cpu },
+                    ] as const
+                  ).map((opt) => {
+                    const active = mpControlMode === opt.id;
+                    const Icon = opt.icon;
+                    return (
+                      <motion.button
+                        key={opt.id}
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => setMpControlMode(opt.id)}
+                        className={`relative h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          active
+                            ? 'text-[var(--pill-active-fg)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="mpControlPill"
+                            transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                            className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)]"
+                          />
+                        )}
+                        <Icon className="relative z-10 h-3.5 w-3.5" />
+                        <span className="relative z-10">{opt.label}</span>
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <AnimatePresence>
+                {mpStatus === 'error' && mpStatusDetail && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Panel className="px-3.5 py-2.5 border-[var(--border-strong)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] flex items-center gap-2">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{mpStatusDetail}</span>
+                    </Panel>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Dashboard-Inspired Compact Bento Grid */}
+              <div className="grid lg:grid-cols-12 gap-3.5 items-stretch">
+                {/* LEFT COLUMN: Active Rig + High-Contrast Mode Selector */}
+                <Panel className="lg:col-span-5 p-3.5 flex flex-col gap-3 bg-[var(--bg-panel)] border-[var(--border-strong)]">
+                  {/* Compact Active Robot Summary (mirrors Dashboard card) */}
+                  {(() => {
+                    const activeWeapon = activeRobot
+                      ? resolveRobotWeapon(activeRobot.chassisType, activeRobot.components)
+                      : null;
+                    const activeAbility = activeRobot
+                      ? resolveRobotAbility(activeRobot.chassisType, activeRobot.components)
+                      : null;
+                    return (
+                      <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="h-11 w-11 rounded-xl bg-[var(--bg-panel)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+                            {activeRobot ? (
+                              <RobotPreviewSvg
+                                chassisType={activeRobot.chassisType}
+                                components={activeRobot.components}
+                                appearance={activeRobot.appearance}
+                                size={36}
+                              />
+                            ) : (
+                              <Bot className="h-5 w-5 text-[var(--text-secondary)]" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display font-semibold text-sm text-[var(--text-primary)] truncate leading-tight">
+                              {activeRobot?.name || 'No robot selected'}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                              {activeWeapon && activeAbility
+                                ? `${activeWeapon.label} · ${activeAbility.label}`
+                                : 'Select a rig from the top bar'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="font-display text-sm font-bold text-[var(--text-primary)] tabular-nums leading-none">
+                            {user?.elo ?? 1000}
+                          </div>
+                          <div className="font-mono-tech text-[10px] text-[var(--text-secondary)] mt-0.5">
+                            ELO
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Stacked High-Contrast Mode Cards (mirrors Dashboard hero inverted card) */}
+                  <div className="space-y-2 flex-1 flex flex-col justify-center">
                     {(
                       [
-                        { id: 'manual', label: '3D Pilot', icon: Gamepad2, accent: 'text-[#648CFF] light:text-[#1D4ED8]' },
-                        { id: 'autonomous', label: 'Auto Logic', icon: Cpu, accent: 'text-[#6CE99E] light:text-[#15803D]' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = mpControlMode === opt.id;
-                      const Icon = opt.icon;
+                        {
+                          id: 'quick' as const,
+                          title: 'Quick Match',
+                          subtitle: searchingQueue ? `Searching · ${mpSearchSec}s` : 'Rated 1v1 matchmaking',
+                          tag: 'RANKED',
+                          icon: searchingQueue ? Loader2 : Radio,
+                        },
+                        {
+                          id: 'host' as const,
+                          title: 'Host Room',
+                          subtitle: 'Custom arena & shareable code',
+                          tag: 'CUSTOM',
+                          icon: PlusCircle,
+                        },
+                        {
+                          id: 'join' as const,
+                          title: 'Join Code',
+                          subtitle: 'Enter code to play or watch',
+                          tag: 'CODE',
+                          icon: Hash,
+                        },
+                      ]
+                    ).map((item) => {
+                      const selected = mpLobbySection === item.id;
+                      const Icon = item.icon;
+                      const spinIcon = item.id === 'quick' && searchingQueue;
                       return (
-                        <button
-                          key={opt.id}
+                        <motion.button
+                          key={item.id}
                           type="button"
-                          onClick={() => setMpControlMode(opt.id)}
-                          className={`relative h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                            active
-                              ? 'text-[var(--text-primary)]'
-                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          whileHover={{ y: -1 }}
+                          whileTap={{ scale: 0.985 }}
+                          onClick={() => setMpLobbySection(item.id)}
+                          className={`group relative w-full text-left rounded-2xl p-3 cursor-pointer overflow-hidden border transition-colors ${
+                            selected
+                              ? 'border-transparent'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
                           }`}
                         >
-                          {active && (
+                          {selected && (
                             <motion.span
-                              layoutId="mpControlPill"
-                              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                              className="absolute inset-0 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)]"
+                              layoutId="mpSectionActiveCard"
+                              transition={{ type: 'spring', stiffness: 460, damping: 35 }}
+                              className="absolute inset-0 rounded-2xl bg-[var(--pill-active-bg)] shadow-sm"
                             />
                           )}
-                          <Icon className={`relative z-10 h-3.5 w-3.5 ${active ? opt.accent : ''}`} />
-                          <span className="relative z-10">{opt.label}</span>
-                        </button>
+
+                          <div className="relative z-10 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`h-9 w-9 shrink-0 rounded-xl flex items-center justify-center border transition-colors ${
+                                  selected
+                                    ? 'bg-[var(--pill-active-fg)]/10 border-[var(--pill-active-fg)]/15 text-[var(--pill-active-fg)]'
+                                    : 'bg-[var(--bg-panel)] border-[var(--border-strong)] text-[var(--text-primary)]'
+                                }`}
+                              >
+                                <Icon className={`h-4 w-4 ${spinIcon ? 'animate-spin' : ''}`} strokeWidth={2} />
+                              </div>
+                              <div className="min-w-0">
+                                <div
+                                  className={`font-display font-semibold text-[13.5px] leading-tight transition-colors ${
+                                    selected ? 'text-[var(--pill-active-fg)]' : 'text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {item.title}
+                                </div>
+                                <div
+                                  className={`text-[11px] truncate mt-0.5 tabular-nums transition-colors ${
+                                    selected ? 'text-[var(--pill-active-fg)]/70' : 'text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {item.subtitle}
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`shrink-0 h-6 px-2 rounded-full font-mono-tech text-[10px] font-semibold inline-flex items-center transition-colors ${
+                                selected
+                                  ? 'bg-[var(--pill-active-fg)] text-[var(--pill-active-bg)]'
+                                  : 'bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {item.tag}
+                            </span>
+                          </div>
+                        </motion.button>
                       );
                     })}
                   </div>
                 </Panel>
-              </motion.div>
 
-              {mpStatus === 'error' && mpStatusDetail && (
-                <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
-                  <Panel className="p-3 border-[#ED6A60]/40 bg-[#261414] light:bg-[#FEE2E2] light:border-[#FCA5A5] text-xs text-[#F08078] light:text-[#991B1B] flex items-center gap-2.5">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    <span>{mpStatusDetail}</span>
-                  </Panel>
-                </motion.div>
-              )}
-
-              {/* Three Action Cards */}
-              <div className="grid md:grid-cols-3 gap-4 items-stretch">
-                {/* 1. Quick Match Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-                  whileHover={{ y: -3 }}
-                  className="flex"
-                >
-                  <Panel
-                    className={`w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-panel)] transition-colors duration-200 ${
-                      searchingQueue
-                        ? 'border-[#648CFF]/70 ring-1 ring-[#648CFF]/30'
-                        : 'border-[var(--border-subtle)] hover:border-[#648CFF]/50'
-                    }`}
-                  >
-                    <div className="h-[3px] w-full bg-[#3B82F6] shrink-0" />
-                    <div className="p-5 flex-1 flex flex-col justify-between gap-5">
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 shrink-0 rounded-xl bg-[#3B82F6]/12 border border-[#3B82F6]/30 flex items-center justify-center text-[#648CFF] light:bg-[#DBEAFE] light:border-[#93C5FD] light:text-[#1D4ED8]">
-                              {searchingQueue ? (
-                                <Loader2 className="h-4.5 w-4.5 animate-spin" />
-                              ) : (
-                                <Radio className="h-4.5 w-4.5" />
-                              )}
-                            </div>
+                {/* RIGHT COLUMN: Focused Action Card + Open Lobbies */}
+                <div className="lg:col-span-7 flex flex-col gap-3.5">
+                  {/* Top Right: Active Mode Workspace */}
+                  <Panel className="bg-[var(--bg-panel)] border-[var(--border-strong)] overflow-hidden">
+                    <AnimatePresence mode="wait" initial={false}>
+                      {mpLobbySection === 'quick' && (
+                        <motion.div
+                          key="section-quick"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                          className="p-4 space-y-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-3">
                             <div>
-                              <h3 className="font-display font-bold text-[15px] leading-tight text-[var(--text-primary)]">
+                              <h2 className="font-display text-base font-semibold text-[var(--text-primary)] leading-tight">
                                 Quick Match
-                              </h3>
+                              </h2>
                               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                Paired by rating
+                                Match with a similar-rated opponent in 1v1.
                               </p>
                             </div>
+                            <span className="h-6 px-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono-tech text-[10px] font-medium text-[var(--text-primary)] inline-flex items-center shrink-0">
+                              1v1 · RATED
+                            </span>
                           </div>
-                          <span className="px-2 py-0.5 rounded-md bg-[#3B82F6]/12 border border-[#3B82F6]/30 text-[10px] font-mono-tech font-semibold tracking-wider text-[#648CFF] light:bg-[#DBEAFE] light:text-[#1D4ED8]">
-                            RANKED
-                          </span>
-                        </div>
 
-                        <div className="space-y-1.5">
-                          <label className="text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
-                            Mode
-                          </label>
-                          <select
-                            value={mpQueueMode}
-                            disabled={searchingQueue}
-                            onChange={(e) => setMpQueueMode(e.target.value as BattleMode | 'any')}
-                            className="w-full h-9 px-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#648CFF] disabled:opacity-50 cursor-pointer transition-colors"
-                          >
-                            <option value="any">Any Mode</option>
-                            {BATTLE_MODES.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                          <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-end">
+                            <div className="space-y-1">
+                              <label className="block text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
+                                Queue Mode
+                              </label>
+                              <select
+                                value={mpQueueMode}
+                                disabled={searchingQueue}
+                                onChange={(e) => setMpQueueMode(e.target.value as BattleMode | 'any')}
+                                className="w-full h-9 px-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-45 cursor-pointer transition-colors"
+                              >
+                                <option value="any">Any Mode</option>
+                                {BATTLE_MODES.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
 
-                        <AnimatePresence mode="wait">
-                          {searchingQueue ? (
-                            <motion.div
-                              key="searching"
-                              initial={{ opacity: 0, y: 6 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -6 }}
-                              transition={{ duration: 0.18 }}
-                              className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[#648CFF]/35 flex items-center gap-3"
+                            <Button
+                              variant={searchingQueue ? 'secondary' : 'primary'}
+                              size="md"
+                              onClick={toggleQuickMatch}
+                              className="h-9 px-5 rounded-full w-full sm:w-auto"
                             >
-                              <div className="relative h-9 w-9 shrink-0 flex items-center justify-center rounded-lg bg-[#3B82F6]/15 border border-[#3B82F6]/40">
-                                <Search className="h-4 w-4 text-[#648CFF]" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-[var(--text-primary)]">
-                                  Searching queue
-                                </div>
-                                <div className="font-mono-tech text-[11px] text-[var(--tone-blue)] tabular-nums">
+                              {searchingQueue ? (
+                                <>
+                                  <X className="h-3.5 w-3.5" /> Cancel
+                                </>
+                              ) : (
+                                <>
+                                  Find Match <ArrowRight className="h-3.5 w-3.5" />
+                                </>
+                              )}
+                            </Button>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+                            {searchingQueue ? (
+                              <div className="flex items-center gap-2.5 text-[var(--text-primary)] font-medium">
+                                <span className="relative h-4 w-4 flex items-center justify-center">
+                                  <span className="absolute inset-0 rounded-full border border-[var(--text-primary)]/50 animate-ping" />
+                                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-primary)]" />
+                                </span>
+                                <span>Searching queue...</span>
+                                <span className="font-mono-tech text-[var(--text-secondary)] tabular-nums">
                                   {mpSearchSec}s{mpQueueSize !== null ? ` · ${mpQueueSize} waiting` : ''}
-                                </div>
+                                </span>
                               </div>
-                            </motion.div>
-                          ) : (
-                            <motion.div
-                              key="idle"
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              exit={{ opacity: 0 }}
-                              className="grid grid-cols-2 gap-2"
-                            >
-                              <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-2">
-                                <div className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">
-                                  Format
-                                </div>
-                                <div className="text-xs font-semibold text-[var(--text-primary)] mt-0.5">
-                                  1v1 Duel
-                                </div>
-                              </div>
-                              <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-2">
-                                <div className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">
-                                  Stakes
-                                </div>
-                                <div className="text-xs font-semibold text-[var(--tone-blue)] mt-0.5">
-                                  ELO Rated
-                                </div>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
+                            ) : (
+                              <>
+                                <span>Updates your rating after every match.</span>
+                                <span className="font-mono-tech text-[10px] text-[var(--text-primary)]">
+                                  ELO {user?.elo ?? 1000}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
 
-                      <Button
-                        variant={searchingQueue ? 'danger' : 'primary'}
-                        size="md"
-                        onClick={toggleQuickMatch}
-                        className="w-full h-10 rounded-xl"
-                      >
-                        {searchingQueue ? (
-                          <>
-                            <X className="h-4 w-4" /> Cancel Search
-                          </>
-                        ) : (
-                          <>
-                            Find Match <ArrowRight className="h-4 w-4" />
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  </Panel>
-                </motion.div>
-
-                {/* 2. Host Room Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
-                  whileHover={{ y: -3 }}
-                  className="flex"
-                >
-                  <Panel className="w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-panel)] border-[var(--border-subtle)] hover:border-[#22C55E]/50 transition-colors duration-200">
-                    <div className="h-[3px] w-full bg-[#22C55E] shrink-0" />
-                    <div className="p-5 flex-1 flex flex-col justify-between gap-5">
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 shrink-0 rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/30 flex items-center justify-center text-[#6CE99E] light:bg-[#DCFCE7] light:border-[#86EFAC] light:text-[#15803D]">
-                              <PlusCircle className="h-4.5 w-4.5" />
-                            </div>
+                      {mpLobbySection === 'host' && (
+                        <motion.div
+                          key="section-host"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                          className="p-4 space-y-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-3">
                             <div>
-                              <h3 className="font-display font-bold text-[15px] leading-tight text-[var(--text-primary)]">
+                              <h2 className="font-display text-base font-semibold text-[var(--text-primary)] leading-tight">
                                 Host Room
-                              </h3>
+                              </h2>
                               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                Custom lobby & code
+                                Launch a room with custom rules and invite code.
                               </p>
                             </div>
+                            <span className="h-6 px-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono-tech text-[10px] font-medium text-[var(--text-primary)] inline-flex items-center shrink-0">
+                              PRIVATE / LIVE
+                            </span>
                           </div>
-                          <span className="px-2 py-0.5 rounded-md bg-[#22C55E]/12 border border-[#22C55E]/30 text-[10px] font-mono-tech font-semibold tracking-wider text-[#6CE99E] light:bg-[#DCFCE7] light:text-[#15803D]">
-                            CUSTOM
-                          </span>
-                        </div>
 
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <div className="space-y-1.5">
-                            <label className="text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
-                              Mode
-                            </label>
-                            <select
-                              value={mode}
-                              onChange={(e) => setMode(e.target.value as BattleMode)}
-                              className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#22C55E] cursor-pointer transition-colors"
-                            >
-                              {BATTLE_MODES.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
-                              Layout
-                            </label>
-                            <select
-                              value={arenaLayout}
-                              disabled={mode === 'sumo'}
-                              onChange={(e) => setArenaLayout(e.target.value as ArenaLayoutPreset)}
-                              className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#22C55E] disabled:opacity-45 cursor-pointer transition-colors"
-                            >
-                              {ARENA_LAYOUT_PRESETS.map((ly) => (
-                                <option key={ly.id} value={ly.id}>
-                                  {ly.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
-                            Arena
-                          </label>
-                          <select
-                            value={arenaTheme}
-                            onChange={(e) => setArenaTheme(e.target.value as ArenaEnvironmentId)}
-                            className="w-full h-9 px-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#22C55E] cursor-pointer transition-colors"
-                          >
-                            {ARENA_ENVIRONMENTS.map((envItem) => (
-                              <option key={envItem.id} value={envItem.id}>
-                                {envItem.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <Button
-                        variant="secondary"
-                        size="md"
-                        onClick={createMpRoom}
-                        className="w-full h-10 rounded-xl border-[#22C55E]/35 text-[var(--text-primary)] hover:border-[#22C55E]/70 hover:bg-[#22C55E]/10"
-                      >
-                        <PlusCircle className="h-4 w-4 text-[#6CE99E] light:text-[#15803D]" /> Create Room
-                      </Button>
-                    </div>
-                  </Panel>
-                </motion.div>
-
-                {/* 3. Join or Spectate Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                  whileHover={{ y: -3 }}
-                  className="flex"
-                >
-                  <Panel className="w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-panel)] border-[var(--border-subtle)] hover:border-[#F59E0B]/50 transition-colors duration-200">
-                    <div className="h-[3px] w-full bg-[#F59E0B] shrink-0" />
-                    <div className="p-5 flex-1 flex flex-col justify-between gap-5">
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 shrink-0 rounded-xl bg-[#F59E0B]/12 border border-[#F59E0B]/30 flex items-center justify-center text-[#FBBF24] light:bg-[#FEF3C7] light:border-[#FCD34D] light:text-[#B45309]">
-                              <Users className="h-4.5 w-4.5" />
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div className="space-y-1">
+                              <label className="block text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
+                                Mode
+                              </label>
+                              <select
+                                value={mode}
+                                onChange={(e) => setMode(e.target.value as BattleMode)}
+                                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] cursor-pointer transition-colors"
+                              >
+                                {BATTLE_MODES.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
+
+                            <div className="space-y-1">
+                              <label className="block text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
+                                Layout
+                              </label>
+                              <select
+                                value={arenaLayout}
+                                disabled={mode === 'sumo'}
+                                onChange={(e) => setArenaLayout(e.target.value as ArenaLayoutPreset)}
+                                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-45 cursor-pointer transition-colors"
+                              >
+                                {ARENA_LAYOUT_PRESETS.map((ly) => (
+                                  <option key={ly.id} value={ly.id}>
+                                    {ly.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="block text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
+                                Arena
+                              </label>
+                              <select
+                                value={arenaTheme}
+                                onChange={(e) => setArenaTheme(e.target.value as ArenaEnvironmentId)}
+                                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] cursor-pointer transition-colors"
+                              >
+                                {ARENA_ENVIRONMENTS.map((envItem) => (
+                                  <option key={envItem.id} value={envItem.id}>
+                                    {envItem.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] text-[var(--text-secondary)]">
+                              Spectators can watch live anytime.
+                            </span>
+                            <Button
+                              variant="primary"
+                              size="md"
+                              onClick={createMpRoom}
+                              className="h-9 px-5 rounded-full"
+                            >
+                              <PlusCircle className="h-3.5 w-3.5" /> Create Room
+                            </Button>
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {mpLobbySection === 'join' && (
+                        <motion.div
+                          key="section-join"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                          className="p-4 space-y-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-3">
                             <div>
-                              <h3 className="font-display font-bold text-[15px] leading-tight text-[var(--text-primary)]">
-                                Join or Spectate
-                              </h3>
+                              <h2 className="font-display text-base font-semibold text-[var(--text-primary)] leading-tight">
+                                Join Code
+                              </h2>
                               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                Play or watch by code
+                                Enter a 6-character code to duel or spectate.
                               </p>
                             </div>
+                            <span className="h-6 px-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono-tech text-[10px] font-medium text-[var(--text-primary)] inline-flex items-center shrink-0">
+                              DIRECT
+                            </span>
                           </div>
-                          <span className="px-2 py-0.5 rounded-md bg-[#F59E0B]/12 border border-[#F59E0B]/30 text-[10px] font-mono-tech font-semibold tracking-wider text-[#FBBF24] light:bg-[#FEF3C7] light:text-[#B45309]">
-                            CODE
-                          </span>
-                        </div>
 
-                        <div className="space-y-1.5">
-                          <label className="text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
-                            Room Code
-                          </label>
-                          <div className="relative">
-                            <Hash className="h-3.5 w-3.5 text-[var(--text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              value={roomCodeInput}
-                              onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && roomCodeInput.trim().length > 0) {
-                                  joinMpRoom();
-                                }
-                              }}
-                              placeholder="A4F92C"
-                              maxLength={8}
-                              className="w-full h-10 pl-8 pr-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm font-mono-tech font-semibold uppercase tracking-[0.18em] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[#F59E0B] transition-colors"
-                            />
+                          <div className="grid sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
+                            <div className="space-y-1">
+                              <label className="block text-[10px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)]">
+                                Room Code
+                              </label>
+                              <div className="relative">
+                                <Hash className="h-3.5 w-3.5 text-[var(--text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  value={roomCodeInput}
+                                  onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && roomCodeInput.trim().length > 0) {
+                                      joinMpRoom();
+                                    }
+                                  }}
+                                  placeholder="A4F92C"
+                                  maxLength={8}
+                                  className="w-full h-9 pl-8 pr-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-mono-tech font-semibold uppercase tracking-[0.18em] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)] transition-colors"
+                                />
+                              </div>
+                            </div>
+
+                            <Button
+                              variant="primary"
+                              size="md"
+                              onClick={() => joinMpRoom()}
+                              className="h-9 px-5 rounded-full"
+                            >
+                              <LogIn className="h-3.5 w-3.5" /> Join
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="md"
+                              onClick={() => spectateMpRoom()}
+                              className="h-9 px-4 rounded-full border-[var(--border-strong)]"
+                            >
+                              <Eye className="h-3.5 w-3.5" /> Watch
+                            </Button>
                           </div>
-                        </div>
 
-                        <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-2.5 flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
-                          <Eye className="h-3.5 w-3.5 shrink-0 text-[#FBBF24] light:text-[#B45309]" />
-                          <span>Spectators can join any active room live.</span>
-                        </div>
-                      </div>
-
-                      <div className="flex gap-2">
-                        <Button
-                          variant={roomCodeInput.trim().length > 0 ? 'primary' : 'secondary'}
-                          size="md"
-                          onClick={() => joinMpRoom()}
-                          className="flex-1 h-10 rounded-xl"
-                        >
-                          <LogIn className="h-4 w-4" /> Join
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="md"
-                          onClick={() => spectateMpRoom()}
-                          className="h-10 px-4 rounded-xl"
-                        >
-                          <Eye className="h-4 w-4" /> Watch
-                        </Button>
-                      </div>
-                    </div>
+                          <div className="pt-2.5 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+                            Press <Kbd className="mx-0.5">Enter</Kbd> after typing a room code to join immediately.
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </Panel>
-                </motion.div>
-              </div>
 
-              {/* Open Lobbies Card */}
-              <motion.div
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, delay: 0.19, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <Panel className="p-4 sm:p-5 space-y-4 bg-[var(--bg-panel)] border-[var(--border-subtle)]">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-8 w-8 rounded-lg bg-[#38BDF8]/12 border border-[#38BDF8]/30 flex items-center justify-center text-[#38BDF8] light:bg-[#E0F2FE] light:border-[#7DD3FC] light:text-[#0369A1]">
-                        <Globe className="h-4 w-4" />
-                      </div>
+                  {/* Bottom Right: Compact Open Lobbies (mirrors Dashboard Top Engineers card) */}
+                  <Panel className="p-4 flex-1 flex flex-col gap-3 bg-[var(--bg-panel)] border-[var(--border-strong)]">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <h4 className="font-display font-bold text-sm text-[var(--text-primary)]">
+                        <h3 className="font-display text-sm font-semibold text-[var(--text-primary)] leading-tight">
                           Open Lobbies
-                        </h4>
-                        <span className="h-5 min-w-[20px] px-1.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] inline-flex items-center justify-center font-mono-tech text-[11px] font-semibold text-[var(--text-secondary)]">
+                        </h3>
+                        <span className="h-5 min-w-[20px] px-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] inline-flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
                           {publicRooms.length}
                         </span>
                       </div>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => void refreshPublicRooms()}
+                        disabled={refreshingRooms || mpStatus !== 'connected'}
+                        className="h-7 px-3 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--pill-active-bg)] hover:text-[var(--pill-active-fg)] text-[11px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${refreshingRooms ? 'animate-spin' : ''}`} />
+                        Refresh
+                      </motion.button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void refreshPublicRooms()}
-                      disabled={refreshingRooms || mpStatus !== 'connected'}
-                      className="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${refreshingRooms ? 'animate-spin' : ''}`} />
-                      Refresh
-                    </button>
-                  </div>
-
-                  {publicRooms.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-main)] py-8 px-4 flex flex-col items-center justify-center text-center gap-2">
-                      <div className="h-10 w-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]">
-                        <Radar className="h-4.5 w-4.5" />
+                    {publicRooms.length === 0 ? (
+                      <div className="flex-1 min-h-[84px] rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/60 px-4 py-4 flex items-center justify-center gap-2.5 text-center">
+                        <Radar className="h-4 w-4 text-[var(--text-secondary)] shrink-0" />
+                        <span className="text-xs text-[var(--text-secondary)]">
+                          No open lobbies — host a room or start Quick Match.
+                        </span>
                       </div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">
-                        No open lobbies
-                      </div>
-                      <div className="text-[11px] text-[var(--text-secondary)]">
-                        Create a room or start Quick Match to get a game going.
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      <AnimatePresence>
-                        {publicRooms.map((rm) => {
-                          const isLive = rm.status === 'running';
-                          return (
-                            <motion.div
-                              key={rm.roomId}
-                              layout
-                              initial={{ opacity: 0, y: 8 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.96 }}
-                              whileHover={{ y: -2 }}
-                              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-                              className="p-3.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3 transition-colors"
-                            >
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono-tech font-bold text-xs tracking-wider text-[var(--text-primary)]">
-                                    {rm.roomId}
-                                  </span>
+                    ) : (
+                      <div className="space-y-2 overflow-y-auto pr-0.5 max-h-[210px]">
+                        <AnimatePresence>
+                          {publicRooms.map((rm) => {
+                            const isLive = rm.status === 'running';
+                            return (
+                              <motion.div
+                                key={rm.roomId}
+                                layout
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.98 }}
+                                className="px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3 transition-colors"
+                              >
+                                <div className="min-w-0 flex items-center gap-2.5">
                                   <span
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono-tech font-semibold ${
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono-tech font-semibold shrink-0 ${
                                       isLive
-                                        ? 'bg-[#22C55E]/15 text-[#6CE99E] border border-[#22C55E]/30 light:bg-[#DCFCE7] light:text-[#15803D]'
-                                        : 'bg-[#3B82F6]/15 text-[#648CFF] border border-[#3B82F6]/30 light:bg-[#DBEAFE] light:text-[#1D4ED8]'
+                                        ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)]'
+                                        : 'bg-[var(--bg-panel)] text-[var(--text-primary)] border border-[var(--border-strong)]'
                                     }`}
                                   >
-                                    <span className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-[#4ADE80]' : 'bg-[#648CFF]'}`} />
                                     {isLive ? 'LIVE' : 'OPEN'}
                                   </span>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono-tech font-semibold text-xs text-[var(--text-primary)] tracking-wider">
+                                        {rm.roomId}
+                                      </span>
+                                      <span className="text-[11px] text-[var(--text-secondary)] truncate">
+                                        {rm.hostUsername} · {rm.mode.replace(/_/g, ' ')}
+                                      </span>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                                  {rm.hostUsername} · {rm.mode.replace(/_/g, ' ')}
-                                </div>
-                                <div className="flex items-center gap-2.5 text-[10px] font-mono-tech text-[var(--text-secondary)]">
-                                  <span className="inline-flex items-center gap-1">
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-[11px] font-mono-tech text-[var(--text-secondary)] inline-flex items-center gap-1 tabular-nums">
                                     <Users className="h-3 w-3" /> {rm.playerCount}/2
                                   </span>
                                   {rm.spectatorCount > 0 && (
-                                    <span className="inline-flex items-center gap-1">
+                                    <span className="text-[11px] font-mono-tech text-[var(--text-secondary)] inline-flex items-center gap-1 tabular-nums">
                                       <Eye className="h-3 w-3" /> {rm.spectatorCount}
                                     </span>
                                   )}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {rm.status === 'lobby' && rm.playerCount < 2 && (
-                                  <Button variant="primary" size="sm" onClick={() => joinMpRoom(rm.roomId)} className="rounded-lg">
-                                    Join
+                                  {rm.status === 'lobby' && rm.playerCount < 2 && (
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      onClick={() => joinMpRoom(rm.roomId)}
+                                      className="h-7 px-3 rounded-full"
+                                    >
+                                      Join
+                                    </Button>
+                                  )}
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => spectateMpRoom(rm.roomId)}
+                                    title="Watch live"
+                                    className="h-7 px-2.5 rounded-full border-[var(--border-strong)]"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
                                   </Button>
-                                )}
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() => spectateMpRoom(rm.roomId)}
-                                  title="Watch live"
-                                  className="rounded-lg px-2.5"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
-                            </motion.div>
-                          );
-                        })}
-                      </AnimatePresence>
-                    </div>
-                  )}
-                </Panel>
-              </motion.div>
+                                </div>
+                              </motion.div>
+                            );
+                          })}
+                        </AnimatePresence>
+                      </div>
+                    )}
+                  </Panel>
+                </div>
+              </div>
             </div>
           ) : (
             <Panel className={inCombatFullscreen ? 'flex-1 flex flex-col min-h-0 p-0 border-0 rounded-none bg-[#08080A] relative' : 'p-3.5 flex-1 flex flex-col gap-3 min-h-0'}>
@@ -3162,7 +3237,7 @@ export const BattleArenaPage: React.FC = () => {
               </div>
             </Panel>
           )}
-        </div>
+        </motion.div>
       )}
 
       {/* Gauntlet Mid-Run Buff Picker */}

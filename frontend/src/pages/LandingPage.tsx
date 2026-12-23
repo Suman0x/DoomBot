@@ -33,6 +33,7 @@ import {
 } from '@doombot/shared';
 import { DoomBotEmblem, DoomBotStencilText } from '../components/DoomBotWordmark';
 import { LandingFeatureCard } from '../components/LandingFeatureCard';
+import { LandingFooter } from '../components/LandingFooter';
 import type { CombatMoveTrigger } from '../components/IsometricBattleDiorama';
 
 const IsometricBattleDiorama = React.lazy(() =>
@@ -538,22 +539,30 @@ export const LandingPage: React.FC = () => {
 
               {/* Top-right Auth Links + Theme Toggle + Magnetic Chamfered CTA Button (#9) */}
               <div className="flex items-center gap-4 sm:gap-6">
-                {!user && (
-                  <nav className="hidden sm:flex items-center gap-6">
-                    <Link
-                      to="/login"
-                      className="text-[15px] font-medium text-white hover:text-[#648CFF] hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3 rounded"
-                    >
-                      Log in
-                    </Link>
-                    <Link
-                      to="/register"
-                      className="text-[15px] font-medium text-white hover:text-[#648CFF] hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3 rounded"
-                    >
-                      Sign up
-                    </Link>
-                  </nav>
-                )}
+                <nav className="hidden sm:flex items-center gap-6">
+                  <Link
+                    to="/partners"
+                    className="text-[15px] font-medium text-white hover:text-[#648CFF] hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3 rounded"
+                  >
+                    Partners
+                  </Link>
+                  {!user && (
+                    <>
+                      <Link
+                        to="/login"
+                        className="text-[15px] font-medium text-white hover:text-[#648CFF] hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3 rounded"
+                      >
+                        Log in
+                      </Link>
+                      <Link
+                        to="/register"
+                        className="text-[15px] font-medium text-white hover:text-[#648CFF] hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#648CFF] focus-visible:outline-offset-3 rounded"
+                      >
+                        Sign up
+                      </Link>
+                    </>
+                  )}
+                </nav>
 
                 <button
                   type="button"
@@ -609,6 +618,13 @@ export const LandingPage: React.FC = () => {
                       {item.label}
                     </motion.button>
                   ))}
+                  <Link
+                    to="/partners"
+                    onClick={() => setMenuOpen(false)}
+                    className="text-left px-3.5 py-2.5 rounded-xl text-[15px] font-medium text-[#0F1B24] dark:text-[#FFFFFF] hover:bg-[#F6F6F6] dark:hover:bg-[#1B1B20] transition-colors"
+                  >
+                    Sponsored Partners
+                  </Link>
                   <div className="h-px bg-[#E8E8E8] dark:bg-[#202026] my-1" />
                   {user ? (
                     <Link
@@ -1062,54 +1078,8 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* SECTION 6: FINAL CTA & CLEAN FOOTER */}
-      <footer className="px-[var(--design-inset)] pt-24 pb-12">
-        <div className="max-w-[1360px] mx-auto border-t border-[#0F1B24]/10 dark:border-[#202026] pt-14">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-8 pb-14">
-            <div className="flex items-center gap-3 text-[#0F1B24] dark:text-[#FFFFFF]">
-              <DoomBotEmblem className="h-9 w-9 sm:h-10 sm:w-10 shrink-0" />
-              <div className="w-40 sm:w-52">
-                <DoomBotStencilText dark />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {user ? (
-                <Link
-                  to="/app/overview"
-                  className="px-7 py-3.5 rounded-[10px] bg-[#0F1B24] hover:bg-[#1A2B38] dark:bg-[#FFFFFF] dark:hover:brightness-95 text-white dark:text-[#09090B] text-[15px] font-semibold inline-flex items-center gap-2 transition-all"
-                >
-                  Open Studio <ArrowRight className="w-4 h-4" />
-                </Link>
-              ) : (
-                <>
-                  <Link
-                    to="/login"
-                    className="px-6 py-3.5 rounded-[10px] bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] dark:bg-[#131317] dark:hover:bg-[#1B1B20] dark:border-[#202026] text-[#0B1220] dark:text-[#FFFFFF] text-[15px] font-medium transition-colors"
-                  >
-                    Log in
-                  </Link>
-                  <Link
-                    to="/register"
-                    className="px-7 py-3.5 rounded-[10px] bg-[#0F1B24] hover:bg-[#1A2B38] dark:bg-[#FFFFFF] dark:hover:brightness-95 text-white dark:text-[#09090B] text-[15px] font-semibold inline-flex items-center gap-2 transition-all"
-                  >
-                    Create Account <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-[13px] text-[#334155] dark:text-[#8A8A94] border-t border-[#CBD5E1] dark:border-[#202026] pt-6">
-            <span>© {new Date().getFullYear()} DoomBot Robotics Arena. All rights reserved.</span>
-            <div className="flex items-center gap-6">
-              <a href="#features" className="hover:text-[#0F1B24] dark:hover:text-[#FFFFFF]">Features</a>
-              <a href="#arena" className="hover:text-[#0F1B24] dark:hover:text-[#FFFFFF]">Arena</a>
-              <a href="#workshop" className="hover:text-[#0F1B24] dark:hover:text-[#FFFFFF]">Workshop</a>
-            </div>
-          </div>
-        </div>
-      </footer>
+      {/* SECTION 6: EDITORIAL DOOMBOT FOOTER */}
+      <LandingFooter isAuthenticated={Boolean(user)} />
     </div>
   );
 };

@@ -18,6 +18,9 @@ const ProfilePage = React.lazy(() => import('./pages/UtilityPages').then((m) => 
 const PublicProfilePage = React.lazy(() =>
   import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
 );
+const SponsorsPage = React.lazy(() =>
+  import('./pages/SponsorsPage').then((m) => ({ default: m.SponsorsPage }))
+);
 const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const WorkshopPage = React.lazy(() =>
   import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage }))
@@ -77,6 +80,7 @@ const AnimatedRoutes: React.FC = () => {
               }
             />
             <Route path="/u/:username" element={<PublicProfilePage />} />
+            <Route path="/partners" element={<SponsorsPage />} />
 
             <Route
               path="/app"
@@ -113,6 +117,10 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   '/explore': {
     title: 'Explore Robot Blueprints — DoomBot',
     description: 'Browse, like, and clone community-built 3D combat robots and autonomous battle programs on DoomBot.',
+  },
+  '/partners': {
+    title: 'Sponsored Partners — DoomBot',
+    description: 'Meet the hardware labs, infrastructure providers, and brand partners powering DoomBot.',
   },
   '/login': {
     title: 'Log in — DoomBot',

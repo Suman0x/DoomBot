@@ -1,19 +1,22 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 
-export const DoomBotEmblem: React.FC<{ className?: string }> = ({ className = 'w-8 h-8' }) => (
+export const DoomBotEmblem: React.FC<{ className?: string; inverted?: boolean }> = ({
+  className = 'w-8 h-8',
+  inverted = false,
+}) => (
   <span className={`inline-flex items-center justify-center shrink-0 select-none ${className}`}>
     <img
       src="/img/doombot-mark-dark.png"
       alt="DoomBot"
       draggable={false}
-      className="block dark:hidden h-full w-full object-contain"
+      className={`${inverted ? 'hidden dark:block' : 'block dark:hidden'} h-full w-full object-contain`}
     />
     <img
       src="/img/doombot-mark-light.png"
       alt="DoomBot"
       draggable={false}
-      className="hidden dark:block h-full w-full object-contain"
+      className={`${inverted ? 'block dark:hidden' : 'hidden dark:block'} h-full w-full object-contain`}
     />
   </span>
 );
