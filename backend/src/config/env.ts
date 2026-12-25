@@ -44,4 +44,9 @@ export const env = {
   SEED_DEMO_ACCOUNTS: seedDemoAccounts,
   seedDemoAccounts,
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  RAZORPAY_KEY_ID: (process.env.RAZORPAY_KEY_ID || '').trim(),
+  RAZORPAY_KEY_SECRET: (process.env.RAZORPAY_KEY_SECRET || '').trim(),
+  RAZORPAY_WEBHOOK_SECRET: (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim(),
+  RAZORPAY_PLAN_MONTHLY_ID: (process.env.RAZORPAY_PLAN_MONTHLY_ID || '').trim(),
+  RAZORPAY_PLAN_YEARLY_ID: (process.env.RAZORPAY_PLAN_YEARLY_ID || '').trim(),
 };

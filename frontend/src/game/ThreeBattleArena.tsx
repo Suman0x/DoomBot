@@ -196,6 +196,7 @@ export interface ThreeBattleArenaHandle {
   cycleCameraMode: () => ArenaCameraMode;
   setVirtualInput: (input: Partial<VirtualPilotInput>) => void;
   pushMpEvent: (ev: MpMatchEvent) => void;
+  pushMpSnapshot: (room: MpRoomSnapshot | null) => void;
 }
 
 interface ThreeBattleArenaProps {
@@ -364,7 +365,15 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
     const themeRef = useRef<ArenaTheme>(effectiveEnv);
     themeRef.current = effectiveEnv;
     const mpRoomRef = useRef(mpRoomState);
-    mpRoomRef.current = mpRoomState;
+    if (
+      !mpRoomState ||
+      !mpRoomRef.current ||
+      mpRoomState.roomId !== mpRoomRef.current.roomId ||
+      mpRoomState.status !== mpRoomRef.current.status ||
+      (mpRoomState.elapsedSec ?? 0) >= (mpRoomRef.current.elapsedSec ?? 0)
+    ) {
+      mpRoomRef.current = mpRoomState;
+    }
     const effectiveLayout: ArenaLayoutPreset = isMultiplayer ? mpRoomState?.layout || 'standard' : arenaLayout;
 
     const stadiumRef = useRef<ArenaStadiumHandle | null>(null);
@@ -383,7 +392,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
     const callbacksRef = useRef({ onHud, onLog, onFinish, onCameraModeChange, onMpAimAttack, onMpAimMove, onMpAimAbility });
     callbacksRef.current = { onHud, onLog, onFinish, onCameraModeChange, onMpAimAttack, onMpAimMove, onMpAimAbility };
 
-    const actionsRef = useRef<ThreeBattleArenaHandle>({
+    const actionsRef = useRef<Omit<ThreeBattleArenaHandle, 'pushMpSnapshot'>>({
       startBattle: () => {},
       resetBattle: () => {},
       triggerPlayerStrike: () => {},
@@ -405,6 +414,9 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       cycleCameraMode: () => actionsRef.current.cycleCameraMode(),
       setVirtualInput: (inp) => actionsRef.current.setVirtualInput(inp),
       pushMpEvent: (ev) => actionsRef.current.pushMpEvent(ev),
+      pushMpSnapshot: (room) => {
+        mpRoomRef.current = room;
+      },
     }));
 
     // Update theme in-place without rebuilding WebGL context
@@ -479,7 +491,12 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       composer.setPixelRatio(dpr);
       composer.setSize(width, height);
       composer.addPass(new RenderPass(scene, camera));
-      const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.36, 0.52, 0.78);
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+        0.36,
+        0.52,
+        0.78
+      );
       bloomPass.enabled = qPreset.bloom;
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
@@ -2215,7 +2232,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
         composer.setSize(w, h);
-        bloomPass.resolution.set(w, h);
+        bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
       });
       resizeObserver.observe(container);
 
@@ -3304,7 +3321,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
       const animate = () => {
         animId = requestAnimationFrame(animate);
-        if (contextLost) return;
+        if (contextLost || document.hidden) return;
         const dt = Math.min(0.05, clock.getDelta());
 
         if (gfxQualityRef.current !== appliedQuality) {
@@ -3632,28 +3649,29 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                 if (entry.samples.length > 8) entry.samples.shift();
               }
 
-              // Interpolate buffered snapshots (~55ms render delay) for smooth rival motion
+              // Local player renders at minimal delay for snappy controls; rival uses 52ms clamped buffer at 30 Hz
               const isLocalPlayer = pl.userId === myUserId;
-              const renderTs = nowMs - (isLocalPlayer ? 25 : 55);
+              const renderTs = nowMs - (isLocalPlayer ? 0 : 52);
               let targetX = pl.x;
               let targetY = pl.y;
               let targetAngle = pl.angle;
               const s = entry.samples;
-              if (s.length >= 2) {
+              if (!isLocalPlayer && s.length >= 2) {
                 let bIdx = s.length - 1;
                 while (bIdx > 0 && s[bIdx - 1].t > renderTs) bIdx -= 1;
                 if (bIdx > 0) {
                   const a = s[bIdx - 1];
                   const b = s[bIdx];
                   const span = Math.max(1, b.t - a.t);
-                  const alpha = THREE.MathUtils.clamp((renderTs - a.t) / span, 0, 1.25);
+                  const alpha = THREE.MathUtils.clamp((renderTs - a.t) / span, 0, 1.05);
                   targetX = a.x + (b.x - a.x) * alpha;
                   targetY = a.y + (b.y - a.y) * alpha;
                   targetAngle = lerpAngleDeg(a.angle, b.angle, Math.min(1, alpha));
                 }
               }
 
-              const smoothRate = Math.min(1, dt * (isLocalPlayer ? 22 : 16));
+              // Frame-rate-independent exponential smoothing eliminates uneven dt vibration
+              const smoothRate = 1 - Math.exp(-(isLocalPlayer ? 24 : 18) * dt);
               entry.x = THREE.MathUtils.lerp(entry.x, targetX, smoothRate);
               entry.y = THREE.MathUtils.lerp(entry.y, targetY, smoothRate);
               entry.angle = lerpAngleDeg(entry.angle, targetAngle, smoothRate);
@@ -3727,13 +3745,18 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                   ? mp.players[1] || mp.players[0]
                   : mp.players.find((pl) => pl.userId === myUserId) || mp.players[0];
             if (focusPl && cameraModeRef.current === 'chase') {
-              const rad = (focusPl.angle * Math.PI) / 180;
+              // Follow the interpolated rig coordinates instead of raw server snapshot (prevents camera jitter)
+              const focusEntry = mpRigs.get(focusPl.userId);
+              const fx = focusEntry ? focusEntry.x : focusPl.x;
+              const fy = focusEntry ? focusEntry.y : focusPl.y;
+              const fAngle = focusEntry ? focusEntry.angle : focusPl.angle;
+              const rad = (fAngle * Math.PI) / 180;
               desiredCamPos.set(
-                THREE.MathUtils.clamp(toWorldX(focusPl.x) - Math.cos(rad) * 4.9, -15.2, 15.2),
+                THREE.MathUtils.clamp(toWorldX(fx) - Math.cos(rad) * 4.9, -15.2, 15.2),
                 3.9,
-                THREE.MathUtils.clamp(toWorldZ(focusPl.y) - Math.sin(rad) * 4.9, -8.4, 8.4)
+                THREE.MathUtils.clamp(toWorldZ(fy) - Math.sin(rad) * 4.9, -8.4, 8.4)
               );
-              camTarget.set(toWorldX(focusPl.x) + Math.cos(rad) * 2.6, 0.35, toWorldZ(focusPl.y) + Math.sin(rad) * 2.6);
+              camTarget.set(toWorldX(fx) + Math.cos(rad) * 2.6, 0.35, toWorldZ(fy) + Math.sin(rad) * 2.6);
             } else if (cameraModeRef.current === 'top') {
               desiredCamPos.set(0, 25.8, 0.2);
               camTarget.set(0, 0, 0);
@@ -3968,7 +3991,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         }
         camera.lookAt(camTarget);
 
-        composer.render();
+        if (bloomPass.enabled) {
+          composer.render();
+        } else {
+          renderer.render(scene, camera);
+        }
 
         if (shakeOx !== 0 || shakeOy !== 0) {
           camera.position.x -= shakeOx;

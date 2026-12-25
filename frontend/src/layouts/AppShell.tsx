@@ -9,6 +9,7 @@ import {
   Compass,
   Trophy,
   Handshake,
+  Heart,
   Settings,
   User,
   Search,
@@ -20,9 +21,9 @@ import {
   VolumeX,
   Menu,
   X,
+  Plus,
 } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
-import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { CommandPalette } from '../components/CommandPalette';
 import { DoomBotEmblem } from '../components/DoomBotWordmark';
@@ -35,6 +36,7 @@ const MAIN_NAV = [
   { to: '/app/arena', label: 'Battle Arena', icon: Swords },
   { to: '/app/explore', label: 'Explore', icon: Compass },
   { to: '/app/leaderboard', label: 'Rankings', icon: Trophy },
+  { to: '/support', label: 'Support', icon: Heart },
   { to: '/partners', label: 'Partners', icon: Handshake },
 ];
 
@@ -46,7 +48,6 @@ const DOCK_NAV = [
 
 export const AppShell: React.FC = () => {
   const { user, logout } = useAuthStore();
-  const { activeRobot, dirtyIds, saving } = useRobotStore();
   const {
     theme,
     toggleTheme,
@@ -145,29 +146,28 @@ export const AppShell: React.FC = () => {
 
         {/* Right Connected Utility Pill */}
         <div className="flex items-center gap-1.5 p-1 rounded-full glass-pill shrink-0">
-          {activeRobot && (
-            <button
-              onClick={() =>
-                navigate(location.pathname.startsWith('/app/workshop') ? '/app/arena' : '/app/workshop')
-              }
-              className="hidden xl:flex items-center gap-2 h-8 pl-3 pr-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs cursor-pointer transition-all duration-150"
-              title="Active Robot (click to switch between Workshop & Arena)"
+          {/* Sponsored Partners Mini Logo Strip + Add Slot */}
+          <div
+            className="hidden lg:flex items-center gap-1 h-8 pl-2 pr-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
+            title="Sponsored Partners"
+          >
+            <NavLink
+              to="/partners"
+              title="Demo Partner (Sponsored)"
+              aria-label="View Sponsored Partners"
+              className="h-6 w-6 rounded-full bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center hover:scale-105 transition-transform shrink-0"
             >
-              <span
-                className={`h-2 w-2 rounded-full shrink-0 ${
-                  saving
-                    ? 'bg-[#648CFF] animate-pulse'
-                    : dirtyIds.includes(activeRobot.id)
-                      ? 'bg-[#FBE178]'
-                      : 'bg-[#6CE99E]'
-                }`}
-              />
-              <span className="font-medium truncate max-w-[100px]">{activeRobot.name}</span>
-              <span className="font-mono-tech text-[10px] text-[#1D4ED8] dark:text-[#6CE99E] font-semibold">
-                {activeRobot.stats?.performanceScore || 0}
-              </span>
-            </button>
-          )}
+              <DoomBotEmblem className="h-3.5 w-3.5" inverted />
+            </NavLink>
+            <NavLink
+              to="/partners"
+              title="Become a Sponsor"
+              aria-label="Become a Sponsor"
+              className="h-6 w-6 rounded-full border border-dashed border-[var(--border-strong)] hover:border-[var(--text-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center transition-colors shrink-0"
+            >
+              <Plus className="h-3 w-3" />
+            </NavLink>
+          </div>
 
           <button
             onClick={() => setCmdOpen(true)}

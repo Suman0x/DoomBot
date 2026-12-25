@@ -51,6 +51,7 @@ export async function getLeaderboards(_req: Request, res: Response, next: NextFu
 
     const efficiencyBoard = efficiencyRows.map((entry, i) => ({ position: i + 1, ...entry }));
 
+    res.setHeader('Cache-Control', 'public, max-age=30');
     res.json({
       global,
       challenge: challengeBoard,

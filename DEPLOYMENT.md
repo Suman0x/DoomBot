@@ -4,6 +4,7 @@
 - **Frontend (`@doombot/frontend`)**: Static React + Vite + Three.js SPA (`frontend/dist`) hosted on **Cloudflare Pages**.
 - **Backend (`@doombot/backend`)**: Stateful Node.js + Express + Socket.IO API (`backend/dist/index.js`) connected to MongoDB Atlas and Gemini AI.
 
+
 ## 1. Deploy Frontend to Cloudflare Pages
 In the Cloudflare Dashboard -> **Workers & Pages -> Create -> Pages -> Connect to Git**:
 - **Framework preset**: `Vite`

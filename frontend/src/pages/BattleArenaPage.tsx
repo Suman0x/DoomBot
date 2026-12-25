@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Swords,
@@ -48,6 +48,7 @@ import {
   Hash,
   Loader2,
   LogIn,
+  Share2,
 } from 'lucide-react';
 import {
   ARENA_ENVIRONMENTS,
@@ -59,6 +60,7 @@ import {
   BattleTelemetry,
   MpPublicRoomListing,
   MpRoomSnapshot,
+  MpTickPacket,
   normalizeArenaEnvironment,
   resolveRobotAbility,
   resolveRobotLoadout,
@@ -335,6 +337,9 @@ export const BattleArenaPage: React.FC = () => {
   const activeRoomIdRef = useRef<string | null>(null);
   const mpReplayFramesRef = useRef<BattleReplayFrame[]>([]);
   const mpLastReplayElapsedRef = useRef<number>(-1);
+  const mpFullRoomRef = useRef<(MpRoomSnapshot & { logs?: string[]; players: any[] }) | null>(null);
+  const mpLastHudCommitRef = useRef<number>(0);
+  const mpLastCommittedStatusRef = useRef<string>('');
   const mpInputSeqRef = useRef<number>(0);
   const mpCurrentInputRef = useRef({ throttle: 0, turn: 0, strafe: 0, boost: false });
   const prevMpCountdownRef = useRef<number | undefined>(undefined);
@@ -358,6 +363,27 @@ export const BattleArenaPage: React.FC = () => {
     if (searchingQueue) setMpLobbySection('quick');
   }, [searchingQueue]);
   const [copied, setCopied] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pendingInviteRoomRef = useRef<string | null>(null);
+
+  // Auto-load private room invite link (?room=XXXX)
+  useEffect(() => {
+    const inviteCode = searchParams.get('room')?.trim().toUpperCase();
+    if (!inviteCode) return;
+    pendingInviteRoomRef.current = inviteCode;
+    setTab('multiplayer');
+    setMpLobbySection('join');
+    setRoomCodeInput(inviteCode);
+    addToast({
+      title: `Invite loaded: Room ${inviteCode}`,
+      description: 'Click Join Room to challenge your friend.',
+      variant: 'default',
+    });
+    const next = new URLSearchParams(searchParams);
+    next.delete('room');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, addToast]);
 
   const isFightActive =
     (tab === 'ai' && hud.running) ||
@@ -490,16 +516,116 @@ export const BattleArenaPage: React.FC = () => {
         }
       }
 
-      setRoomState((prev) => {
-        if (!prev || prev.roomId !== nextRoom.roomId) return nextRoom;
+      // Cache full snapshot (merging any previously received static player fields)
+      const prevFull = mpFullRoomRef.current;
+      const hydratedRoom =
+        prevFull && prevFull.roomId === nextRoom.roomId
+          ? {
+              ...nextRoom,
+              players: nextRoom.players.map((pl) => {
+                const old = prevFull.players.find((op) => op.userId === pl.userId);
+                return old ? { ...old, ...pl } : pl;
+              }),
+            }
+          : nextRoom;
+      mpFullRoomRef.current = hydratedRoom;
+      mpArenaRef.current?.pushMpSnapshot(hydratedRoom);
+      const nowCommit = performance.now();
+      const statusChanged =
+        nextRoom.status !== mpLastCommittedStatusRef.current ||
+        nextRoom.status !== 'running';
+      if (statusChanged || nowCommit - mpLastHudCommitRef.current >= 95) {
+        mpLastCommittedStatusRef.current = nextRoom.status;
+        mpLastHudCommitRef.current = nowCommit;
+        setRoomState((prev) => {
+          if (!prev || prev.roomId !== nextRoom.roomId) return nextRoom;
+          return {
+            ...nextRoom,
+            players: nextRoom.players.map((pl) => {
+              const old = prev.players.find((op) => op.userId === pl.userId);
+              return old ? { ...old, ...pl } : pl;
+            }),
+          };
+        });
+      }
+    });
+    client.on('room:tick', (pkt: MpTickPacket) => {
+      const base = mpFullRoomRef.current;
+      if (!base || !pkt || !Array.isArray(pkt.p)) return;
+      const mergedPlayers = base.players.map((pl: any) => {
+        const dp = pkt.p.find((x) => x.u === pl.userId);
+        if (!dp) return pl;
+        const f = dp.f || 0;
         return {
-          ...nextRoom,
-          players: nextRoom.players.map((pl) => {
-            const old = prev.players.find((op) => op.userId === pl.userId);
-            return old ? { ...old, ...pl } : pl;
-          }),
+          ...pl,
+          x: dp.x,
+          y: dp.y,
+          angle: dp.a,
+          hp: dp.hp,
+          energy: dp.en,
+          score: dp.sc,
+          throttle: dp.th,
+          boosting: dp.b,
+          abilityActive: dp.ac,
+          abilityCooldownSec: dp.acd,
+          strikeCooldownSec: dp.scd,
+          secondaryStrikeCooldownSec: dp.s2cd,
+          damageDealt: dp.dd,
+          damageTaken: dp.dt,
+          collisions: dp.cl,
+          abilitiesUsed: dp.au,
+          peakSpeed: dp.ps,
+          lastInputSeq: dp.seq,
+          empSlowed: Boolean(f & 1),
+          frostSlowed: Boolean(f & 2),
+          burning: Boolean(f & 4),
+          overcharged: Boolean(f & 8),
+          brownout: Boolean(f & 16),
+          hasFlag: Boolean(f & 32),
+          disconnected: Boolean(f & 64),
         };
       });
+      const merged: MpRoomSnapshot & { logs?: string[]; players: any[] } = {
+        ...base,
+        elapsedSec: pkt.t,
+        suddenDeath: Boolean(pkt.sd),
+        ...(pkt.sr !== undefined ? { sumoRadius: pkt.sr } : {}),
+        ...(pkt.fp ? { flagPos: { x: pkt.fp[0], y: pkt.fp[1] } } : {}),
+        repairCrate: pkt.rc ? { x: pkt.rc.x, y: pkt.rc.y, kind: pkt.rc.k as any } : null,
+        projectiles: pkt.pr || [],
+        ...(pkt.eb ? { envBarriers: pkt.eb } : {}),
+        ...(pkt.ep ? { envPlates: pkt.ep } : {}),
+        players: mergedPlayers,
+      };
+      mpFullRoomRef.current = merged;
+      mpArenaRef.current?.pushMpSnapshot(merged);
+
+      if (merged.status === 'running' && mergedPlayers.length >= 2) {
+        const t = merged.elapsedSec || 0;
+        if (t - mpLastReplayElapsedRef.current >= 0.09) {
+          mpLastReplayElapsedRef.current = t;
+          mpReplayFramesRef.current.push({
+            t: Number(t.toFixed(2)),
+            p1x: Math.round(mergedPlayers[0].x),
+            p1y: Math.round(mergedPlayers[0].y),
+            p1a: Math.round(mergedPlayers[0].angle),
+            p1hp: Math.round(mergedPlayers[0].hp),
+            p2x: Math.round(mergedPlayers[1].x),
+            p2y: Math.round(mergedPlayers[1].y),
+            p2a: Math.round(mergedPlayers[1].angle),
+            p2hp: Math.round(mergedPlayers[1].hp),
+            sumoRadius: merged.mode === 'sumo' ? merged.sumoRadius : undefined,
+            flagX: merged.mode === 'capture_flag' ? merged.flagPos?.x : undefined,
+            flagY: merged.mode === 'capture_flag' ? merged.flagPos?.y : undefined,
+          });
+        }
+      }
+
+      const nowCommit = performance.now();
+      if (nowCommit - mpLastHudCommitRef.current >= 95) {
+        mpLastHudCommitRef.current = nowCommit;
+        setRoomState(merged);
+      }
     });
     client.on('match:event', (ev) => {
       mpArenaRef.current?.pushMpEvent(ev);
@@ -2591,6 +2717,35 @@ export const BattleArenaPage: React.FC = () => {
                   >
                     {copied ? <Check className="h-3 w-3 text-[#4ADE80]" /> : <Copy className="h-3 w-3" />}
                     Copy
+                  </button>
+                  <button
+                    onClick={() => {
+                      const inviteUrl = `${window.location.origin}/app/arena?room=${encodeURIComponent(roomState.roomId)}`;
+                      if (typeof navigator.share === 'function') {
+                        navigator
+                          .share({
+                            title: `DoomBot 1v1 Invite — Room ${roomState.roomId}`,
+                            text: `Battle my robot in DoomBot Room ${roomState.roomId}!`,
+                            url: inviteUrl,
+                          })
+                          .catch(() => {
+                            navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+                          });
+                      } else {
+                        navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+                      }
+                      setInviteCopied(true);
+                      addToast({
+                        title: 'Invite link copied!',
+                        description: `Share it with a friend to jump straight into Room ${roomState.roomId}.`,
+                        variant: 'success',
+                      });
+                      setTimeout(() => setInviteCopied(false), 1800);
+                    }}
+                    className="px-2.5 py-1 rounded border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    {inviteCopied ? <Check className="h-3 w-3 text-[#4ADE80]" /> : <Share2 className="h-3 w-3" />}
+                    {inviteCopied ? 'Link Copied' : 'Invite Link'}
                   </button>
                   <Badge tone={roomState.status === 'running' ? 'lime' : roomState.status === 'countdown' ? 'warning' : 'blue'}>
                     {roomState.status.toUpperCase()}

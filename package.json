@@ -7,6 +7,7 @@
     "dev": "concurrently -n \"API,WEB\" -c \"cyan,green\" \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
     "build": "npm run build --workspace=shared && npm run build --workspace=backend && npm run build --workspace=frontend",
     "build:pages": "npm run build --workspace=shared && npm run build --workspace=frontend",
+    "typecheck": "npx tsc -p shared/tsconfig.json --noEmit && npx tsc -p backend/tsconfig.json --noEmit && npx tsc -p frontend/tsconfig.json --noEmit && npx tsc -p frontend/functions/tsconfig.json --noEmit && npx tsc -p workers/multiplayer/tsconfig.json --noEmit",
     "test": "npm run test --workspace=backend && npm run test --workspace=frontend"
   },
   "workspaces": [

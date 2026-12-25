@@ -227,6 +227,25 @@ export const ExplorePage: React.FC = () => {
                 <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
+                      title="Share blueprint link"
+                      aria-label={`Share ${bot.name}`}
+                      onClick={() => {
+                        const url = `${window.location.origin}/explore?q=${encodeURIComponent(bot.name)}`;
+                        if (typeof navigator.share === 'function') {
+                          navigator
+                            .share({ title: `${bot.name} — DoomBot Blueprint`, url })
+                            .catch(() => navigator.clipboard?.writeText(url).catch(() => {}));
+                        } else {
+                          navigator.clipboard?.writeText(url).catch(() => {});
+                        }
+                        addToast({ title: `Share link copied for ${bot.name}!`, variant: 'success' });
+                      }}
+                      className="h-8 w-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
                       onClick={() => handleLike(bot.id)}
                       className={`h-8 px-3 rounded-full border text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isLiked

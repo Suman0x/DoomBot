@@ -675,5 +675,23 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
     );
   }
 
+  if (method === 'GET' && path === '/billing/plans') {
+    return makeOk(
+      {
+        configured: false,
+        subscriptionsConfigured: false,
+        keyId: null,
+        currency: 'INR',
+        supportPresets: [
+          { id: 'coffee_49', label: 'Espresso', amountInr: 49, amountPaise: 4900, description: 'Late-night bug fixes.' },
+          { id: 'coffee_99', label: 'Fuel', amountInr: 99, amountPaise: 9900, description: 'Keeps servers humming.' },
+          { id: 'coffee_199', label: 'Arena Boost', amountInr: 199, amountPaise: 19900, description: 'Multiplayer hosting.' },
+          { id: 'coffee_499', label: 'Builder', amountInr: 499, amountPaise: 49900, description: 'New 3D parts & arenas.' },
+        ],
+      },
+      config
+    );
+  }
+
   throw makeErr(404, `Endpoint ${path} requires a live backend server (VITE_API_URL).`, config);
 }

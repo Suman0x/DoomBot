@@ -8,6 +8,7 @@ import {
   BattleMode,
   createMpPlayerState,
   createMpRoomState,
+  createMpTickPacket,
   MpRoomState,
   normalizeArenaEnvironment,
   performMpAttack,
@@ -441,8 +442,9 @@ export class BattleRoomDO extends DurableObject<Env> {
       this.broadcast('room:updated', sanitizeMpRoom(this.room, true));
     }
 
-    const subSteps = 3;
-    const subDt = 0.05 / subSteps;
+    const tickMs = 33; // ~30 Hz authoritative broadcast for smoother motion
+    const subSteps = 2;
+    const subDt = (tickMs / 1000) / subSteps;
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => {
       if (!this.room || this.room.status !== 'running' || this.room.players.length < 2) {
@@ -469,9 +471,9 @@ export class BattleRoomDO extends DurableObject<Env> {
       if (res.finished) {
         void this.finalizeMatch(res.winnerIndex, res.winnerName);
       } else {
-        this.broadcast('room:updated', sanitizeMpRoom(this.room, false));
+        this.broadcast('room:tick', createMpTickPacket(this.room));
       }
-    }, 50);
+    }, tickMs);
   }
 
   private async handleForfeitOrLeave(userId: string, reason: string): Promise<void> {

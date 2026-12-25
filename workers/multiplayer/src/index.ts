@@ -63,14 +63,12 @@ async function authenticateRequest(
     return { claims: null, configError: true };
   }
 
-  const url = new URL(request.url);
   const protoHeader = request.headers.get('Sec-WebSocket-Protocol') || '';
   const protoParts = protoHeader.split(',').map((p) => p.trim()).filter(Boolean);
   const protoTokenPart = protoParts.find((p) => p.startsWith('bearer.'));
   const protoToken = protoTokenPart ? protoTokenPart.slice('bearer.'.length) : '';
-  const queryToken = url.searchParams.get('token') || '';
   const authHeader = request.headers.get('Authorization') || '';
-  const token = protoToken || authHeader.replace(/^Bearer\s+/i, '').trim() || queryToken;
+  const token = protoToken || authHeader.replace(/^Bearer\s+/i, '').trim();
   if (!token) return { claims: null };
   const claims = await verifyJwt(token, secret);
   return { claims };

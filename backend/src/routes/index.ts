@@ -21,6 +21,13 @@ import {
   getDashboardSummary,
   synthesizeStudioBlocks,
 } from '../controllers/dashboardController';
+import {
+  createBillingOrder,
+  getBillingPlans,
+  getBillingStatus,
+  handleRazorpayWebhook,
+  verifyBillingOrder,
+} from '../controllers/billingController';
 import { optionalAuth, requireAuth } from '../middleware/authMiddleware';
 import { COMPONENT_CATALOG } from '@doombot/shared';
 import { getMongoStatus } from '../config/db';
@@ -110,5 +117,19 @@ router.post('/battles/submit', writeLimiter, requireAuth, submitBattleResult);
 
 // Leaderboards
 router.get('/leaderboards', getLeaderboards);
+
+// Billing & Razorpay Payments
+const billingLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+router.get('/billing/plans', getBillingPlans);
+router.get('/billing/status', requireAuth, getBillingStatus);
+router.post('/billing/order', billingLimiter, optionalAuth, createBillingOrder);
+router.post('/billing/verify', billingLimiter, optionalAuth, verifyBillingOrder);
+router.post('/billing/webhook', handleRazorpayWebhook);
 
 export default router;

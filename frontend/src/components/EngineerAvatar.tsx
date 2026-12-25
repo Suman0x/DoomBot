@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bot, Check, Cpu, Crown, Shield, Swords, Zap } from 'lucide-react';
 import { AvatarIconStyle, PROFILE_AVATAR_MAP, PROFILE_AVATARS } from '@doombot/shared';
 
@@ -41,8 +41,13 @@ export const EngineerAvatar: React.FC<EngineerAvatarProps> = ({
 }) => {
   const iconCls = ICON_CLASSES[size];
   const imgAvatar = icon ? PROFILE_AVATAR_MAP[icon] : undefined;
+  const [imgFailed, setImgFailed] = useState(false);
 
-  if (imgAvatar) {
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imgAvatar?.src]);
+
+  if (imgAvatar && !imgFailed) {
     return (
       <div
         className={`rounded-full flex items-center justify-center overflow-hidden shrink-0 ${SIZE_CLASSES[size]} ${className}`}
@@ -51,6 +56,7 @@ export const EngineerAvatar: React.FC<EngineerAvatarProps> = ({
           src={imgAvatar.src}
           alt={username}
           draggable={false}
+          onError={() => setImgFailed(true)}
           className="h-full w-full object-contain rounded-full select-none"
         />
       </div>
@@ -104,8 +110,8 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-[#0F1B24] dark:text-[#FFFFFF]">{label}</span>
-        <span className="text-[11px] font-mono-tech text-[#334155] dark:text-[#8A8A94]">
+        <span className="text-[13px] font-medium text-[var(--text-primary)]">{label}</span>
+        <span className="text-[11px] font-mono-tech text-[var(--text-secondary)]">
           {selected ? selected.label : hint || '16 pilots'}
         </span>
       </div>
@@ -120,10 +126,10 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
               title={av.label}
               aria-label={`Select ${av.label} avatar`}
               aria-pressed={active}
-              className={`relative aspect-square rounded-full p-1 transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#648CFF] ${
+              className={`relative aspect-square rounded-full p-1 transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                 active
-                  ? 'bg-transparent ring-2 ring-[#648CFF] scale-105'
-                  : 'bg-transparent border border-[#CBD5E1] dark:border-[#24242B] hover:border-[#648CFF] hover:scale-105'
+                  ? 'bg-transparent ring-2 ring-[var(--accent-primary)] scale-105'
+                  : 'bg-transparent border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:scale-105'
               }`}
             >
               <img
@@ -133,7 +139,7 @@ export const AvatarPicker: React.FC<AvatarPickerProps> = ({
                 className="h-full w-full object-contain select-none"
               />
               {active && (
-                <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-[#648CFF] text-white flex items-center justify-center ring-1 ring-[#FFFFFF] dark:ring-[#08080A]">
+                <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-[var(--accent-primary)] text-white flex items-center justify-center ring-1 ring-[var(--bg-panel)]">
                   <Check className="h-2.5 w-2.5 stroke-[3]" />
                 </span>
               )}

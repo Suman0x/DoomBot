@@ -302,7 +302,7 @@ describe('DoomBot Robot Engine', () => {
     expect(utilityPassives.solarEnergyPerSec).toBeCloseTo(2.2);
     expect(utilityPassives.burnDecayMult).toBeGreaterThan(1.5);
     expect(utilityPassives.knockbackResist).toBeLessThan(0.6);
-    expect(utilityPassives.strafeMult).toBeCloseTo(1.25);
+    expect(utilityPassives.strafeMult).toBeCloseTo(1.28);
     expect(utilityPassives.critBonusMult).toBeCloseTo(1.15);
     expect(utilityPassives.energyDamageTakenMult).toBeCloseTo(0.85);
     expect(utilityPassives.ramDamageMult).toBeCloseTo(1.18);

@@ -63,7 +63,16 @@ export async function createAppServer() {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '2mb' }));
+  app.use(
+    express.json({
+      limit: '2mb',
+      verify: (req, _res, buf) => {
+        if ((req as express.Request).originalUrl?.includes('/api/billing/webhook')) {
+          (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+        }
+      },
+    })
+  );
 
   app.use('/api', apiRouter);
   app.use(errorHandler);

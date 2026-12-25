@@ -9,6 +9,11 @@ export interface PagesEnv {
   GOOGLE_CLIENT_ID?: string;
   CLIENT_URL?: string;
   SEED_DEMO_ACCOUNTS?: string;
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
+  RAZORPAY_PLAN_MONTHLY_ID?: string;
+  RAZORPAY_PLAN_YEARLY_ID?: string;
 }
 
 export interface ApiContext {

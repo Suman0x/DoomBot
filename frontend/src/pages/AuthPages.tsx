@@ -448,6 +448,19 @@ const GoogleSignInButton: React.FC<{
 const inputCls =
   'w-full h-12 px-4 rounded-[12px] bg-[#F8FAFC] dark:bg-[#131317] border border-[#CBD5E1] dark:border-[#202026] focus:border-[#1D4ED8] dark:focus:border-[#648CFF] focus:bg-[#FFFFFF] dark:focus:bg-[#1B1B20] text-[15px] font-medium text-[#0B1220] dark:text-[#FFFFFF] placeholder:text-[#64748B] dark:placeholder:text-[#8A8A94]/65 outline-none transition-colors';
 
+function consumePostLoginRedirect(): string {
+  try {
+    const saved = sessionStorage.getItem('doombot_post_login_redirect');
+    if (saved && saved.startsWith('/app')) {
+      sessionStorage.removeItem('doombot_post_login_redirect');
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return '/app/overview';
+}
+
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login, loading } = useAuthStore();
@@ -476,7 +489,7 @@ export const LoginPage: React.FC = () => {
     try {
       await login(values.email, values.password);
       addToast({ title: 'Signed in', variant: 'success' });
-      navigate('/app/overview');
+      navigate(consumePostLoginRedirect());
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -492,7 +505,7 @@ export const LoginPage: React.FC = () => {
           <GoogleSignInButton
             loading={loading}
             avatarIcon={showGoogleAvatarPicker ? googleAvatar : undefined}
-            onSuccess={() => navigate('/app/overview')}
+            onSuccess={() => navigate(consumePostLoginRedirect())}
             onError={(msg) => setServerError(msg)}
           />
           <button
@@ -629,7 +642,7 @@ export const RegisterPage: React.FC = () => {
     try {
       await registerUser(values.username, values.email, values.password, selectedAvatar);
       addToast({ title: 'Account created', variant: 'success' });
-      navigate('/app/overview');
+      navigate(consumePostLoginRedirect());
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -651,7 +664,7 @@ export const RegisterPage: React.FC = () => {
         <GoogleSignInButton
           loading={loading}
           avatarIcon={selectedAvatar}
-          onSuccess={() => navigate('/app/overview')}
+          onSuccess={() => navigate(consumePostLoginRedirect())}
           onError={(msg) => setServerError(msg)}
         />
 

@@ -2,6 +2,7 @@ export * from './types';
 export * from './constants/components';
 export * from './constants/challenges';
 export * from './constants/gamification';
+export * from './constants/billing';
 export * from './constants/arena';
 export * from './constants/avatars';
 export * from './utils/robotStats';

@@ -147,6 +147,19 @@ export const SponsorsPage: React.FC = () => {
                         className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)]"
                       />
                     )}
+                    <span
+                      className={`relative z-10 h-1.5 w-1.5 rounded-full ${
+                        tier === 'Premier'
+                          ? 'bg-amber-400'
+                          : tier === 'Technology'
+                          ? 'bg-sky-400'
+                          : tier === 'Community'
+                          ? 'bg-emerald-400'
+                          : active
+                          ? 'bg-[var(--pill-active-fg)]/70'
+                          : 'bg-[var(--text-secondary)]/50'
+                      }`}
+                    />
                     <span className="relative z-10">{tier}</span>
                     <span
                       className={`relative z-10 font-mono-tech text-[10px] tabular-nums ${
@@ -225,7 +238,7 @@ export const SponsorsPage: React.FC = () => {
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 460, damping: 30 }}
-              className="group h-9 px-5 rounded-full bg-[var(--pill-active-fg)] text-[var(--pill-active-bg)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+              className="group h-9 px-5 rounded-full bg-sky-400 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-sky-300 transition-colors shadow-[0_8px_24px_-10px_rgba(56,189,248,0.6)]"
             >
               <Mail className="h-3.5 w-3.5" />
               <span>Contact</span>

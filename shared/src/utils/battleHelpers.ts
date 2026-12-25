@@ -340,7 +340,10 @@ export function resolveRobotPassives(
   // Utility & Energy Modules
   if (ids.has('add_nano_repair')) hpRegenPerSec += 1.3;
   if (ids.has('add_solar_array')) solarEnergyPerSec += 2.2;
-  if (ids.has('add_battery_lipo')) boostDrainMult *= 0.85;
+  if (ids.has('add_battery_lipo')) {
+    boostDrainMult *= 0.78;
+    energyRegenMult += 0.1;
+  }
   if (ids.has('add_supercap_bank')) {
     energyRegenMult += 0.15;
     abilityCooldownMult *= 0.8;
@@ -357,6 +360,10 @@ export function resolveRobotPassives(
   if (ids.has('add_phase_capacitor')) siphonEnergyPerHit += 5;
 
   // Armor, Defense & Thruster Modules
+  if (ids.has('add_armor_plate')) {
+    knockbackResist *= 0.88;
+    wallSlamMult *= 0.85;
+  }
   if (ids.has('add_plasma_shield')) energyDamageTakenMult *= 0.85;
   if (ids.has('add_hydraulic_ram')) ramDamageMult *= 1.18;
   if (ids.has('add_reactive_thorns')) thornsDamage += 4;
@@ -364,26 +371,32 @@ export function resolveRobotPassives(
   if (ids.has('add_nitro_thruster')) boostSpeedMult *= 1.18;
   if (ids.has('add_emp_coil')) empRadiusMult = 1.25;
 
-  // Drives & Mobility
+  // Drives & Mobility (knockback resistance stacks cleanly, capped at 0.48)
   if (ids.has('move_quad_tracks')) knockbackResist *= 0.7;
-  else if (ids.has('move_maglev_skid')) knockbackResist *= 0.76;
-  else if (ids.has('move_tank_tracks')) knockbackResist *= 0.78;
+  if (ids.has('move_maglev_skid')) knockbackResist *= 0.76;
+  if (ids.has('move_tank_tracks')) knockbackResist *= 0.78;
 
   if (ids.has('move_mecanum')) {
-    strafeMult = Math.max(strafeMult, 1.25);
-    turnRateMult *= 1.12;
+    strafeMult = Math.max(strafeMult, 1.28);
+    knockbackResist *= 0.9;
   }
   if (ids.has('move_omni_drive')) {
-    strafeMult = Math.max(strafeMult, 1.25);
-    turnRateMult *= 1.2;
+    strafeMult = Math.max(strafeMult, 1.22);
+    turnRateMult *= 1.24;
   }
   if (ids.has('move_gyro_spheres')) {
     strafeMult = Math.max(strafeMult, 1.22);
     turnRateMult *= 1.22;
   }
-  if (ids.has('move_hover_thruster') || ids.has('move_vector_jets')) {
-    boostDrainMult *= 0.75;
-    boostSpeedMult *= 1.12;
+  if (ids.has('move_hover_thruster')) {
+    boostDrainMult *= 0.72;
+    boostSpeedMult *= 1.08;
+    strafeMult = Math.max(strafeMult, 1.12);
+  }
+  if (ids.has('move_vector_jets')) {
+    boostDrainMult *= 0.82;
+    boostSpeedMult *= 1.18;
+    turnRateMult *= 1.12;
   }
   if (ids.has('move_turbo_motor')) boostSpeedMult *= 1.1;
   if (ids.has('move_standard_wheel')) {
@@ -408,8 +421,8 @@ export function resolveRobotPassives(
   if (ids.has('sensor_laser_range')) armorPierceBonus += 0.1;
   if (ids.has('sensor_ultrasonic')) armorPierceBonus += 0.08;
   if (ids.has('sensor_quantum_lidar')) weaponRangeMult *= 1.12;
-  else if (ids.has('sensor_radar_dish')) weaponRangeMult *= 1.1;
-  else if (ids.has('sensor_camera')) weaponRangeMult *= 1.08;
+  if (ids.has('sensor_radar_dish')) weaponRangeMult *= 1.1;
+  if (ids.has('sensor_camera')) weaponRangeMult *= 1.08;
 
   return {
     hpRegenPerSec,

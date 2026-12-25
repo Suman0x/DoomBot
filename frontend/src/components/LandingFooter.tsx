@@ -145,6 +145,14 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ isAuthenticated })
                     </li>
                     <li>
                       <Link
+                        to="/support"
+                        className="inline-block text-[19px] sm:text-[21px] leading-[1.18] tracking-[0.015em] text-[#D4D4D8] hover:text-[#FFFFFF] transition-colors uppercase"
+                      >
+                        SUPPORT
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
                         to="/partners"
                         className="inline-block text-[19px] sm:text-[21px] leading-[1.18] tracking-[0.015em] text-[#D4D4D8] hover:text-[#FFFFFF] transition-colors uppercase"
                       >
@@ -220,13 +228,32 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ isAuthenticated })
                 </a>
               </span>
 
-              <button
-                type="button"
-                onClick={() => setPrivacyOpen(true)}
-                className="text-[#D4D4D8] underline underline-offset-4 decoration-white/35 hover:text-[#FFFFFF] hover:decoration-white transition-colors cursor-pointer"
-              >
-                Privacy Policy
-              </button>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                <Link
+                  to="/terms"
+                  className="text-[#D4D4D8] underline underline-offset-4 decoration-white/35 hover:text-[#FFFFFF] hover:decoration-white transition-colors"
+                >
+                  Terms
+                </Link>
+                <Link
+                  to="/privacy"
+                  className="text-[#D4D4D8] underline underline-offset-4 decoration-white/35 hover:text-[#FFFFFF] hover:decoration-white transition-colors"
+                >
+                  Privacy
+                </Link>
+                <Link
+                  to="/refunds"
+                  className="text-[#D4D4D8] underline underline-offset-4 decoration-white/35 hover:text-[#FFFFFF] hover:decoration-white transition-colors"
+                >
+                  Refunds
+                </Link>
+                <Link
+                  to="/contact"
+                  className="text-[#D4D4D8] underline underline-offset-4 decoration-white/35 hover:text-[#FFFFFF] hover:decoration-white transition-colors"
+                >
+                  Contact
+                </Link>
+              </div>
             </div>
           </div>
 

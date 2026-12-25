@@ -115,7 +115,11 @@ export const SponsorCard: React.FC<SponsorCardProps> = ({ sponsor, index = 0 }) 
           className="partner-beam-rotor absolute top-1/2 left-1/2 w-[160%] aspect-square"
           style={{
             background: isFeatured
-              ? 'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, rgba(15,23,42,0.55) 315deg, transparent 350deg)'
+              ? 'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, rgba(251,191,36,0.75) 315deg, transparent 350deg)'
+              : sponsor.tier === 'Technology'
+              ? 'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, rgba(56,189,248,0.75) 315deg, transparent 350deg)'
+              : sponsor.tier === 'Community'
+              ? 'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, rgba(52,211,153,0.75) 315deg, transparent 350deg)'
               : 'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, var(--text-primary) 315deg, transparent 350deg)',
           }}
         />

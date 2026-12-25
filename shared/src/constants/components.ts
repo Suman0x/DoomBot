@@ -451,7 +451,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 26,
     height: 46,
     defaultColor: '#38BDF8',
-    statsSummary: '+34 Speed • +30 Accel • High draw',
+    statsSummary: '-28% Boost Drain • +12% Strafe • Hover',
   },
   {
     id: 'move_hydraulic_leg',
@@ -829,7 +829,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 38,
     height: 26,
     defaultColor: '#A3E635',
-    statsSummary: '+160 Battery Capacity',
+    statsSummary: '+160 Battery • -22% Boost Drain • +10% Regen',
   },
   {
     id: 'add_armor_plate',
@@ -851,7 +851,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     width: 72,
     height: 18,
     defaultColor: '#64748B',
-    statsSummary: '+34 Durability • +14 Stability',
+    statsSummary: '+34 Armor • -12% Knockback • -15% Wall Slam',
   },
   {
     id: 'add_led_bar',

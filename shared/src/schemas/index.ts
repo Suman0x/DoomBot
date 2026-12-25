@@ -319,3 +319,32 @@ export const analyzeBattleSchema = z.object({
     .optional(),
   robotId: z.string().trim().max(64).optional(),
 });
+
+export const createBillingOrderSchema = z.object({
+  productType: z.literal('support'),
+  amountInr: z.number().finite().int().min(49).max(500000),
+  supporterName: z.string().trim().max(80).optional(),
+  supporterEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
+  supporterMessage: z.string().trim().max(300).optional(),
+});
+
+export const verifyBillingOrderSchema = z.object({
+  razorpay_order_id: z.string().trim().min(1).max(128),
+  razorpay_payment_id: z.string().trim().min(1).max(128),
+  razorpay_signature: z.string().trim().min(1).max(256),
+});
+
+export const createSubscriptionSchema = z.object({
+  planId: z.enum(['pro_monthly', 'pro_yearly']),
+});
+
+export const verifySubscriptionSchema = z.object({
+  razorpay_subscription_id: z.string().trim().min(1).max(128),
+  razorpay_payment_id: z.string().trim().min(1).max(128),
+  razorpay_signature: z.string().trim().min(1).max(256),
+});
+
+export const cancelSubscriptionSchema = z.object({
+  razorpaySubscriptionId: z.string().trim().min(1).max(128).optional(),
+  cancelAtCycleEnd: z.boolean().optional().default(true),
+});

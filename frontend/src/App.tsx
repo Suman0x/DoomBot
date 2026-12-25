@@ -7,9 +7,9 @@ import { AppShell } from './layouts/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ui/Primitives';
 import { LandingPage } from './pages/LandingPage';
-import { SponsorsPage } from './pages/SponsorsPage';
 
 // Route-level code splitting keeps landing initial load slim
+const SponsorsPage = React.lazy(() => import('./pages/SponsorsPage').then((m) => ({ default: m.SponsorsPage })));
 const LoginPage = React.lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = React.lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.RegisterPage })));
 const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
@@ -20,6 +20,11 @@ const PublicProfilePage = React.lazy(() =>
   import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
 );
 const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const SupportPage = React.lazy(() => import('./pages/SupportPage').then((m) => ({ default: m.SupportPage })));
+const TermsPage = React.lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.TermsPage })));
+const PrivacyPage = React.lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage })));
+const RefundsPage = React.lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.RefundsPage })));
+const ContactPage = React.lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.ContactPage })));
 const WorkshopPage = React.lazy(() =>
   import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage }))
 );
@@ -38,6 +43,7 @@ const PageLoader: React.FC = () => (
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, token, initialized } = useAuthStore();
+  const location = useLocation();
   if (!initialized && token) {
     return (
       <div className="min-h-screen bg-[var(--bg-main)] flex items-center justify-center text-xs font-mono-tech text-[var(--text-secondary)]">
@@ -46,6 +52,15 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     );
   }
   if (!user && !token) {
+    // Preserve deep links (e.g. /app/arena?room=XXXX) across login redirect
+    if (location.pathname.startsWith('/app')) {
+      try {
+        sessionStorage.setItem('doombot_post_login_redirect', `${location.pathname}${location.search}`);
+      } catch {
+        // ignore storage errors
+      }
+      return <Navigate to="/login" replace />;
+    }
     return <Navigate to="/" replace />;
   }
   return <>{children}</>;
@@ -77,6 +92,11 @@ const AnimatedRoutes: React.FC = () => {
           />
           <Route path="/u/:username" element={<PublicProfilePage />} />
           <Route path="/partners" element={<SponsorsPage />} />
+          <Route path="/support" element={<SupportPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/refunds" element={<RefundsPage />} />
+          <Route path="/contact" element={<ContactPage />} />
 
           <Route
             path="/app"
@@ -93,6 +113,7 @@ const AnimatedRoutes: React.FC = () => {
             <Route path="arena" element={<BattleArenaPage />} />
             <Route path="explore" element={<ExplorePage />} />
             <Route path="leaderboard" element={<LeaderboardPage />} />
+            <Route path="billing" element={<Navigate to="/support" replace />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="profile" element={<ProfilePage />} />
           </Route>
@@ -116,6 +137,26 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   '/partners': {
     title: 'Sponsored Partners — DoomBot',
     description: 'Meet the hardware labs, infrastructure providers, and brand partners powering DoomBot.',
+  },
+  '/support': {
+    title: 'Support DoomBot — Free & Community-Supported',
+    description: 'Support DoomBot with a one-time contribution or sponsor the platform. Every feature remains free.',
+  },
+  '/terms': {
+    title: 'Terms of Service — DoomBot',
+    description: 'Terms and conditions governing DoomBot accounts, content, gameplay, and billing.',
+  },
+  '/privacy': {
+    title: 'Privacy Policy — DoomBot',
+    description: 'How DoomBot collects, uses, and protects your account, gameplay, and payment data.',
+  },
+  '/refunds': {
+    title: 'Refund & Cancellation Policy — DoomBot',
+    description: 'How to cancel DoomBot subscriptions and request refunds for Razorpay payments.',
+  },
+  '/contact': {
+    title: 'Contact Us — DoomBot',
+    description: 'Contact DoomBot support for billing help, refunds, bug reports, or partnerships.',
   },
   '/login': {
     title: 'Log in — DoomBot',

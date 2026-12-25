@@ -32,6 +32,13 @@ import {
   handleToggleLikeRobot,
   handleUpdateRobot,
 } from '../_lib/handlers/robots';
+import {
+  handleBillingPlans,
+  handleBillingStatus,
+  handleCreateBillingOrder,
+  handleRazorpayWebhook,
+  handleVerifyBillingOrder,
+} from '../_lib/handlers/billing';
 import { handleApiError, HttpError, jsonResponse } from '../_lib/http';
 import { withMongoDb } from '../_lib/mongo';
 import type { ApiContext, PagesEnv } from '../_lib/types';
@@ -169,6 +176,8 @@ function isProtectedRoute(method: string, path: string): boolean {
   if (method === 'GET' && path === '/battles') return true;
   if (method === 'POST' && path === '/battles/submit') return true;
 
+  if (method === 'GET' && path === '/billing/status') return true;
+
   return false;
 }
 
@@ -228,6 +237,12 @@ async function dispatchRoute(method: string, path: string, ctx: ApiContext): Pro
   if (method === 'POST' && path === '/battles/submit') return handleSubmitBattle(ctx);
 
   if (method === 'GET' && path === '/leaderboards') return handleLeaderboards(ctx);
+
+  if (method === 'GET' && path === '/billing/plans') return handleBillingPlans(ctx);
+  if (method === 'GET' && path === '/billing/status') return handleBillingStatus(ctx);
+  if (method === 'POST' && path === '/billing/order') return handleCreateBillingOrder(ctx);
+  if (method === 'POST' && path === '/billing/verify') return handleVerifyBillingOrder(ctx);
+  if (method === 'POST' && path === '/billing/webhook') return handleRazorpayWebhook(ctx);
 
   throw new HttpError(404, `Route not found: ${method} ${path}`);
 }

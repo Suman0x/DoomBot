@@ -652,6 +652,112 @@ export function sanitizeMpRoom(room: MpRoomState, includeStatic = true): MpRoomS
   };
 }
 
+export interface MpTickPlayer {
+  u: string; // userId
+  x: number;
+  y: number;
+  a: number; // angle
+  hp: number;
+  en: number; // energy
+  sc: number; // score
+  th: number; // throttle
+  b: boolean; // boosting
+  ac: boolean; // abilityActive
+  acd: number; // abilityCooldownSec
+  scd: number; // strikeCooldownSec
+  s2cd: number; // secondaryStrikeCooldownSec
+  dd: number; // damageDealt
+  dt: number; // damageTaken
+  cl: number; // collisions
+  au: number; // abilitiesUsed
+  ps: number; // peakSpeed
+  seq: number; // lastInputSeq
+  f?: number; // bitmask flags: 1=emp, 2=frost, 4=burn, 8=overcharge, 16=brownout, 32=hasFlag, 64=disconnected
+}
+
+export interface MpTickPacket {
+  t: number; // elapsedSec
+  sd?: 1; // suddenDeath
+  sr?: number; // sumoRadius (sumo only)
+  fp?: [number, number]; // flagPos (capture_flag only)
+  rc?: { x: number; y: number; k: string }; // repairCrate
+  pr?: MpRoomSnapshot['projectiles']; // projectiles (only when non-empty)
+  eb?: MpRoomSnapshot['envBarriers']; // envBarriers
+  ep?: MpRoomSnapshot['envPlates']; // envPlates
+  p: MpTickPlayer[];
+}
+
+export function createMpTickPacket(room: MpRoomState): MpTickPacket {
+  const pkt: MpTickPacket = {
+    t: Number(room.elapsedSec.toFixed(2)),
+    p: room.players.map((p) => {
+      let flags = 0;
+      if (p.empSlowSec > 0) flags |= 1;
+      if (p.frostSlowSec > 0) flags |= 2;
+      if (p.burnSec > 0) flags |= 4;
+      if (p.overchargeSec > 0) flags |= 8;
+      if (p.brownout) flags |= 16;
+      if (p.hasFlag) flags |= 32;
+      if (p.disconnected) flags |= 64;
+      return {
+        u: p.userId,
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+        a: Math.round(p.angle),
+        hp: Math.round(p.hp),
+        en: Math.round(p.energy),
+        sc: Math.round(p.score),
+        th: p.inputThrottle,
+        b: p.boosting,
+        ac: p.abilityActiveSec > 0,
+        acd: Number(p.abilityCooldownSec.toFixed(1)),
+        scd: Number(p.strikeCooldownSec.toFixed(1)),
+        s2cd: Number(p.secondaryStrikeCooldownSec.toFixed(1)),
+        dd: Math.round(p.damageDealt),
+        dt: Math.round(p.damageTaken),
+        cl: p.collisions,
+        au: p.abilitiesUsed,
+        ps: Math.round(p.peakSpeed || 0),
+        seq: p.lastInputSeq || 0,
+        ...(flags ? { f: flags } : {}),
+      };
+    }),
+  };
+  if (room.suddenDeath) pkt.sd = 1;
+  if (room.mode === 'sumo') pkt.sr = Math.round(room.sumoRadius);
+  if (room.mode === 'capture_flag') pkt.fp = [Math.round(room.flagPos.x), Math.round(room.flagPos.y)];
+  if (room.repairCrate) {
+    pkt.rc = {
+      x: Math.round(room.repairCrate.x),
+      y: Math.round(room.repairCrate.y),
+      k: room.repairCrate.kind || 'repair',
+    };
+  }
+  if (room.projectiles.length > 0) {
+    pkt.pr = room.projectiles.map((pr) => {
+      const z =
+        pr.arcHeight && pr.maxLifeSec
+          ? Number(
+              (0.36 + Math.sin(Math.PI * Math.max(0, Math.min(1, 1 - pr.lifeSec / pr.maxLifeSec))) * pr.arcHeight).toFixed(2)
+            )
+          : undefined;
+      return {
+        id: pr.id,
+        x: Math.round(pr.x),
+        y: Math.round(pr.y),
+        ...(z !== undefined ? { z } : {}),
+        angle: Math.round((Math.atan2(pr.vy, pr.vx) * 180) / Math.PI),
+        kind: pr.kind || (pr.isHoming ? 'missile' : 'plasma'),
+        ...(pr.landX !== undefined ? { landX: Math.round(pr.landX) } : {}),
+        ...(pr.landY !== undefined ? { landY: Math.round(pr.landY) } : {}),
+      };
+    });
+  }
+  if (room.envBarriers && room.envBarriers.length > 0) pkt.eb = room.envBarriers.map((b) => ({ ...b }));
+  if (room.envPlates && room.envPlates.length > 0) pkt.ep = room.envPlates.map((pl) => ({ ...pl }));
+  return pkt;
+}
+
 function applyManualAimWithBudget(p: MpPlayerState, aimAngle: number, maxPerCallDeg: number): void {
   const budget = Math.max(0, p.turnBudgetRemaining ?? MAX_MANUAL_TURN_BUDGET_DEG);
   if (budget <= 0) return;

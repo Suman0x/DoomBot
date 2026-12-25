@@ -305,6 +305,7 @@ export interface UserProfile {
   elo?: number;
   unlockedComponents: string[];
   achievements: string[];
+  entitlements?: UserEntitlements;
   stats: {
     totalRobots: number;
     challengesCompleted: number;
@@ -486,4 +487,99 @@ export interface ActivityItem {
   subtitle: string;
   xp?: number;
   createdAt: string;
+}
+
+export interface UserEntitlements {
+  proPass: boolean;
+  proPassPurchasedAt?: string;
+  supporter: boolean;
+  totalSupportedInr?: number;
+  activeSubscriptionPlanId?: 'pro_monthly' | 'pro_yearly';
+  activeSubscriptionStatus?: BillingSubscriptionStatus;
+  subscriptionCurrentEnd?: string;
+}
+
+export type BillingOrderStatus = 'created' | 'paid' | 'failed';
+
+export type BillingSubscriptionStatus =
+  | 'created'
+  | 'authenticated'
+  | 'active'
+  | 'pending'
+  | 'halted'
+  | 'cancelled'
+  | 'completed'
+  | 'expired';
+
+export interface BillingOrderRecord {
+  id: string;
+  razorpayOrderId: string;
+  razorpayPaymentId?: string;
+  productType: 'pro_pass' | 'support';
+  userId?: string;
+  userEmail?: string;
+  supporterName?: string;
+  supporterMessage?: string;
+  amountPaise: number;
+  currency: 'INR';
+  status: BillingOrderStatus;
+  createdAt: string;
+  paidAt?: string;
+}
+
+export interface BillingSubscriptionRecord {
+  id: string;
+  razorpaySubscriptionId: string;
+  razorpayPlanId: string;
+  planId: 'pro_monthly' | 'pro_yearly';
+  userId: string;
+  status: BillingSubscriptionStatus;
+  currentStart?: string;
+  currentEnd?: string;
+  cancelAtPeriodEnd?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingPlansResponse {
+  configured: boolean;
+  subscriptionsConfigured: boolean;
+  keyId: string | null;
+  currency: 'INR';
+  supportPresets: Array<{
+    id: string;
+    label: string;
+    amountInr: number;
+    amountPaise: number;
+    description: string;
+  }>;
+  proPass: {
+    id: 'pro_pass';
+    name: string;
+    tagline: string;
+    amountInr: number;
+    amountPaise: number;
+    currency: 'INR';
+    billingType: 'one_time';
+    features: string[];
+  };
+  subscriptions: Array<{
+    id: 'pro_monthly' | 'pro_yearly';
+    name: string;
+    interval: 'monthly' | 'yearly';
+    amountInr: number;
+    amountPaise: number;
+    currency: 'INR';
+    billingType: 'subscription';
+    badge?: string;
+    features: string[];
+    available: boolean;
+  }>;
+}
+
+export interface BillingStatusResponse {
+  entitlements: UserEntitlements;
+  activeSubscription: BillingSubscriptionRecord | null;
+  recentOrders: BillingOrderRecord[];
+  hasProAccess: boolean;
 }
