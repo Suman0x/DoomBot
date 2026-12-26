@@ -18,6 +18,7 @@ import {
   Layers,
   Moon,
   Play,
+  Plus,
   Shield,
   Sun,
   Swords,
@@ -34,6 +35,7 @@ import {
 import { DoomBotEmblem, DoomBotStencilText } from '../components/DoomBotWordmark';
 import { LandingFeatureCard } from '../components/LandingFeatureCard';
 import { LandingFooter } from '../components/LandingFooter';
+import { SPONSOR_PARTNERS } from '../data/sponsors';
 import type { CombatMoveTrigger } from '../components/IsometricBattleDiorama';
 
 const IsometricBattleDiorama = React.lazy(() =>
@@ -896,6 +898,92 @@ export const LandingPage: React.FC = () => {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SPONSORED PARTNERS */}
+      <section
+        id="sponsors"
+        className="px-[var(--design-inset)] pt-16 sm:pt-24"
+      >
+        <div className="max-w-[1360px] mx-auto border-t border-[var(--border-subtle)] pt-12 sm:pt-16 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[var(--text-secondary)]">
+                <span>Sponsored Partners</span>
+              </div>
+              <MaskedHeading>
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+                  Backed by Builders &amp; Labs
+                </h2>
+              </MaskedHeading>
+            </div>
+
+            <Link
+              to="/partners"
+              className="group inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors self-start sm:self-auto"
+            >
+              <span>View all partners</span>
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {SPONSOR_PARTNERS.map((partner) => (
+              <a
+                key={partner.id}
+                href={partner.websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={partner.name}
+                className="group relative h-28 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] flex items-center justify-center px-6 overflow-hidden transition-all duration-200 hover:-translate-y-0.5 surface-elevated"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 partner-dot-grid opacity-[0.06] text-[var(--text-primary)]"
+                />
+                <div className="relative z-10 flex items-center gap-3 transition-transform duration-200 group-hover:scale-[1.04]">
+                  {partner.logoUrl ? (
+                    <img
+                      src={partner.logoUrl}
+                      alt={`${partner.name} logo`}
+                      loading="lazy"
+                      className="max-h-10 max-w-[160px] w-auto object-contain"
+                    />
+                  ) : partner.logoMark === 'doombot' ? (
+                    <>
+                      <DoomBotEmblem className="h-9 w-9 shrink-0" />
+                      <div className="leading-none">
+                        <div className="font-display font-bold text-base tracking-[0.05em] text-[var(--text-primary)]">
+                          DOOMBOT
+                        </div>
+                        <div className="font-mono-tech text-[9px] tracking-[0.2em] mt-0.5 uppercase text-[var(--text-secondary)]">
+                          Demo Partner
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <span className="font-display font-bold text-base tracking-tight text-[var(--text-primary)]">
+                      {partner.name}
+                    </span>
+                  )}
+                </div>
+              </a>
+            ))}
+
+            <Link
+              to="/partners"
+              aria-label="Become a sponsored partner"
+              className="group h-28 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-elevated)] hover:border-[var(--text-primary)]/40 flex flex-col items-center justify-center gap-2 transition-all duration-200 hover:-translate-y-0.5"
+            >
+              <span className="h-10 w-10 rounded-full border border-[var(--border-strong)] bg-[var(--bg-panel)] group-hover:scale-105 group-hover:border-[var(--text-primary)]/40 flex items-center justify-center text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-all">
+                <Plus className="h-4.5 w-4.5" />
+              </span>
+              <span className="text-[11px] font-mono-tech uppercase tracking-[0.14em] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
+                Your Logo Here
+              </span>
+            </Link>
           </div>
         </div>
       </section>
