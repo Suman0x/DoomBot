@@ -4,8 +4,14 @@ import {
   CHALLENGE_MAP,
   CHALLENGES,
   computeLevelFromXp,
+  isAdminEmail,
+  MAX_STORY_LEVEL,
+  STORY_LEVEL_MAP,
+  STORY_LEVELS,
+  type StoryProgress,
   submitBattleSchema,
   submitChallengeSchema,
+  submitStoryResultSchema,
 } from '@doombot/shared';
 import type { ApiContext } from '../types';
 import {
@@ -506,4 +512,179 @@ export async function handleBattleAnalyze(ctx: ApiContext): Promise<Response> {
     ctx.env.GEMINI_MODELS
   );
   return jsonResponse(result);
+}
+
+function normalizeStoryProgress(raw?: Partial<StoryProgress>): StoryProgress {
+  const completed = Array.isArray(raw?.completedLevels)
+    ? Array.from(new Set(raw!.completedLevels.filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_STORY_LEVEL))).sort(
+        (a, b) => a - b
+      )
+    : [];
+  const highest = Math.min(
+    MAX_STORY_LEVEL,
+    Math.max(
+      1,
+      Number(raw?.highestUnlockedLevel) || 1,
+      completed.length ? Math.min(MAX_STORY_LEVEL, Math.max(...completed) + 1) : 1
+    )
+  );
+  return {
+    highestUnlockedLevel: highest,
+    completedLevels: completed,
+    bestScores: raw?.bestScores && typeof raw.bestScores === 'object' ? { ...raw.bestScores } : {},
+    stars: raw?.stars && typeof raw.stars === 'object' ? { ...raw.stars } : {},
+    bossDefeated: Boolean(raw?.bossDefeated || completed.includes(MAX_STORY_LEVEL)),
+  };
+}
+
+export async function handleGetStory(ctx: ApiContext): Promise<Response> {
+  if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  const oid = toObjectId(ctx.userId);
+  if (!oid) throw new HttpError(401, 'Unauthorized');
+  const userDoc = await ctx.db.collection('users').findOne({ _id: oid });
+  if (!userDoc) throw new HttpError(404, 'User not found');
+  const user = mapMongoUser(userDoc);
+
+  const isAdmin = isAdminEmail(user.email);
+  const progress = normalizeStoryProgress(user.storyProgress);
+  if (isAdmin) {
+    progress.highestUnlockedLevel = MAX_STORY_LEVEL;
+  }
+  return jsonResponse({ progress, levels: STORY_LEVELS, isAdmin });
+}
+
+export async function handleSubmitStory(ctx: ApiContext): Promise<Response> {
+  if (!ctx.userId) throw new HttpError(401, 'Unauthorized');
+  const oid = toObjectId(ctx.userId);
+  if (!oid) throw new HttpError(401, 'Unauthorized');
+  const userDoc = await ctx.db.collection('users').findOne({ _id: oid });
+  if (!userDoc) throw new HttpError(404, 'User not found');
+  const user = mapMongoUser(userDoc);
+
+  const body = await readJsonBody(ctx.request);
+  const parsed = submitStoryResultSchema.parse(body);
+  const levelDef = STORY_LEVEL_MAP[parsed.level];
+  if (!levelDef) throw new HttpError(404, 'Story level not found');
+
+  const isAdmin = isAdminEmail(user.email);
+  const currentProgress = normalizeStoryProgress(user.storyProgress);
+  if (!isAdmin && parsed.level > currentProgress.highestUnlockedLevel) {
+    throw new HttpError(403, `Level ${parsed.level} is locked. Complete Level ${currentProgress.highestUnlockedLevel} first.`);
+  }
+
+  const robot = await loadAccessibleRobot(ctx, parsed.robotId);
+  if (!robot) throw new HttpError(404, 'Robot not found');
+
+  const durationSec = Math.min(1200, Math.max(0, Number.isFinite(parsed.durationSec) ? parsed.durationSec : 0));
+  const playerScore = Math.min(50000, Math.max(0, Math.round(parsed.playerScore)));
+  const opponentScore = Math.min(50000, Math.max(0, Math.round(parsed.opponentScore)));
+  const playerHealthRemaining = Math.min(100, Math.max(0, Math.round(parsed.playerHealthRemaining)));
+
+  const alreadyCleared = currentProgress.completedLevels.includes(parsed.level);
+  let xpEarned = 0;
+  let firstClear = false;
+  let nextUnlockedLevel = currentProgress.highestUnlockedLevel;
+
+  const updatedCompleted = new Set(currentProgress.completedLevels);
+  const updatedBestScores = { ...currentProgress.bestScores };
+  const updatedStars = { ...(currentProgress.stars || {}) };
+  let earnedStars = 0;
+
+  if (parsed.winner === 'player') {
+    if (!alreadyCleared) {
+      firstClear = true;
+      xpEarned = levelDef.xpReward;
+      updatedCompleted.add(parsed.level);
+    } else {
+      xpEarned = Math.round(levelDef.xpReward * 0.25);
+    }
+    if (parsed.level < MAX_STORY_LEVEL) {
+      nextUnlockedLevel = Math.max(nextUnlockedLevel, parsed.level + 1);
+    }
+    earnedStars = 1;
+    if (playerHealthRemaining >= 50) earnedStars = 2;
+    if (
+      (durationSec <= levelDef.timeLimitSec * 0.5 || parsed.controlMode === 'autonomous') &&
+      playerHealthRemaining >= 50
+    ) {
+      earnedStars = 3;
+    } else if (durationSec <= levelDef.timeLimitSec * 0.5 || parsed.controlMode === 'autonomous') {
+      earnedStars = Math.max(earnedStars, 2);
+    }
+    const key = String(parsed.level);
+    updatedBestScores[key] = Math.max(updatedBestScores[key] ?? 0, playerScore);
+    updatedStars[key] = Math.max(updatedStars[key] ?? 0, earnedStars);
+  } else if (parsed.winner === 'draw') {
+    xpEarned = 60;
+  } else {
+    xpEarned = 30;
+  }
+
+  const updatedProgress: StoryProgress = {
+    highestUnlockedLevel: Math.min(MAX_STORY_LEVEL, nextUnlockedLevel),
+    completedLevels: Array.from(updatedCompleted).sort((a, b) => a - b),
+    bestScores: updatedBestScores,
+    stars: updatedStars,
+    bossDefeated: currentProgress.bossDefeated || updatedCompleted.has(MAX_STORY_LEVEL),
+  };
+
+  const now = new Date();
+  await ctx.db.collection('users').updateOne(
+    { _id: oid },
+    { $set: { storyProgress: updatedProgress, updatedAt: now } }
+  );
+
+  await ctx.db.collection('battles').insertOne({
+    mode: levelDef.mode,
+    playerUserId: user.id,
+    playerUsername: user.username,
+    playerRobotId: robot.id,
+    playerRobotName: robot.name,
+    opponentName: `LVL ${levelDef.level}: ${levelDef.opponent.name}`,
+    isMultiplayer: false,
+    winner: parsed.winner,
+    playerScore,
+    opponentScore,
+    playerHealthRemaining,
+    durationSec,
+    xpEarned,
+    logs: parsed.logs,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  if (parsed.winner === 'player') {
+    await ctx.db.collection('activities').insertOne({
+      userId: user.id,
+      type: 'battle_won',
+      title: levelDef.isFinalBoss
+        ? `FINAL BOSS DEFEATED: ${levelDef.title}`
+        : `Story Level ${levelDef.level} Cleared`,
+      subtitle: `Defeated ${levelDef.opponent.name} • Score ${playerScore}`,
+      xp: xpEarned,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  const gamification = await awardXpAndCheckProgress(ctx.db, user.id, xpEarned, {
+    battleWon: parsed.winner === 'player',
+    storyCleared: parsed.winner === 'player' && parsed.level === MAX_STORY_LEVEL,
+    simulationMinutesDelta: Math.min(20, Math.max(0.3, durationSec / 60)),
+  });
+
+  return jsonResponse(
+    {
+      progress: updatedProgress,
+      xpEarned,
+      earnedStars,
+      firstClear,
+      isFinalBossClear: parsed.winner === 'player' && parsed.level === MAX_STORY_LEVEL,
+      gamification: {
+        ...gamification,
+        user: gamification.user ? { ...gamification.user, storyProgress: updatedProgress } : null,
+      },
+    },
+    201
+  );
 }

@@ -8,6 +8,7 @@ export interface ProgressContext {
   challengeCompleted?: boolean;
   efficiencyScore?: number;
   battleWon?: boolean;
+  storyCleared?: boolean;
   robotPublished?: boolean;
   simulationMinutesDelta?: number;
 }
@@ -70,6 +71,7 @@ export async function awardXpAndCheckProgress(
     if ((context.efficiencyScore || 0) >= 85) candidateAchievements.push('ach_efficiency_master');
   }
   if (context?.battleWon) candidateAchievements.push('ach_first_victory');
+  if (context?.storyCleared) candidateAchievements.push('ach_story_clear');
   if (context?.robotPublished) candidateAchievements.push('ach_published_bot');
 
   const existingAchievements = new Set<string>(

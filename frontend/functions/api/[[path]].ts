@@ -13,6 +13,7 @@ import {
   handleAssistant,
   handleBattleAnalyze,
   handleDashboard,
+  handleGetStory,
   handleLeaderboards,
   handleListBattles,
   handleListChallenges,
@@ -21,6 +22,7 @@ import {
   handleStudioNlToBlocks,
   handleSubmitBattle,
   handleSubmitChallenge,
+  handleSubmitStory,
 } from '../_lib/handlers/gameplay';
 import {
   handleCloneRobot,
@@ -176,6 +178,9 @@ function isProtectedRoute(method: string, path: string): boolean {
   if (method === 'GET' && path === '/battles') return true;
   if (method === 'POST' && path === '/battles/submit') return true;
 
+  if (method === 'GET' && path === '/story') return true;
+  if (method === 'POST' && path === '/story/submit') return true;
+
   if (method === 'GET' && path === '/billing/status') return true;
 
   return false;
@@ -235,6 +240,9 @@ async function dispatchRoute(method: string, path: string, ctx: ApiContext): Pro
 
   if (method === 'GET' && path === '/battles') return handleListBattles(ctx);
   if (method === 'POST' && path === '/battles/submit') return handleSubmitBattle(ctx);
+
+  if (method === 'GET' && path === '/story') return handleGetStory(ctx);
+  if (method === 'POST' && path === '/story/submit') return handleSubmitStory(ctx);
 
   if (method === 'GET' && path === '/leaderboards') return handleLeaderboards(ctx);
 

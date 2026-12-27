@@ -116,6 +116,7 @@ export function mapMongoUser(doc: Record<string, any>): StoredUser {
       simulationMinutes: 0,
       bestEfficiency: 0,
     },
+    storyProgress: doc.storyProgress || undefined,
     createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
   };
 }
