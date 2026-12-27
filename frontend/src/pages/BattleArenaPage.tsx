@@ -84,6 +84,7 @@ import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
 import { createMultiplayerClient, MpClient, MpConnectionStatus } from '../services/multiplayerClient';
 import { AnimatedTabs, Badge, Button, Kbd, ModalShell, Panel, StatBar } from '../components/ui/Primitives';
+import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { getBossVisualSpec } from '../game/robot3dBuilder';
@@ -241,7 +242,7 @@ export const BattleArenaPage: React.FC = () => {
   const { user, setUser, fetchMe } = useAuthStore();
   const { addToast, pushNotification } = useUiStore();
 
-  const [tab, setTab] = useState<'ai' | 'multiplayer'>('ai');
+  const [tab, setTab] = useState<'ai' | 'multiplayer'>('multiplayer');
   const [mode, setMode] = useState<BattleMode>('last_standing');
   const [matchFormat, setMatchFormat] = useState<MatchFormat>('single');
   const [seriesScore, setSeriesScore] = useState({ player: 0, opponent: 0 });
@@ -1092,33 +1093,34 @@ export const BattleArenaPage: React.FC = () => {
       {!inCombatFullscreen && (
       <div className="h-12 px-3 rounded-[22px] glass-pill flex items-center justify-between gap-3 shrink-0 overflow-x-auto">
         <div className="flex items-center gap-2 shrink-0">
-          <AnimatedTabs
-            layoutId="battle-mode-tabs"
-            activeId={tab}
-            onChange={(id) => {
-              setOutcome(null);
-              setTab(id as 'ai' | 'multiplayer');
-            }}
-            tabs={[
-              { id: 'ai', label: 'Combat Arena', icon: <Swords className="h-3.5 w-3.5" /> },
-              { id: 'multiplayer', label: 'Multiplayer', icon: <Users className="h-3.5 w-3.5" /> },
-            ]}
-          />
+          <Badge tone="blue">
+            <Users className="h-3 w-3 mr-1" /> PvP Multiplayer
+          </Badge>
 
-          <select
+          <AnimatedSelect
             value={activeRobot?.id || ''}
-            onChange={(e) => {
-              const b = robots.find((r) => r.id === e.target.value);
+            minMenuWidth="min-w-[220px]"
+            className="ml-1"
+            options={robots.map((r) => ({
+              value: r.id,
+              label: r.name,
+              subLabel: `${r.stats?.performanceScore ?? 0} PWR`,
+              icon: (
+                <div className="h-6 w-6 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden">
+                  <RobotPreviewSvg
+                    chassisType={r.chassisType}
+                    components={r.components}
+                    appearance={r.appearance}
+                    size={22}
+                  />
+                </div>
+              ),
+            }))}
+            onChange={(id) => {
+              const b = robots.find((r) => r.id === id);
               if (b) selectRobot(b);
             }}
-            className="h-8 px-3 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs font-medium ml-1 max-w-[150px] cursor-pointer focus:outline-none"
-          >
-            {robots.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         {tab === 'ai' && (
@@ -1437,12 +1439,6 @@ export const BattleArenaPage: React.FC = () => {
                   <span className={hud.losBlocked ? 'text-[#F87171]' : 'text-[#6CE99E]'}>
                     {hud.losBlocked ? 'LOS BLOCKED' : 'LOS CLEAR'}
                   </span>
-                  <button
-                    onClick={() => navigate('/app/studio')}
-                    className="px-1.5 py-0.5 rounded bg-[#648CFF]/20 text-[#93C5FD] hover:bg-[#648CFF]/30 cursor-pointer"
-                  >
-                    Tune
-                  </button>
                 </div>
               )}
 
@@ -2793,20 +2789,6 @@ export const BattleArenaPage: React.FC = () => {
 
                   {roomState.status === 'lobby' && !isSpectating && (
                     <>
-                      <button
-                        onClick={() => {
-                          const next = myMpPlayer?.controlMode === 'autonomous' ? 'manual' : 'autonomous';
-                          socketRef.current?.emit('room:control_mode', { roomId: roomState.roomId, controlMode: next });
-                        }}
-                        className="h-8 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {myMpPlayer?.controlMode === 'autonomous' ? (
-                          <Cpu className="h-3.5 w-3.5 text-[#648CFF]" />
-                        ) : (
-                          <Gamepad2 className="h-3.5 w-3.5 text-[#60A5FA]" />
-                        )}
-                        {myMpPlayer?.controlMode === 'autonomous' ? 'Auto Blockly' : '3D Pilot'}
-                      </button>
                       <Button
                         variant="primary"
                         size="sm"
@@ -3540,9 +3522,6 @@ export const BattleArenaPage: React.FC = () => {
               )}
               <Button variant="secondary" size="md" onClick={() => navigate('/app/workshop')}>
                 <Wrench className="h-3.5 w-3.5" /> Workshop
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => navigate('/app/studio')}>
-                <Code2 className="h-3.5 w-3.5" /> Blockly
               </Button>
             </div>
 

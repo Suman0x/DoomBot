@@ -518,7 +518,17 @@ export async function seedMongoCatalogIfConnected() {
 
 function sanitizeUser(u: StoredUser): UserProfile {
   const { passwordHash: _ignored, googleId: _gIgnored, ...profile } = u;
-  return { ...profile, elo: profile.elo ?? 1000 };
+  return {
+    ...profile,
+    elo: profile.elo ?? 1000,
+    storyProgress: profile.storyProgress || {
+      highestUnlockedLevel: 1,
+      completedLevels: [],
+      bestScores: {},
+      stars: {},
+      bossDefeated: false,
+    },
+  };
 }
 
 function mapMongoStoredUser(doc: any): StoredUser {
@@ -538,6 +548,29 @@ function mapMongoStoredUser(doc: any): StoredUser {
     elo: doc.elo ?? 1000,
     unlockedComponents: doc.unlockedComponents || [],
     achievements: doc.achievements || [],
+    storyProgress: doc.storyProgress
+      ? {
+          highestUnlockedLevel: Number(doc.storyProgress.highestUnlockedLevel) || 1,
+          completedLevels: Array.isArray(doc.storyProgress.completedLevels)
+            ? doc.storyProgress.completedLevels.map((n: unknown) => Number(n)).filter((n: number) => Number.isFinite(n))
+            : [],
+          bestScores:
+            doc.storyProgress.bestScores && typeof doc.storyProgress.bestScores === 'object'
+              ? doc.storyProgress.bestScores
+              : {},
+          stars:
+            doc.storyProgress.stars && typeof doc.storyProgress.stars === 'object'
+              ? doc.storyProgress.stars
+              : {},
+          bossDefeated: Boolean(doc.storyProgress.bossDefeated),
+        }
+      : {
+          highestUnlockedLevel: 1,
+          completedLevels: [],
+          bestScores: {},
+          stars: {},
+          bossDefeated: false,
+        },
     stats: doc.stats,
     createdAt: new Date(doc.createdAt).toISOString(),
   };

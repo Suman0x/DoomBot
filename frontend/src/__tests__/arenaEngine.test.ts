@@ -174,9 +174,16 @@ describe('50% Expanded Battle Arena & Shared Simulation Engine', () => {
   });
 
   it('simulates Cryo Vault, Orbital Deck, and Jungle Ruin mechanics across physics & MP rooms', () => {
-    expect(ARENA_ENVIRONMENTS.map((e) => e.id)).toEqual(['battlebox', 'cryo_vault', 'orbital_deck', 'overgrown_ruin']);
+    expect(ARENA_ENVIRONMENTS.map((e) => e.id)).toEqual([
+      'battlebox',
+      'cryo_vault',
+      'orbital_deck',
+      'overgrown_ruin',
+      'obsidian_core',
+    ]);
     expect(normalizeArenaEnvironment('cyber')).toBe('battlebox');
     expect(normalizeArenaEnvironment('cryo_vault')).toBe('cryo_vault');
+    expect(normalizeArenaEnvironment('obsidian_core')).toBe('obsidian_core');
 
     // Cryo Vault: ice pools + shatterable crystal barriers + burn quench
     const p1 = createMpPlayerState({ connectionId: 'c1', userId: 'u1', username: 'Cryo1', robotId: 'r1', robotName: 'Ice' }, null, 0);

@@ -432,6 +432,14 @@ html.light .engineering-grid {
   }
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .font-poster {
   font-family: var(--font-family-display);
   letter-spacing: -0.025em;

@@ -887,6 +887,186 @@ export function buildArenaStadium(
   );
   ruinGroup.add(pollenPoints);
 
+  // =========================================================================
+  // 5. OBSIDIAN CORE (Grand Final Boss Citadel — Omega Overlord)
+  // =========================================================================
+  const obsidianGroup = new THREE.Group();
+  const obsidianCeiling = new THREE.Group();
+  scene.add(obsidianGroup);
+  ceilingGroup.add(obsidianCeiling);
+
+  const obsMat = new THREE.MeshStandardMaterial({ color: 0x110c18, roughness: 0.42, metalness: 0.88 });
+  const obsGoldMat = new THREE.MeshStandardMaterial({ color: 0xd4a448, roughness: 0.28, metalness: 0.94, emissive: 0x422a06, emissiveIntensity: 0.35 });
+  const obsVioletGlowMat = new THREE.MeshBasicMaterial({ color: 0xc084fc, toneMapped: false });
+  const obsGoldGlowMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+
+  // Sunken obsidian base plate surrounding the arena
+  const obsAbyssFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(160, 120),
+    new THREE.MeshStandardMaterial({ color: 0x06030a, roughness: 0.85, metalness: 0.35 })
+  );
+  obsAbyssFloor.rotation.x = -Math.PI / 2;
+  obsAbyssFloor.position.y = -0.35;
+  obsidianGroup.add(obsAbyssFloor);
+
+  // Perimeter gold & violet circuit walls framing the pit
+  const obsWallGeoNS = new THREE.BoxGeometry(pitW + 1.8, 1.35, 0.9);
+  const obsWallGeoEW = new THREE.BoxGeometry(0.9, 1.35, pitD + 1.8);
+  const obsWallN = new THREE.Mesh(obsWallGeoNS, obsMat);
+  obsWallN.position.set(0, 0.65, -pitD / 2 - 0.45);
+  const obsWallS = new THREE.Mesh(obsWallGeoNS, obsMat);
+  obsWallS.position.set(0, 0.65, pitD / 2 + 0.45);
+  const obsWallW = new THREE.Mesh(obsWallGeoEW, obsMat);
+  obsWallW.position.set(-pitW / 2 - 0.45, 0.65, 0);
+  const obsWallE = new THREE.Mesh(obsWallGeoEW, obsMat);
+  obsWallE.position.set(pitW / 2 + 0.45, 0.65, 0);
+  obsidianGroup.add(obsWallN, obsWallS, obsWallW, obsWallE);
+
+  // Glowing gold top rails along arena perimeter
+  const obsRailNS = new THREE.Mesh(new THREE.BoxGeometry(pitW + 1.9, 0.08, 0.14), obsGoldGlowMat);
+  obsRailNS.position.set(0, 1.34, -pitD / 2 - 0.45);
+  const obsRailS = obsRailNS.clone();
+  obsRailS.position.set(0, 1.34, pitD / 2 + 0.45);
+  const obsRailEW = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, pitD + 1.9), obsVioletGlowMat);
+  obsRailEW.position.set(-pitW / 2 - 0.45, 1.34, 0);
+  const obsRailE = obsRailEW.clone();
+  obsRailE.position.set(pitW / 2 + 0.45, 1.34, 0);
+  obsidianGroup.add(obsRailNS, obsRailS, obsRailEW, obsRailE);
+
+  // Curved monumental amphitheater rings behind the battle pit
+  for (let tier = 0; tier < 3; tier++) {
+    const r = 24 + tier * 5.2;
+    const h = 1.4 + tier * 2.1;
+    const arc = new THREE.Mesh(
+      new THREE.TorusGeometry(r, 0.55, 8, 48, Math.PI * 1.15),
+      obsMat
+    );
+    arc.rotation.x = Math.PI / 2;
+    arc.rotation.z = -Math.PI * 0.075;
+    arc.position.set(0, h, -2);
+    const trim = new THREE.Mesh(
+      new THREE.TorusGeometry(r - 0.45, 0.09, 6, 48, Math.PI * 1.15),
+      tier % 2 === 0 ? obsVioletGlowMat : obsGoldGlowMat
+    );
+    trim.rotation.x = Math.PI / 2;
+    trim.rotation.z = -Math.PI * 0.075;
+    trim.position.set(0, h + 0.35, -2);
+    obsidianGroup.add(arc, trim);
+  }
+
+  // Massive vertical violet plasma beam rising behind the north citadel
+  const obsCoreBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 1.6, 52, 24, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xd8b4fe,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+  );
+  obsCoreBeam.position.set(0, 22, -20.5);
+  const obsCoreHalo = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.8, 5.2, 52, 24, 1, true),
+    makeVolumetricMat(0xa855f7, 0.38)
+  );
+  obsCoreHalo.position.set(0, 22, -20.5);
+  const obsCorePointLight = new THREE.PointLight(0xa855f7, 45, 65, 1.3);
+  obsCorePointLight.position.set(0, 6.5, -16.5);
+  obsidianGroup.add(obsCoreBeam, obsCoreHalo, obsCorePointLight);
+
+  // Two counter-rotating concentric gold & violet gyroscopic halo rings
+  const obsHaloOuter = new THREE.Mesh(new THREE.TorusGeometry(8.8, 0.24, 10, 64), obsGoldMat);
+  obsHaloOuter.position.set(0, 10.5, -19.5);
+  const obsHaloOuterTrim = new THREE.Mesh(new THREE.TorusGeometry(8.45, 0.08, 6, 64), obsVioletGlowMat);
+  obsHaloOuter.add(obsHaloOuterTrim);
+  const obsHaloInner = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.18, 10, 48), obsMat);
+  obsHaloInner.position.set(0, 10.5, -19.5);
+  const obsHaloInnerTrim = new THREE.Mesh(new THREE.TorusGeometry(5.9, 0.07, 6, 48), obsGoldGlowMat);
+  obsHaloInner.add(obsHaloInnerTrim);
+  obsidianGroup.add(obsHaloOuter, obsHaloInner);
+
+  // 8 towering obsidian-and-gold monolithic obelisk pillars
+  [
+    [-19.5, -12.5],
+    [19.5, -12.5],
+    [-21.0, -2.0],
+    [21.0, -2.0],
+    [-19.5, 10.5],
+    [19.5, 10.5],
+    [-10.5, -15.2],
+    [10.5, -15.2],
+  ].forEach(([ox, oz], idx) => {
+    const h = idx >= 6 ? 14.5 : idx % 2 === 0 ? 12.2 : 10.0;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 2.6), obsMat);
+    base.position.set(ox, 0.5, oz);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.25, h, 4), obsMat);
+    pillar.rotation.y = Math.PI / 4;
+    pillar.position.set(ox, h * 0.5 + 0.8, oz);
+    const goldCap = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), obsGoldMat);
+    goldCap.position.set(ox, h + 1.35, oz);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, h * 0.72, 0.14), idx % 2 === 0 ? obsVioletGlowMat : obsGoldGlowMat);
+    strip.position.set(ox, h * 0.48 + 0.9, oz + 0.85);
+    obsidianGroup.add(base, pillar, goldCap, strip);
+  });
+
+  // Floating shattered obsidian monolith shards bobbing in the dark violet abyss
+  const obsShards: { mesh: THREE.Mesh; baseY: number; phase: number; rotSpd: number }[] = [];
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
+    const dist = 25 + (i % 3) * 4.5;
+    const shard = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.9 + (i % 3) * 0.45, 0),
+      i % 4 === 0 ? obsGoldMat : obsMat
+    );
+    const baseY = 3.2 + (i % 4) * 2.4;
+    shard.position.set(Math.cos(ang) * dist * 1.05, baseY, Math.sin(ang) * dist * 0.78 - 2);
+    obsidianGroup.add(shard);
+    obsShards.push({ mesh: shard, baseY, phase: i * 0.9, rotSpd: 0.2 + (i % 3) * 0.15 });
+  }
+
+  // Grand Obsidian-framed North Scoreboard Slab
+  const obsSlab = new THREE.Mesh(new THREE.BoxGeometry(15.2, 4.3, 1.0), obsMat);
+  obsSlab.position.set(0, 7.6, -13.6);
+  const obsSlabTrim = new THREE.Mesh(new THREE.BoxGeometry(15.5, 4.55, 0.16), obsGoldMat);
+  obsSlabTrim.position.set(0, 7.6, -13.9);
+  const obsScreen = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 3.4), jumbotronMat);
+  obsScreen.position.set(0, 7.6, -13.05);
+  obsidianGroup.add(obsSlab, obsSlabTrim, obsScreen);
+
+  // Rising Violet / Gold Core Embers
+  const obsEmberCount = 220;
+  const obsEmberPos = new Float32Array(obsEmberCount * 3);
+  for (let i = 0; i < obsEmberCount; i++) {
+    obsEmberPos[i * 3] = (Math.random() - 0.5) * 48;
+    obsEmberPos[i * 3 + 1] = 0.3 + Math.random() * 16;
+    obsEmberPos[i * 3 + 2] = (Math.random() - 0.5) * 34 - 2;
+  }
+  const obsEmberGeo = new THREE.BufferGeometry();
+  obsEmberGeo.setAttribute('position', new THREE.BufferAttribute(obsEmberPos, 3));
+  const obsEmberPoints = new THREE.Points(
+    obsEmberGeo,
+    new THREE.PointsMaterial({
+      map: textures.dustMoteMap,
+      color: 0xd8b4fe,
+      size: 0.28,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  obsidianGroup.add(obsEmberPoints);
+
+  // Overhead Obsidian Rim Arches
+  [-9, 9].forEach((lx) => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 32), obsMat);
+    beam.position.set(lx, 15.8, 0);
+    obsidianCeiling.add(beam);
+  });
+
   const applyTheme = (theme: ArenaTheme, jumbotronOpts: Omit<JumbotronRenderOpts, 'accentCss'>) => {
     currentTheme = theme;
     pal = ARENA_THEME_PALETTES[theme];
@@ -908,6 +1088,8 @@ export function buildArenaStadium(
     orbitalGroup.visible = theme === 'orbital_deck';
     ruinGroup.visible = theme === 'overgrown_ruin';
     ruinCeiling.visible = theme === 'overgrown_ruin';
+    obsidianGroup.visible = theme === 'obsidian_core';
+    obsidianCeiling.visible = theme === 'obsidian_core';
 
     floorMat.color.setHex(pal.floorTint);
     if (theme === 'cryo_vault') {
@@ -928,6 +1110,12 @@ export function buildArenaStadium(
       floorMat.roughnessMap = textures.ruinFloorRoughness;
       floorMat.roughness = 0.9;
       floorMat.metalness = 0.08;
+    } else if (theme === 'obsidian_core') {
+      floorMat.map = textures.orbitalFloorMap;
+      floorMat.bumpMap = textures.orbitalFloorBump;
+      floorMat.roughnessMap = textures.orbitalFloorRoughness;
+      floorMat.roughness = 0.28;
+      floorMat.metalness = 0.92;
     } else {
       floorMat.map = textures.arenaFloorMap;
       floorMat.bumpMap = textures.arenaFloorBump;
@@ -1002,6 +1190,27 @@ export function buildArenaStadium(
           if (arr[i * 3 + 1] < 0.3) arr[i * 3 + 1] = 11.5;
         }
         pollenGeo.attributes.position.needsUpdate = true;
+      } else if (currentTheme === 'obsidian_core') {
+        const pulse = 0.92 + 0.14 * Math.sin(simTime * 3.2) + hitFlashBoost * 0.4;
+        obsCoreBeam.scale.set(pulse, 1, pulse);
+        obsCoreHalo.scale.set(1 + hitFlashBoost * 0.22, 1, 1 + hitFlashBoost * 0.22);
+        obsCorePointLight.intensity = 42 + 12 * Math.sin(simTime * 2.8) + hitFlashBoost * 40;
+        obsHaloOuter.rotation.z += dt * 0.28;
+        obsHaloOuter.rotation.x = Math.sin(simTime * 0.4) * 0.14;
+        obsHaloInner.rotation.z -= dt * 0.52;
+        obsHaloInner.rotation.y = Math.cos(simTime * 0.55) * 0.18;
+        for (const sh of obsShards) {
+          sh.mesh.position.y = sh.baseY + Math.sin(simTime * 1.1 + sh.phase) * 0.65;
+          sh.mesh.rotation.y += dt * sh.rotSpd;
+          sh.mesh.rotation.x += dt * sh.rotSpd * 0.5;
+        }
+        const eArr = obsEmberGeo.attributes.position.array as Float32Array;
+        for (let i = 0; i < obsEmberCount; i++) {
+          eArr[i * 3 + 1] += (1.1 + (i % 4) * 0.28) * dt;
+          eArr[i * 3] += Math.sin(simTime * 0.8 + i) * 0.22 * dt;
+          if (eArr[i * 3 + 1] > 17) eArr[i * 3 + 1] = 0.3;
+        }
+        obsEmberGeo.attributes.position.needsUpdate = true;
       }
     },
     addContactShadow,

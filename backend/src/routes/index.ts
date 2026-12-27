@@ -13,6 +13,7 @@ import {
 } from '../controllers/robotController';
 import { listChallenges, listMyChallengeResults, submitChallengeResult } from '../controllers/challengeController';
 import { listMyBattles, submitBattleResult } from '../controllers/battleController';
+import { getStoryProgress, submitStoryResult } from '../controllers/storyController';
 import { getLeaderboards } from '../controllers/leaderboardController';
 import {
   analyzeBattleMatch,
@@ -110,6 +111,10 @@ router.post('/robots/:id/clone', requireAuth, cloneRobot);
 router.get('/challenges', optionalAuth, listChallenges);
 router.get('/challenges/results', requireAuth, listMyChallengeResults);
 router.post('/challenges/submit', writeLimiter, requireAuth, submitChallengeResult);
+
+// Story Mode (Levels 1-11)
+router.get('/story', requireAuth, getStoryProgress);
+router.post('/story/submit', writeLimiter, requireAuth, submitStoryResult);
 
 // Battles
 router.get('/battles', requireAuth, listMyBattles);

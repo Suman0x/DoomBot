@@ -178,6 +178,11 @@ export interface AiOpponentProfile {
   sensorRange?: number;
   color: number;
   design?: RobotDesign;
+  maxHp?: number;
+  damageMult?: number;
+  cooldownMult?: number;
+  aimErrorDeg?: number;
+  abilityChance?: number;
 }
 
 export interface VirtualPilotInput {
@@ -209,6 +214,7 @@ interface ThreeBattleArenaProps {
   autoAimAssist?: boolean;
   debugSensors?: boolean;
   cameraMode?: ArenaCameraMode;
+  timeLimitSec?: number;
   gauntletBuff?: 'overclock' | 'armor' | 'surge' | null;
   spectateTarget?: 'auto' | 'p1' | 'p2';
   isMultiplayer?: boolean;
@@ -323,6 +329,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       autoAimAssist = false,
       debugSensors = false,
       cameraMode = 'pit',
+      timeLimitSec: propsTimeLimitSec,
       gauntletBuff = null,
       spectateTarget = 'auto',
       isMultiplayer = false,
@@ -1151,7 +1158,14 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       let concluding = false;
       let finished = false;
       let elapsedSec = 0;
-      const timeLimitSec = ARENA_TIME_LIMIT_SEC;
+      const timeLimitSec =
+        typeof propsTimeLimitSec === 'number' && propsTimeLimitSec > 0 ? propsTimeLimitSec : ARENA_TIME_LIMIT_SEC;
+      const p2MaxHp = Math.max(40, Math.min(300, Math.round(opponent?.maxHp ?? 100)));
+      const aiDamageMult = Math.max(0.25, Math.min(2.0, opponent?.damageMult ?? 1.0));
+      const aiCooldownMult = Math.max(0.5, Math.min(3.0, opponent?.cooldownMult ?? 1.0));
+      const aiAimErrorDeg = Math.max(0, Math.min(35, opponent?.aimErrorDeg ?? 0));
+      const aiAbilityChance = Math.max(0, Math.min(1, opponent?.abilityChance ?? 1.0));
+      p2.hp = p2MaxHp;
       let currentSumoRadius = SUMO_INITIAL_RADIUS;
       let suddenDeath = false;
       let collisionCooldown = 0;
@@ -1222,7 +1236,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           elapsedSec,
           timeLimitSec,
           playerHp: Math.round(p1.hp),
-          opponentHp: Math.round(p2.hp),
+          opponentHp: Math.round((p2.hp / p2MaxHp) * 100),
           playerEnergy: Math.round(p1.energy),
           opponentEnergy: Math.round(p2.energy),
           playerScore: Math.round(p1.score),
@@ -1351,7 +1365,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           b.vy = 0;
           b.angle = angle;
           b.angularVel = 0;
-          b.hp = 100;
+          b.hp = b === p2 ? p2MaxHp : 100;
           b.energy = 100;
           b.score = 0;
           b.hasFlag = false;
@@ -1463,7 +1477,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
         const effectivePierce = Math.min(0.9, armorPiercePct + actor.passives.armorPierceBonus);
         const armorFactor = 1 - target.durabilityStat * 0.004 * (1 - effectivePierce);
-        let dmg = rawDamage * dirMult * armorFactor;
+        let dmg = rawDamage * dirMult * armorFactor * (isPlayer ? 1.0 : aiDamageMult);
         if (isEnergyDamage && target.passives.energyDamageTakenMult < 1.0) dmg *= target.passives.energyDamageTakenMult;
         if (target.ability.type === 'kinetic_brace' && target.abilityActiveSec > 0) {
           dmg *= Math.min(0.9, 0.5 * shieldBreakMult);
@@ -1520,7 +1534,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           if (isPlayer) vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'LOW ENERGY', '#F87171');
           return false;
         }
-        const coolFactor = (actor.overchargeSec > 0 ? 0.65 : 1.0) * actor.passives.cooldownMult;
+        const coolFactor = (actor.overchargeSec > 0 ? 0.65 : 1.0) * actor.passives.cooldownMult * (isPlayer ? 1.0 : aiCooldownMult);
         if (isSecondary) actor.secondaryStrikeCooldownSec = wSpec.cooldownSec * coolFactor;
         else actor.strikeCooldownSec = wSpec.cooldownSec * coolFactor;
         actor.pistonAnimSec = 0.24;
@@ -2602,7 +2616,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
           const enemyFrosted = p1.frostSlowSec > 0;
 
-          if (p2.abilityCooldownSec <= 0 && p2.energy >= p2.ability.energyCost) {
+          if (p2.abilityCooldownSec <= 0 && p2.energy >= p2.ability.energyCost && Math.random() < aiAbilityChance) {
             if (p2.ability.type === 'kinetic_brace' && distToEnemy < 140 && (p1.strikeCooldownSec <= 0.15 || distToEnemy < 75)) {
               tryAbility(p2, p1, false);
             } else if (p2.ability.type === 'emp_pulse' && distToEnemy <= 195) {
@@ -2613,7 +2627,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
 
           const fireEnemyLoSBlocked = segmentBlockedByPillar(p2.x, p2.y, p1.x, p1.y, pillars, 2).blocked;
-          const aimErrDeg = Math.abs(relativeBearingDeg(p2.x, p2.y, p2.angle, aimX, aimY));
+          const aimErrDeg =
+            Math.abs(relativeBearingDeg(p2.x, p2.y, p2.angle, aimX, aimY)) + (aiAimErrorDeg > 0 ? Math.random() * aiAimErrorDeg * 0.35 : 0);
           const maxPrimaryCone =
             p2.weapon.type === 'railgun_slug' || p2.weapon.type === 'grapple_harpoon'
               ? 10

@@ -1,6 +1,7 @@
 export * from './types';
 export * from './constants/components';
 export * from './constants/challenges';
+export * from './constants/storyLevels';
 export * from './constants/gamification';
 export * from './constants/billing';
 export * from './constants/arena';

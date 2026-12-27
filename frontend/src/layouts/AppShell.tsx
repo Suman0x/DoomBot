@@ -32,9 +32,8 @@ import { EngineerAvatar } from '../components/EngineerAvatar';
 const MAIN_NAV = [
   { to: '/app/overview', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/app/workshop', label: 'Workshop', icon: Wrench },
-  { to: '/app/studio', label: 'Studio', icon: Code2 },
-  { to: '/app/arena', label: 'Battle Arena', icon: Swords },
-  { to: '/app/explore', label: 'Explore', icon: Compass },
+  { to: '/app/arena', label: 'Arena', icon: Swords },
+  { to: '/app/explore', label: 'Builds', icon: Compass },
   { to: '/app/leaderboard', label: 'Rankings', icon: Trophy },
   { to: '/support', label: 'Support', icon: Heart },
   { to: '/partners', label: 'Partners', icon: Handshake },

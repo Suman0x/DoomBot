@@ -9,9 +9,15 @@ import {
   changePasswordSchema,
   COMPONENT_CATALOG,
   computeLevelFromXp,
+  isAdminEmail,
   loginSchema,
+  MAX_STORY_LEVEL,
   registerSchema,
   RobotDesign,
+  STORY_LEVEL_MAP,
+  STORY_LEVELS,
+  StoryProgress,
+  submitStoryResultSchema,
   updateProfileSchema,
   UserProfile,
 } from '@doombot/shared';
@@ -670,6 +676,117 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
             ? `You outscored ${body.opponentName || 'your rival'} (${body.playerScore ?? 0} vs ${body.opponentScore ?? 0}) in ${matchMode}.`
             : `Final score was ${body.playerScore ?? 0} vs ${body.opponentScore ?? 0} against ${body.opponentName || 'your rival'}. Tuning engagement range and mobility will help turn the rematch.`,
         upgrades,
+      },
+      config
+    );
+  }
+
+  if (method === 'GET' && path === '/story') {
+    const user = getCurrentUser(db, config);
+    if (!user) throw makeErr(401, 'Unauthorized', config);
+    const progress: StoryProgress = user.storyProgress || {
+      highestUnlockedLevel: 1,
+      completedLevels: [],
+      bestScores: {},
+      bossDefeated: false,
+    };
+    if (isAdminEmail(user.email)) {
+      progress.highestUnlockedLevel = MAX_STORY_LEVEL;
+    }
+    return makeOk({ progress, levels: STORY_LEVELS, isAdmin: isAdminEmail(user.email) }, config);
+  }
+
+  if (method === 'POST' && path === '/story/submit') {
+    const user = getCurrentUser(db, config);
+    if (!user) throw makeErr(401, 'Unauthorized', config);
+    const parsed = submitStoryResultSchema.safeParse(body);
+    if (!parsed.success) throw makeErr(400, parsed.error.issues[0]?.message || 'Invalid story submission', config);
+
+    const levelDef = STORY_LEVEL_MAP[parsed.data.level];
+    if (!levelDef) throw makeErr(404, 'Story level not found', config);
+
+    const prev: StoryProgress = user.storyProgress || {
+      highestUnlockedLevel: 1,
+      completedLevels: [],
+      bestScores: {},
+      stars: {},
+      bossDefeated: false,
+    };
+    if (!isAdminEmail(user.email) && parsed.data.level > prev.highestUnlockedLevel) {
+      throw makeErr(403, `Level ${parsed.data.level} is locked.`, config);
+    }
+
+    const completed = new Set(prev.completedLevels);
+    const bestScores = { ...prev.bestScores };
+    const stars = { ...(prev.stars || {}) };
+    const alreadyCleared = completed.has(parsed.data.level);
+    let xpEarned = 0;
+    let earnedStars = 0;
+    let firstClear = false;
+    let highestUnlockedLevel = prev.highestUnlockedLevel;
+
+    if (parsed.data.winner === 'player') {
+      if (!alreadyCleared) {
+        firstClear = true;
+        xpEarned = levelDef.xpReward;
+        completed.add(parsed.data.level);
+      } else {
+        xpEarned = Math.round(levelDef.xpReward * 0.25);
+      }
+      if (parsed.data.level < MAX_STORY_LEVEL) {
+        highestUnlockedLevel = Math.max(highestUnlockedLevel, parsed.data.level + 1);
+      }
+      earnedStars = 1;
+      if (parsed.data.playerHealthRemaining >= 50) earnedStars = 2;
+      if (
+        (parsed.data.durationSec <= levelDef.timeLimitSec * 0.5 || parsed.data.controlMode === 'autonomous') &&
+        parsed.data.playerHealthRemaining >= 50
+      ) {
+        earnedStars = 3;
+      } else if (parsed.data.durationSec <= levelDef.timeLimitSec * 0.5 || parsed.data.controlMode === 'autonomous') {
+        earnedStars = Math.max(earnedStars, 2);
+      }
+      const key = String(parsed.data.level);
+      bestScores[key] = Math.max(bestScores[key] ?? 0, Math.round(parsed.data.playerScore));
+      stars[key] = Math.max(stars[key] ?? 0, earnedStars);
+      user.stats.battleVictories += 1;
+    } else if (parsed.data.winner === 'draw') {
+      xpEarned = 60;
+    } else {
+      xpEarned = 30;
+    }
+
+    const updatedProgress: StoryProgress = {
+      highestUnlockedLevel,
+      completedLevels: Array.from(completed).sort((a, b) => a - b),
+      bestScores,
+      stars,
+      bossDefeated: prev.bossDefeated || completed.has(MAX_STORY_LEVEL),
+    };
+    user.storyProgress = updatedProgress;
+    user.xp += xpEarned;
+    const lvlInfo = computeLevelFromXp(user.xp);
+    user.level = lvlInfo.level;
+    user.rank = lvlInfo.rank;
+    const newlyUnlocked: string[] = [];
+    if (parsed.data.winner === 'player' && parsed.data.level === MAX_STORY_LEVEL && !user.achievements.includes('ach_story_clear')) {
+      user.achievements.push('ach_story_clear');
+      newlyUnlocked.push('ach_story_clear');
+    }
+    saveDb(db);
+    const { password: _pw, ...safeUser } = user;
+    return makeOk(
+      {
+        progress: updatedProgress,
+        xpEarned,
+        earnedStars,
+        firstClear,
+        isFinalBossClear: parsed.data.winner === 'player' && parsed.data.level === MAX_STORY_LEVEL,
+        gamification: {
+          user: safeUser,
+          newlyUnlockedAchievements: newlyUnlocked,
+          leveledUp: false,
+        },
       },
       config
     );

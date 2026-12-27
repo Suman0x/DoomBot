@@ -205,10 +205,22 @@ export const ARENA_ENVIRONMENTS: {
     shortLabel: 'Jungle Ruin',
     tagline: 'Sandstone pressure-plate shock traps • crumbling vine-covered blocks',
   },
+  {
+    id: 'obsidian_core',
+    label: 'Obsidian Core',
+    shortLabel: 'Obsidian Core',
+    tagline: 'Omega Overlord’s monolithic void citadel • violet plasma beam & gold halo rings',
+  },
 ];
 
 export function normalizeArenaEnvironment(value?: string | null): ArenaEnvironmentId {
-  if (value === 'cryo_vault' || value === 'orbital_deck' || value === 'overgrown_ruin' || value === 'battlebox') {
+  if (
+    value === 'cryo_vault' ||
+    value === 'orbital_deck' ||
+    value === 'overgrown_ruin' ||
+    value === 'obsidian_core' ||
+    value === 'battlebox'
+  ) {
     return value;
   }
   return 'battlebox';

@@ -10,6 +10,7 @@ export async function awardXpAndCheckProgress(
     challengeCompleted?: boolean;
     efficiencyScore?: number;
     battleWon?: boolean;
+    storyCleared?: boolean;
     robotPublished?: boolean;
     simulationMinutesDelta?: number;
   }
@@ -37,6 +38,9 @@ export async function awardXpAndCheckProgress(
   }
   if (context?.battleWon) {
     candidateIds.add('ach_first_victory');
+  }
+  if (context?.storyCleared) {
+    candidateIds.add('ach_story_clear');
   }
   if (context?.robotPublished) {
     candidateIds.add('ach_published_bot');

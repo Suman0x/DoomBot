@@ -1195,82 +1195,236 @@ export function getBossVisualSpec(name: string): {
   components: PlacedComponent[];
   appearance: Partial<RobotAppearance>;
 } {
-  if (name.includes('Scout')) {
+  // Level 1: Volt-01 Scout — light wheeled recon bot with Vulcan burst
+  if (name.includes('Volt-01') || name.includes('Scout')) {
+    return {
+      chassisType: 'body_basic',
+      components: [
+        { instanceId: 'b1', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -54, y: 10, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 54, y: 10, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_vulcan_gatling', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
+        { instanceId: 'b4', componentId: 'sensor_infrared', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
+      ],
+      appearance: {
+        primaryColor: '#1E293B',
+        secondaryColor: '#0284C7',
+        ledColor: '#38BDF8',
+        eyeStyle: 'cyclops',
+        skin: 'cyber_grid',
+        accessory: 'antenna',
+      },
+    };
+  }
+  // Level 2: Razorback Striker — agile jet-driven flak skirmisher
+  if (name.includes('Razorback')) {
     return {
       chassisType: 'body_interceptor',
       components: [
         { instanceId: 'b1', componentId: 'move_vector_jets', slotId: 'slot_wl', x: -58, y: 10, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_vector_jets', slotId: 'slot_wr', x: 58, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_vulcan_gatling', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
-        { instanceId: 'b4', componentId: 'sensor_infrared', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_scatter_flak', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_gyro_fin', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
+        { instanceId: 'b5', componentId: 'sensor_ultrasonic', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
       ],
-      appearance: { primaryColor: '#0F172A', secondaryColor: '#0284C7', ledColor: '#38BDF8', skin: 'cyber_grid' },
+      appearance: {
+        primaryColor: '#18181B',
+        secondaryColor: '#0369A1',
+        ledColor: '#0EA5E9',
+        eyeStyle: 'tactical',
+        skin: 'matte_carbon',
+        accessory: 'spoiler',
+      },
     };
   }
-  if (name.includes('Ironclad')) {
+  // Level 3: Bastion Juggernaut — heavy tracked sumo titan with piston ram + thorns
+  if (name.includes('Bastion') || name.includes('Ironclad')) {
     return {
-      chassisType: 'body_brawler',
+      chassisType: 'body_heavy',
       components: [
-        { instanceId: 'b1', componentId: 'move_quad_tracks', slotId: 'slot_wl', x: -64, y: 0, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_quad_tracks', slotId: 'slot_wr', x: 64, y: 0, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_piston_ram', slotId: 'slot_front', x: 0, y: -66, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_quad_tracks', slotId: 'slot_wl', x: -66, y: 0, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_quad_tracks', slotId: 'slot_wr', x: 66, y: 0, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_piston_ram', slotId: 'slot_front', x: 0, y: -68, rotation: 0 },
         { instanceId: 'b4', componentId: 'weapon_sonic_repulsor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_reactive_thorns', slotId: 'slot_sl', x: -54, y: -32, rotation: 0 },
       ],
-      appearance: { primaryColor: '#3F3F46', secondaryColor: '#7F1D1D', ledColor: '#F87171', skin: 'hazard_stripe' },
+      appearance: {
+        primaryColor: '#27272A',
+        secondaryColor: '#991B1B',
+        ledColor: '#F87171',
+        eyeStyle: 'visor',
+        skin: 'hazard_stripe',
+        accessory: 'roll_cage',
+      },
     };
   }
-  if (name.includes('Pyro')) {
+  // Level 4: Cinder Maw — low-slung racing hover bruiser with flamethrower + flak
+  if (name.includes('Cinder') || name.includes('Pyro')) {
     return {
       chassisType: 'body_racing',
       components: [
         { instanceId: 'b1', componentId: 'move_hover_thruster', slotId: 'slot_wl', x: -54, y: 12, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_hover_thruster', slotId: 'slot_wr', x: 54, y: 12, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_scatter_flak', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
-        { instanceId: 'b4', componentId: 'weapon_flamethrower', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_flamethrower', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_scatter_flak', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_nitro_thruster', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
       ],
-      appearance: { primaryColor: '#292524', secondaryColor: '#EA580C', ledColor: '#FB923C', skin: 'hazard_stripe' },
+      appearance: {
+        primaryColor: '#1C1917',
+        secondaryColor: '#EA580C',
+        ledColor: '#FB923C',
+        eyeStyle: 'matrix',
+        skin: 'hazard_stripe',
+        accessory: 'spoiler',
+      },
     };
   }
-  if (name.includes('Tesla')) {
+  // Level 5: Glacier Fang — sleek cryo hunter with freeze beam
+  if (name.includes('Glacier') || name.includes('Valkyrie')) {
+    return {
+      chassisType: 'body_interceptor',
+      components: [
+        { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -54, y: 10, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 54, y: 10, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_cryo_beam', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_cooling_fan', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
+        { instanceId: 'b5', componentId: 'sensor_ballistic_cpu', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
+      ],
+      appearance: {
+        primaryColor: '#E2E8F0',
+        secondaryColor: '#0284C7',
+        ledColor: '#38BDF8',
+        eyeStyle: 'dual_optics',
+        skin: 'brushed_titanium',
+        accessory: 'none',
+      },
+    };
+  }
+  // Level 6: Arc Weaver — orbital gyro-drive EMP & Tesla coil disruptor
+  if (name.includes('Arc Weaver') || name.includes('Tesla')) {
     return {
       chassisType: 'body_orbital',
       components: [
-        { instanceId: 'b1', componentId: 'move_omni_drive', slotId: 'slot_wl', x: -60, y: 2, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_omni_drive', slotId: 'slot_wr', x: 60, y: 2, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -60, y: 2, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 60, y: 2, rotation: 0 },
         { instanceId: 'b3', componentId: 'weapon_arc_taser', slotId: 'slot_front', x: 0, y: -68, rotation: 0 },
         { instanceId: 'b4', componentId: 'add_phase_capacitor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_emp_coil', slotId: 'slot_rear', x: 0, y: 68, rotation: 0 },
       ],
-      appearance: { primaryColor: '#1E1B4B', secondaryColor: '#0E7490', ledColor: '#22D3EE', skin: 'cyber_grid' },
+      appearance: {
+        primaryColor: '#1E1B4B',
+        secondaryColor: '#0891B2',
+        ledColor: '#22D3EE',
+        eyeStyle: 'matrix',
+        skin: 'cyber_grid',
+        accessory: 'beacon',
+      },
     };
   }
-  if (name.includes('Omega')) {
+  // Level 7: Gravity Warden (Mid-Boss) — floating maglev hammer siege mech
+  if (name.includes('Gravity Warden')) {
     return {
-      chassisType: 'body_juggernaut',
+      chassisType: 'body_orbital',
       components: [
-        { instanceId: 'b1', componentId: 'move_maglev_skid', slotId: 'slot_wl', x: -70, y: 4, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_maglev_skid', slotId: 'slot_wr', x: 70, y: 4, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_railgun', slotId: 'slot_front', x: 0, y: -78, rotation: 0 },
-        { instanceId: 'b4', componentId: 'weapon_cluster_mortar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
-        { instanceId: 'b5', componentId: 'add_overclock_core', slotId: 'slot_rear', x: 0, y: 76, rotation: 0 },
-        { instanceId: 'b6', componentId: 'add_nano_repair', slotId: 'slot_sl', x: -60, y: -40, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_maglev_skid', slotId: 'slot_wl', x: -66, y: 4, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_maglev_skid', slotId: 'slot_wr', x: 66, y: 4, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_pneumatic_hammer', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_emp_coil', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_plasma_shield', slotId: 'slot_rear', x: 0, y: 72, rotation: 0 },
       ],
-      appearance: { primaryColor: '#18181B', secondaryColor: '#581C87', ledColor: '#C084FC', skin: 'brushed_titanium' },
+      appearance: {
+        primaryColor: '#F1F5F9',
+        secondaryColor: '#4F46E5',
+        ledColor: '#A78BFA',
+        eyeStyle: 'cyclops',
+        skin: 'brushed_titanium',
+        accessory: 'beacon',
+      },
     };
   }
-  // Valkyrie Apex AI (Freezer / Hunter)
+  // Level 8: Viper Stalker — agile spider-chassis ambusher with plasma + nano repair
+  if (name.includes('Viper Stalker')) {
+    return {
+      chassisType: 'body_spider',
+      components: [
+        { instanceId: 'b1', componentId: 'move_hydraulic_leg', slotId: 'slot_wl', x: -62, y: 6, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_hydraulic_leg', slotId: 'slot_wr', x: 62, y: 6, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_plasma_cannon', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_cryo_beam', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_nano_repair', slotId: 'slot_rear', x: 0, y: 68, rotation: 0 },
+      ],
+      appearance: {
+        primaryColor: '#09090B',
+        secondaryColor: '#059669',
+        ledColor: '#34D399',
+        eyeStyle: 'dual_optics',
+        skin: 'stealth_alloy',
+        accessory: 'antenna',
+      },
+    };
+  }
+  // Level 9: Solaris Aegis — gold-armored mecanum defender with plasma + sonic repulsor
+  if (name.includes('Solaris Aegis')) {
+    return {
+      chassisType: 'body_basic',
+      components: [
+        { instanceId: 'b1', componentId: 'move_mecanum', slotId: 'slot_wl', x: -58, y: 6, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_mecanum', slotId: 'slot_wr', x: 58, y: 6, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_plasma_cannon', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_sonic_repulsor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_solar_array', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+        { instanceId: 'b6', componentId: 'add_plasma_shield', slotId: 'slot_sl', x: -54, y: -28, rotation: 0 },
+      ],
+      appearance: {
+        primaryColor: '#18181B',
+        secondaryColor: '#CA8A04',
+        ledColor: '#FACC15',
+        eyeStyle: 'visor',
+        skin: 'brushed_titanium',
+        accessory: 'roll_cage',
+      },
+    };
+  }
+  // Level 10: Crimson Sentinel (Gatekeeper) — crimson brawler with missile pod + overclock
+  if (name.includes('Crimson Sentinel')) {
+    return {
+      chassisType: 'body_brawler',
+      components: [
+        { instanceId: 'b1', componentId: 'move_tank_tracks', slotId: 'slot_wl', x: -64, y: 4, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_tank_tracks', slotId: 'slot_wr', x: 64, y: 4, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_missile_pod', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_plasma_cannon', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_overclock_core', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
+        { instanceId: 'b6', componentId: 'add_armor_plate', slotId: 'slot_sl', x: -56, y: -32, rotation: 0 },
+      ],
+      appearance: {
+        primaryColor: '#18181B',
+        secondaryColor: '#BE123C',
+        ledColor: '#F43F5E',
+        eyeStyle: 'tactical',
+        skin: 'stealth_alloy',
+        accessory: 'spoiler',
+      },
+    };
+  }
+  // Level 11: Omega Overlord (Final Boss) — colossal arachnid dreadnought with railgun + cluster mortar
   return {
-    chassisType: 'body_stealth',
+    chassisType: 'body_juggernaut',
     components: [
-      { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -52, y: 10, rotation: 0 },
-      { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 52, y: 10, rotation: 0 },
-      { instanceId: 'b3', componentId: 'weapon_cryo_beam', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
-      { instanceId: 'b4', componentId: 'weapon_harpoon_winch', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
-      { instanceId: 'b5', componentId: 'sensor_ballistic_cpu', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
+      { instanceId: 'b1', componentId: 'move_hydraulic_leg', slotId: 'slot_wl', x: -72, y: 4, rotation: 0 },
+      { instanceId: 'b2', componentId: 'move_hydraulic_leg', slotId: 'slot_wr', x: 72, y: 4, rotation: 0 },
+      { instanceId: 'b3', componentId: 'weapon_railgun', slotId: 'slot_front', x: 0, y: -78, rotation: 0 },
+      { instanceId: 'b4', componentId: 'weapon_cluster_mortar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+      { instanceId: 'b5', componentId: 'add_overclock_core', slotId: 'slot_rear', x: 0, y: 76, rotation: 0 },
+      { instanceId: 'b6', componentId: 'add_nano_repair', slotId: 'slot_sl', x: -60, y: -40, rotation: 0 },
     ],
-    appearance: { primaryColor: '#1E293B', secondaryColor: '#0369A1', ledColor: '#7DD3FC', skin: 'brushed_titanium' },
+    appearance: {
+      primaryColor: '#0A0A0D',
+      secondaryColor: '#6B21A8',
+      ledColor: '#C084FC',
+      eyeStyle: 'dual_optics',
+      skin: 'cyber_grid',
+      accessory: 'beacon',
+    },
   };
 }
 

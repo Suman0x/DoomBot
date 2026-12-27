@@ -28,11 +28,8 @@ const ContactPage = React.lazy(() => import('./pages/LegalPages').then((m) => ({
 const WorkshopPage = React.lazy(() =>
   import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage }))
 );
-const ProgrammingStudioPage = React.lazy(() =>
-  import('./pages/ProgrammingStudioPage').then((m) => ({ default: m.ProgrammingStudioPage }))
-);
-const BattleArenaPage = React.lazy(() =>
-  import('./pages/BattleArenaPage').then((m) => ({ default: m.BattleArenaPage }))
+const ArenaHubPage = React.lazy(() =>
+  import('./pages/ArenaHubPage').then((m) => ({ default: m.ArenaHubPage }))
 );
 
 const PageLoader: React.FC = () => (
@@ -109,8 +106,9 @@ const AnimatedRoutes: React.FC = () => {
             <Route index element={<Navigate to="/app/overview" replace />} />
             <Route path="overview" element={<DashboardPage />} />
             <Route path="workshop" element={<WorkshopPage />} />
-            <Route path="studio" element={<ProgrammingStudioPage />} />
-            <Route path="arena" element={<BattleArenaPage />} />
+            <Route path="studio" element={<Navigate to="/app/workshop" replace />} />
+            <Route path="story" element={<Navigate to="/app/arena?tab=story" replace />} />
+            <Route path="arena" element={<ArenaHubPage />} />
             <Route path="explore" element={<ExplorePage />} />
             <Route path="leaderboard" element={<LeaderboardPage />} />
             <Route path="billing" element={<Navigate to="/support" replace />} />
@@ -131,8 +129,8 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     description: 'Design custom 3D combat robots, program autonomous AI with visual Blockly logic, and compete in real-time 1v1 multiplayer battles.',
   },
   '/explore': {
-    title: 'Explore Robot Blueprints — DoomBot',
-    description: 'Browse, like, and clone community-built 3D combat robots and autonomous battle programs on DoomBot.',
+    title: 'Builds — User & Community Robots | DoomBot',
+    description: 'Browse your built robots and community-published 3D combat robots on DoomBot.',
   },
   '/partners': {
     title: 'Sponsored Partners — DoomBot',
@@ -168,9 +166,8 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   },
   '/app/overview': { title: 'Dashboard — DoomBot', description: 'Your DoomBot hangar, robot readiness, and live rankings.' },
   '/app/workshop': { title: '3D Workshop — DoomBot', description: 'Customize chassis, weapons, sensors, and skins in 3D.' },
-  '/app/studio': { title: 'Programming Studio — DoomBot', description: 'Program autonomous robot AI with visual Blockly blocks.' },
-  '/app/arena': { title: 'Battle Arena — DoomBot', description: 'Battle rival engineers live in real-time 3D 1v1 arena matches.' },
-  '/app/explore': { title: 'Explore Blueprints — DoomBot', description: 'Discover and remix community robot blueprints.' },
+  '/app/arena': { title: 'Arena — Story Mode & PvP | DoomBot', description: 'Play the 11-level Story Mode campaign or battle rival engineers live in 1v1 PvP multiplayer.' },
+  '/app/explore': { title: 'Builds — DoomBot', description: 'View your built robots and remix community robot builds.' },
   '/app/leaderboard': { title: 'Rankings — DoomBot', description: 'Top DoomBot engineers by XP and Battle Arena ELO.' },
   '/app/settings': { title: 'Settings — DoomBot', description: 'Configure theme, contrast, audio, graphics, and shortcuts.' },
   '/app/profile': { title: 'Engineer Profile — DoomBot', description: 'Manage your DoomBot pilot profile, avatar, and featured robot.' },

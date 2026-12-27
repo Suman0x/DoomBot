@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { resolveRobotAbility, resolveRobotWeapon, RobotDesign } from '@doombot/shared';
 import { api } from '../services/api';
+import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { useAuthStore } from '../store/authStore';
 import { useRobotStore } from '../store/robotStore';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
@@ -113,7 +114,7 @@ export const DashboardPage: React.FC = () => {
       pct: hasProgram ? 92 : 20,
       icon: Code2,
       accent: 'text-[#FBE178]',
-      action: () => navigate('/app/studio'),
+      action: () => navigate('/app/arena?tab=story'),
     },
     {
       label: '3D Battle Arena Mastery',
@@ -180,7 +181,7 @@ export const DashboardPage: React.FC = () => {
             <Plus className="h-3.5 w-3.5" /> New Robot
           </Button>
           <Button variant="primary" size="sm" onClick={() => navigate('/app/arena')}>
-            <Swords className="h-3.5 w-3.5" /> Battle Arena
+            <Swords className="h-3.5 w-3.5" /> Arena
           </Button>
         </div>
       </div>
@@ -294,16 +295,6 @@ export const DashboardPage: React.FC = () => {
 
                         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                           <button
-                            onClick={() => openBotIn(bot, '/app/studio')}
-                            className={`h-7 px-3 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                              isHeroCard
-                                ? 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
-                                : 'bg-[var(--bg-panel)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                            }`}
-                          >
-                            Code
-                          </button>
-                          <button
                             onClick={() => openBotIn(bot, '/app/arena')}
                             className={`h-7 px-3.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                               isHeroCard
@@ -335,14 +326,16 @@ export const DashboardPage: React.FC = () => {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <select
+                <AnimatedSelect
                   value={chartRange}
-                  onChange={(e) => setChartRange(e.target.value as 'weekly' | 'season')}
-                  className="h-8 px-3 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium cursor-pointer focus:outline-none"
-                >
-                  <option value="weekly">Weekly</option>
-                  <option value="season">Season</option>
-                </select>
+                  onChange={(v) => setChartRange(v as 'weekly' | 'season')}
+                  menuAlign="right"
+                  minMenuWidth="min-w-[140px]"
+                  options={[
+                    { value: 'weekly', label: 'Weekly' },
+                    { value: 'season', label: 'Season' },
+                  ]}
+                />
                 <button
                   onClick={() => navigate('/app/arena')}
                   className="h-8 w-8 rounded-full bg-[#FFFFFF] text-[#09090B] hover:brightness-95 light:bg-[#0F172A] light:text-[#FFFFFF] flex items-center justify-center transition-all duration-200 cursor-pointer shadow-xs"

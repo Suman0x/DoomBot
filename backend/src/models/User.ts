@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { AvatarIconStyle, RankTitle, UserEntitlements } from '@doombot/shared';
+import { AvatarIconStyle, RankTitle, StoryProgress, UserEntitlements } from '@doombot/shared';
 
 export interface IUserDoc extends Document {
   username: string;
@@ -17,6 +17,7 @@ export interface IUserDoc extends Document {
   unlockedComponents: string[];
   achievements: string[];
   entitlements?: UserEntitlements;
+  storyProgress?: StoryProgress;
   stats: {
     totalRobots: number;
     challengesCompleted: number;
@@ -52,6 +53,13 @@ const UserSchema = new Schema<IUserDoc>(
       activeSubscriptionPlanId: { type: String },
       activeSubscriptionStatus: { type: String },
       subscriptionCurrentEnd: { type: String },
+    },
+    storyProgress: {
+      highestUnlockedLevel: { type: Number, default: 1 },
+      completedLevels: { type: [Number], default: [] },
+      bestScores: { type: Schema.Types.Mixed, default: {} },
+      stars: { type: Schema.Types.Mixed, default: {} },
+      bossDefeated: { type: Boolean, default: false },
     },
     stats: {
       totalRobots: { type: Number, default: 0 },

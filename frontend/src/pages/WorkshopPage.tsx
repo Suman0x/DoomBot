@@ -38,6 +38,7 @@ import {
   PlacedComponent,
   RobotAppearance,
 } from '@doombot/shared';
+import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { useRobotStore } from '../store/robotStore';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
@@ -146,13 +147,13 @@ export const WorkshopPage: React.FC = () => {
         return;
       }
       if (list.length === 0) {
-        createNewDraft('Prototype Mk-I').catch(() => {});
+        createNewDraft('Prototype Mk-I').catch(() => { });
       }
     });
     return () => {
       const st = useRobotStore.getState();
       if (st.activeRobot && st.dirtyIds.includes(st.activeRobot.id)) {
-        st.saveActiveRobot().catch(() => {});
+        st.saveActiveRobot().catch(() => { });
       }
     };
   }, []);
@@ -161,7 +162,7 @@ export const WorkshopPage: React.FC = () => {
   useEffect(() => {
     if (!activeRobot || !dirtyIds.includes(activeRobot.id)) return;
     const t = setTimeout(() => {
-      useRobotStore.getState().saveActiveRobot().catch(() => {});
+      useRobotStore.getState().saveActiveRobot().catch(() => { });
     }, 750);
     return () => clearTimeout(t);
   }, [activeRobot?.id, revision, dirtyIds]);
@@ -200,8 +201,28 @@ export const WorkshopPage: React.FC = () => {
     return CHASSIS_ATTACHMENT_POINTS[key] || CHASSIS_ATTACHMENT_POINTS['body_basic'];
   }, [activeRobot?.chassisType]);
 
+  const workshopCatalog = useMemo(
+    () =>
+      COMPONENT_CATALOG.filter(
+        (c) =>
+          ![
+            'body_lightweight',
+            'body_stealth',
+            'move_standard_wheel',
+            'move_omni_drive',
+            'sensor_touch',
+            'sensor_light',
+            'add_led_bar',
+            'add_hydraulic_ram',
+            'weapon_saw_blade',
+            'weapon_harpoon_winch',
+          ].includes(c.id)
+      ),
+    []
+  );
+
   const filteredCatalog = useMemo(() => {
-    return COMPONENT_CATALOG.filter((c) => {
+    return workshopCatalog.filter((c) => {
       if (category !== 'all' && c.category !== category) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -209,7 +230,7 @@ export const WorkshopPage: React.FC = () => {
       }
       return true;
     });
-  }, [category, search]);
+  }, [workshopCatalog, category, search]);
 
   const selectedComponent = activeRobot?.components.find((c) => c.instanceId === selectedInstanceId) || null;
   const selectedDef = selectedComponent ? COMPONENT_MAP[selectedComponent.componentId] : null;
@@ -336,21 +357,19 @@ export const WorkshopPage: React.FC = () => {
       {/* CLEAN FLOATING TOP WORKSPACE BAR */}
       <header className="h-12 px-3 rounded-[22px] glass-pill flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
         <div className="flex items-center gap-2 shrink-0">
-          <select
+          <AnimatedSelect
             value={activeRobot.id}
-            onChange={(e) => {
-              const found = robots.find((r) => r.id === e.target.value);
+            minMenuWidth="min-w-[200px]"
+            options={robots.map((r) => ({
+              value: r.id,
+              label: r.name,
+              subLabel: `${r.stats?.performanceScore ?? 0} PWR`,
+            }))}
+            onChange={(id) => {
+              const found = robots.find((r) => r.id === id);
               if (found) selectRobot(found);
             }}
-            className="h-8 px-3 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs font-medium max-w-[140px] cursor-pointer focus:outline-none"
-            aria-label="Select robot"
-          >
-            {robots.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          />
 
           <input
             type="text"
@@ -375,17 +394,15 @@ export const WorkshopPage: React.FC = () => {
         <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => setViewMode('3d')}
-            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-all ${
-              viewMode === '3d' ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-all ${viewMode === '3d' ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
           >
             <Box className="h-3.5 w-3.5" /> 3D
           </button>
           <button
             onClick={() => setViewMode('2d')}
-            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-all ${
-              viewMode === '2d' ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-all ${viewMode === '2d' ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
           >
             <Grid className="h-3.5 w-3.5" /> 2D
           </button>
@@ -394,9 +411,8 @@ export const WorkshopPage: React.FC = () => {
 
           <button
             onClick={() => setExplodedView((v) => !v)}
-            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
-              explodedView ? 'bg-[#60A5FA]/20 text-[#3B82F6] border border-[#60A5FA]/40' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${explodedView ? 'bg-[#60A5FA]/20 text-[#3B82F6] border border-[#60A5FA]/40' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
             title="Exploded CAD View"
           >
             <Expand className="h-3.5 w-3.5" />
@@ -404,9 +420,8 @@ export const WorkshopPage: React.FC = () => {
           </button>
           <button
             onClick={() => setPoweredOn((p) => !p)}
-            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
-              poweredOn ? 'bg-[#22C55E]/15 text-[#16A34A] dark:text-[#4ADE80] border border-[#22C55E]/35' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${poweredOn ? 'bg-[#22C55E]/15 text-[#16A34A] dark:text-[#4ADE80] border border-[#22C55E]/35' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
             title="Toggle Test Bench Power"
           >
             <Power className="h-3.5 w-3.5" />
@@ -414,18 +429,16 @@ export const WorkshopPage: React.FC = () => {
           </button>
           <button
             onClick={() => setShowCones((s) => !s)}
-            className={`h-8 w-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-              showCones ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
-            }`}
+            className={`h-8 w-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${showCones ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+              }`}
             title="Sensor Cones"
           >
             <Radar className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => setTurntable((t) => !t)}
-            className={`h-8 w-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-              turntable ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
-            }`}
+            className={`h-8 w-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${turntable ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+              }`}
             title="Auto-Rotate"
           >
             <RotateCw className="h-3.5 w-3.5" />
@@ -467,17 +480,7 @@ export const WorkshopPage: React.FC = () => {
             variant="secondary"
             size="sm"
             onClick={async () => {
-              await saveActiveRobot().catch(() => {});
-              navigate('/app/studio');
-            }}
-          >
-            <Code2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Code</span>
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={async () => {
-              await saveActiveRobot().catch(() => {});
+              await saveActiveRobot().catch(() => { });
               navigate('/app/arena');
             }}
           >
@@ -492,9 +495,8 @@ export const WorkshopPage: React.FC = () => {
           <button
             key={p}
             onClick={() => setMobilePane(p)}
-            className={`flex-1 py-2 font-medium capitalize cursor-pointer ${
-              mobilePane === p ? 'text-[var(--tone-lime)] border-b-2 border-[var(--tone-lime)]' : 'text-[var(--text-secondary)]'
-            }`}
+            className={`flex-1 py-2 font-medium capitalize cursor-pointer ${mobilePane === p ? 'text-[var(--tone-lime)] border-b-2 border-[var(--tone-lime)]' : 'text-[var(--text-secondary)]'
+              }`}
           >
             {p}
           </button>
@@ -505,9 +507,8 @@ export const WorkshopPage: React.FC = () => {
       <div className="flex-1 flex min-h-0 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]">
         {/* LEFT SIDEBAR: PARTS & LAYERS */}
         <aside
-          className={`${
-            mobilePane === 'parts' ? 'flex w-full' : 'hidden'
-          } lg:flex lg:w-72 border-r border-[var(--border-subtle)] bg-transparent flex-col min-h-0 shrink-0`}
+          className={`${mobilePane === 'parts' ? 'flex w-full' : 'hidden'
+            } lg:flex lg:w-72 border-r border-[var(--border-subtle)] bg-transparent flex-col min-h-0 shrink-0`}
         >
           <div className="p-3 space-y-2 border-b border-[var(--border-subtle)]">
             <AnimatedTabs
@@ -516,7 +517,7 @@ export const WorkshopPage: React.FC = () => {
               onChange={(id) => setLeftTab(id as 'parts' | 'layers')}
               className="w-full grid grid-cols-2"
               tabs={[
-                { id: 'parts', label: `Parts (${COMPONENT_CATALOG.length})` },
+                { id: 'parts', label: `Parts (${workshopCatalog.length})` },
                 { id: 'layers', label: `Mounted (${activeRobot.components.length})` },
               ]}
             />
@@ -537,11 +538,10 @@ export const WorkshopPage: React.FC = () => {
                     <button
                       key={t.id}
                       onClick={() => setCategory(t.id)}
-                      className={`px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer text-center truncate transition-colors ${
-                        category === t.id
-                          ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-xs'
-                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-                      }`}
+                      className={`px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer text-center truncate transition-colors ${category === t.id
+                        ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                        }`}
                     >
                       {t.label}
                     </button>
@@ -568,13 +568,12 @@ export const WorkshopPage: React.FC = () => {
                       setHoveredSlotId(null);
                     }}
                     onClick={() => unlocked && quickAttach(comp)}
-                    className={`rounded-xl border p-2.5 flex items-center gap-2.5 transition-all duration-150 ${
-                      !unlocked
-                        ? 'opacity-40 cursor-not-allowed border-transparent'
-                        : isActiveBody
-                          ? 'border-[#648CFF]/70 bg-[#648CFF]/12 cursor-pointer shadow-xs'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] cursor-pointer'
-                    }`}
+                    className={`rounded-xl border p-2.5 flex items-center gap-2.5 transition-all duration-150 ${!unlocked
+                      ? 'opacity-40 cursor-not-allowed border-transparent'
+                      : isActiveBody
+                        ? 'border-[#648CFF]/70 bg-[#648CFF]/12 cursor-pointer shadow-xs'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] cursor-pointer'
+                      }`}
                   >
                     <ComponentThumbnailSvg component={comp} size={34} />
                     <div className="flex-1 min-w-0">
@@ -640,9 +639,8 @@ export const WorkshopPage: React.FC = () => {
                               <div
                                 key={c.instanceId}
                                 onClick={() => setSelectedInstanceId(c.instanceId)}
-                                className={`px-2 py-1.5 rounded-md flex items-center justify-between gap-2 cursor-pointer ${
-                                  selected ? 'bg-[#3B82F6]/15 text-[var(--tone-blue)] font-medium' : 'hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                                }`}
+                                className={`px-2 py-1.5 rounded-md flex items-center justify-between gap-2 cursor-pointer ${selected ? 'bg-[#3B82F6]/15 text-[var(--tone-blue)] font-medium' : 'hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  }`}
                               >
                                 <span className="truncate text-[11px]">{def.name}</span>
                                 <button
@@ -671,9 +669,8 @@ export const WorkshopPage: React.FC = () => {
 
         {/* CENTER 3D / 2D VIEWPORT (adapts cleanly to Light & Dark studio themes) */}
         <main
-          className={`${
-            mobilePane === 'canvas' ? 'flex' : 'hidden'
-          } lg:flex flex-1 relative min-w-0 min-h-0 bg-[#E8EEF7] dark:bg-[#08080A] transition-colors duration-200 overflow-hidden`}
+          className={`${mobilePane === 'canvas' ? 'flex' : 'hidden'
+            } lg:flex flex-1 relative min-w-0 min-h-0 bg-[#E8EEF7] dark:bg-[#08080A] transition-colors duration-200 overflow-hidden`}
         >
           {viewMode === '3d' ? (
             <Robot3DViewport
@@ -739,17 +736,16 @@ export const WorkshopPage: React.FC = () => {
                           }
                         }}
                         style={{ left: `${left}px`, top: `${top}px`, transform: 'translate(-50%, -50%)' }}
-                        className={`pointer-events-auto absolute h-8 w-8 rounded-full border-2 flex items-center justify-center transition-all cursor-pointer ${
-                          isHovered && isCompatible
-                            ? 'border-[var(--tone-green)] bg-[#22C55E]/25 scale-125'
-                            : isCompatible
-                              ? 'border-[var(--tone-green)] bg-[#22C55E]/15 animate-pulse'
-                              : attachedHere.some((a) => a.instanceId === selectedInstanceId)
-                                ? 'border-[#3B82F6] bg-[#3B82F6]/25'
-                                : attachedHere.length > 0
-                                  ? 'border-[var(--border-strong)] bg-[var(--bg-panel)]/85 hover:border-[var(--tone-blue)]'
-                                  : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)]/70 hover:border-[var(--text-primary)]'
-                        }`}
+                        className={`pointer-events-auto absolute h-8 w-8 rounded-full border-2 flex items-center justify-center transition-all cursor-pointer ${isHovered && isCompatible
+                          ? 'border-[var(--tone-green)] bg-[#22C55E]/25 scale-125'
+                          : isCompatible
+                            ? 'border-[var(--tone-green)] bg-[#22C55E]/15 animate-pulse'
+                            : attachedHere.some((a) => a.instanceId === selectedInstanceId)
+                              ? 'border-[#3B82F6] bg-[#3B82F6]/25'
+                              : attachedHere.length > 0
+                                ? 'border-[var(--border-strong)] bg-[var(--bg-panel)]/85 hover:border-[var(--tone-blue)]'
+                                : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)]/70 hover:border-[var(--text-primary)]'
+                          }`}
                       >
                         <span className="text-[9px] font-mono-tech text-[var(--text-primary)]">
                           {attachedHere.length > 0 ? attachedHere.length : '+'}
@@ -769,11 +765,10 @@ export const WorkshopPage: React.FC = () => {
                 <button
                   key={v}
                   onClick={() => setCameraView(v)}
-                  className={`px-2.5 py-1 rounded-full font-mono-tech text-[10px] uppercase cursor-pointer transition-colors ${
-                    cameraView === v
-                      ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] font-semibold'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
+                  className={`px-2.5 py-1 rounded-full font-mono-tech text-[10px] uppercase cursor-pointer transition-colors ${cameraView === v
+                    ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
                 >
                   {v}
                 </button>
@@ -801,9 +796,8 @@ export const WorkshopPage: React.FC = () => {
 
         {/* RIGHT INSPECTOR: BUILD & STYLE */}
         <aside
-          className={`${
-            mobilePane === 'stats' ? 'flex w-full' : 'hidden'
-          } lg:flex lg:w-72 border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex-col min-h-0 shrink-0`}
+          className={`${mobilePane === 'stats' ? 'flex w-full' : 'hidden'
+            } lg:flex lg:w-72 border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex-col min-h-0 shrink-0`}
         >
           <div className="p-3 border-b border-[var(--border-subtle)]">
             <AnimatedTabs
@@ -859,18 +853,16 @@ export const WorkshopPage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                   <button
                     onClick={() => setSymmetryMode((s) => !s)}
-                    className={`h-8 px-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${
-                      symmetryMode ? 'border-[#648CFF]/70 bg-[#648CFF]/14 text-[var(--tone-blue)] font-medium' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className={`h-8 px-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${symmetryMode ? 'border-[#648CFF]/70 bg-[#648CFF]/14 text-[var(--tone-blue)] font-medium' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
                   >
                     <span>Mirror L/R</span>
                     <FlipHorizontal className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => setShowGrid((g) => !g)}
-                    className={`h-8 px-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${
-                      showGrid ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className={`h-8 px-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${showGrid ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
                   >
                     <span>Bench Mat</span>
                     <Grid className="h-3.5 w-3.5" />
@@ -929,9 +921,8 @@ export const WorkshopPage: React.FC = () => {
                           key={c}
                           onClick={() => updateAppearance({ [row.key]: c })}
                           style={{ backgroundColor: c }}
-                          className={`h-5 w-5 rounded-full border cursor-pointer transition-transform ${
-                            row.current === c ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-secondary)] scale-110 border-transparent' : 'border-[var(--border-strong)]'
-                          }`}
+                          className={`h-5 w-5 rounded-full border cursor-pointer transition-transform ${row.current === c ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-secondary)] scale-110 border-transparent' : 'border-[var(--border-strong)]'
+                            }`}
                         />
                       ))}
                     </div>
@@ -945,11 +936,10 @@ export const WorkshopPage: React.FC = () => {
                       <button
                         key={eye.id}
                         onClick={() => updateAppearance({ eyeStyle: eye.id })}
-                        className={`px-2 py-1 rounded-xl text-[11px] border cursor-pointer transition-colors ${
-                          activeRobot.appearance.eyeStyle === eye.id
-                            ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
-                            : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
+                        className={`px-2 py-1 rounded-xl text-[11px] border cursor-pointer transition-colors ${activeRobot.appearance.eyeStyle === eye.id
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                          : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
                       >
                         {eye.label}
                       </button>
@@ -964,11 +954,10 @@ export const WorkshopPage: React.FC = () => {
                       <button
                         key={sk.id}
                         onClick={() => updateAppearance({ skin: sk.id })}
-                        className={`px-2 py-1 rounded-xl text-[11px] border cursor-pointer transition-colors ${
-                          activeRobot.appearance.skin === sk.id
-                            ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
-                            : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
+                        className={`px-2 py-1 rounded-xl text-[11px] border cursor-pointer transition-colors ${activeRobot.appearance.skin === sk.id
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                          : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
                       >
                         {sk.label}
                       </button>
@@ -983,11 +972,10 @@ export const WorkshopPage: React.FC = () => {
                       <button
                         key={acc.id}
                         onClick={() => updateAppearance({ accessory: acc.id })}
-                        className={`px-2 py-1 rounded-xl text-[11px] border cursor-pointer transition-colors ${
-                          activeRobot.appearance.accessory === acc.id
-                            ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
-                            : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
+                        className={`px-2 py-1 rounded-xl text-[11px] border cursor-pointer transition-colors ${activeRobot.appearance.accessory === acc.id
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                          : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
                       >
                         {acc.label}
                       </button>

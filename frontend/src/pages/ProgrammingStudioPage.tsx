@@ -40,6 +40,7 @@ import { buildWorkspaceFromDescription, STUDIO_PRESETS, STUDIO_SNIPPETS, StudioS
 import { api } from '../services/api';
 import { PreviewTelemetry, StudioPreviewCanvas } from '../components/StudioPreviewCanvas';
 import { STUDIO_ONBOARDING_KEY, StudioOnboardingModal, StudioUserManualModal } from '../components/StudioUserManualModal';
+import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
@@ -423,46 +424,37 @@ export const ProgrammingStudioPage: React.FC = () => {
       {/* STREAMLINED FLOATING IDE BAR */}
       <div className="h-12 px-3 rounded-[22px] glass-pill flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
         <div className="flex items-center gap-2 shrink-0">
-          <select
+          <AnimatedSelect
             value={activeRobot?.id || ''}
-            onChange={(e) => {
-              const bot = robots.find((r) => r.id === e.target.value);
+            minMenuWidth="min-w-[200px]"
+            options={robots.map((r) => ({
+              value: r.id,
+              label: r.name,
+              subLabel: `${r.stats?.performanceScore ?? 0} PWR`,
+            }))}
+            onChange={(id) => {
+              const bot = robots.find((r) => r.id === id);
               if (bot) selectRobot(bot);
             }}
-            className="h-8 px-3 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs font-medium max-w-[145px] cursor-pointer focus:outline-none"
-            aria-label="Select robot"
-          >
-            {robots.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          />
 
-          <div className="relative flex items-center">
-            <select
-              value=""
-              onChange={(e) => {
-                const tpl = STUDIO_PRESETS.find((t) => t.id === e.target.value);
-                if (tpl) {
-                  loadWorkspaceJson(tpl.json, `${tpl.name} (${tpl.tag})`);
-                  addToast({ title: `Loaded preset: ${tpl.name}`, description: tpl.desc, variant: 'default' });
-                }
-              }}
-              className="h-8 pl-3 pr-7 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] hover:border-[#60A5FA] text-xs cursor-pointer appearance-none focus:outline-none"
-              aria-label="Load behavior preset"
-            >
-              <option value="" disabled>
-                Load AI Preset...
-              </option>
-              {STUDIO_PRESETS.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
-                  {tpl.name} ({tpl.tag})
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="h-3.5 w-3.5 text-[var(--text-secondary)] pointer-events-none -ml-5 mr-1.5" />
-          </div>
+          <AnimatedSelect
+            value=""
+            placeholder="Load AI Preset..."
+            minMenuWidth="min-w-[235px]"
+            options={STUDIO_PRESETS.map((tpl) => ({
+              value: tpl.id,
+              label: tpl.name,
+              subLabel: `${tpl.tag} · ${tpl.desc}`,
+            }))}
+            onChange={(id) => {
+              const tpl = STUDIO_PRESETS.find((t) => t.id === id);
+              if (tpl) {
+                loadWorkspaceJson(tpl.json, `${tpl.name} (${tpl.tag})`);
+                addToast({ title: `Loaded preset: ${tpl.name}`, description: tpl.desc, variant: 'default' });
+              }
+            }}
+          />
 
           <button
             onClick={() => setNlBarOpen((o) => !o)}

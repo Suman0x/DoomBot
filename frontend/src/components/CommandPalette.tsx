@@ -44,9 +44,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose })
     const nav: CommandItem[] = [
       { id: 'nav_overview', label: 'Go to Overview Dashboard', group: 'Navigation', hint: 'Overview', icon: LayoutDashboard, onSelect: () => navigate('/app/overview') },
       { id: 'nav_workshop', label: 'Open 3D Robot Workshop', group: 'Navigation', hint: 'Build & 3D', icon: Wrench, onSelect: () => navigate('/app/workshop') },
-      { id: 'nav_studio', label: 'Open Blockly Programming Studio', group: 'Navigation', hint: 'Blockly IDE', icon: Code2, onSelect: () => navigate('/app/studio') },
-      { id: 'nav_arena', label: 'Enter Robot Battle Arena', group: 'Navigation', hint: 'AI / MP', icon: Swords, onSelect: () => navigate('/app/arena') },
-      { id: 'nav_explore', label: 'Explore Community Creations', group: 'Navigation', hint: 'Blueprints', icon: Compass, onSelect: () => navigate('/app/explore') },
+      { id: 'nav_arena', label: 'Enter Arena (Story & PvP)', group: 'Navigation', hint: 'Story / PvP', icon: Swords, onSelect: () => navigate('/app/arena') },
+      { id: 'nav_explore', label: 'View My Builds', group: 'Navigation', hint: 'My Robots', icon: Compass, onSelect: () => navigate('/app/explore') },
       { id: 'nav_leaderboard', label: 'View Leaderboards', group: 'Navigation', hint: 'Rankings', icon: Trophy, onSelect: () => navigate('/app/leaderboard') },
     ];
 

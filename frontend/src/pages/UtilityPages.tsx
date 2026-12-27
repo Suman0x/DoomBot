@@ -351,15 +351,6 @@ export const ProfilePage: React.FC = () => {
                           >
                             <Wrench className="h-2.5 w-2.5" /> Edit
                           </button>
-                          <button
-                            onClick={() => {
-                              selectRobot(bot);
-                              navigate('/app/studio');
-                            }}
-                            className="px-2 py-0.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[10px] hover:border-[var(--border-strong)] cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <Code2 className="h-2.5 w-2.5" /> Code
-                          </button>
                         </div>
                       </div>
                     </div>
@@ -416,11 +407,11 @@ export const ProfilePage: React.FC = () => {
               {bestChallenges.length === 0 ? (
                 <EmptyState
                   icon={<CheckCircle2 className="h-4 w-4" />}
-                  title="No Challenges Cleared"
-                  description="Write autonomous Blockly logic and pass engineering trials in the Studio."
+                  title="No Levels Cleared"
+                  description="Enter the Arena to battle through Story Mode Levels 1–11 or compete in PvP."
                   action={
-                    <Button variant="secondary" size="sm" onClick={() => navigate('/app/studio')}>
-                      Open Studio
+                    <Button variant="secondary" size="sm" onClick={() => navigate('/app/arena')}>
+                      Open Arena
                     </Button>
                   }
                 />

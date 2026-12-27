@@ -11,19 +11,19 @@ import { Robot3DViewport } from '../components/Robot3DViewport';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
 import { Badge, Button, ModalShell, Panel, Skeleton } from '../components/ui/Primitives';
+import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { EngineerAvatar } from '../components/EngineerAvatar';
 
 export const ExplorePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuthStore();
-  const { selectRobot, fetchMyRobots } = useRobotStore();
+  const { robots: myRobots, selectRobot, fetchMyRobots } = useRobotStore();
   const { addToast, pushNotification } = useUiStore();
 
   const [query, setQuery] = useState(searchParams.get('q') || '');
   const [chassis, setChassis] = useState('all');
-  const [sort, setSort] = useState('popular');
-  const [robots, setRobots] = useState<RobotDesign[]>([]);
+  const [sort, setSort] = useState('newest');
   const [loading, setLoading] = useState(true);
   const [publicProfile, setPublicProfile] = useState<any>(null);
   const [inspectedBot, setInspectedBot] = useState<RobotDesign | null>(null);
@@ -31,10 +31,9 @@ export const ExplorePage: React.FC = () => {
   const loadExplore = async () => {
     setLoading(true);
     try {
-      const { data } = await api.get('/robots/explore', {
-        params: { q: query, chassis, sort },
-      });
-      setRobots(data.robots || []);
+      if (user) {
+        await fetchMyRobots();
+      }
     } finally {
       setLoading(false);
     }
@@ -42,7 +41,31 @@ export const ExplorePage: React.FC = () => {
 
   useEffect(() => {
     loadExplore();
-  }, [chassis, sort]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const displayedRobots = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = [...myRobots];
+    if (q) {
+      list = list.filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          (r.description || '').toLowerCase().includes(q)
+      );
+    }
+    if (chassis && chassis !== 'all') {
+      list = list.filter((r) => r.chassisType === chassis);
+    }
+    if (sort === 'newest') {
+      list.sort((a, b) => Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || ''));
+    } else if (sort === 'score') {
+      list.sort((a, b) => (b.stats?.performanceScore || 0) - (a.stats?.performanceScore || 0));
+    } else {
+      list.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+    }
+    return list;
+  }, [myRobots, query, chassis, sort]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -60,8 +83,8 @@ export const ExplorePage: React.FC = () => {
       navigate('/login');
       return;
     }
-    const { data } = await api.post(`/robots/${botId}/like`);
-    setRobots((prev) => prev.map((r) => (r.id === botId ? data.robot : r)));
+    await api.post(`/robots/${botId}/like`);
+    await fetchMyRobots();
   };
 
   const handleClone = async (bot: RobotDesign) => {
@@ -90,7 +113,14 @@ export const ExplorePage: React.FC = () => {
   return (
     <div className="p-6 lg:px-8 max-w-[1320px] mx-auto space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-semibold tracking-tight">Explore Blueprints</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="font-display text-3xl font-semibold tracking-tight">My Builds</h1>
+          {user && (
+            <Badge tone="neutral" className="font-mono-tech">
+              {myRobots.length} {myRobots.length === 1 ? 'robot' : 'robots'}
+            </Badge>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -98,31 +128,39 @@ export const ExplorePage: React.FC = () => {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && loadExplore()}
-              placeholder="Search blueprints..."
+              placeholder="Search my robots..."
               className="h-9 pl-9 pr-4 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs w-52 focus:outline-none focus:border-[var(--accent-sky)]"
             />
           </div>
-          <select
+          <AnimatedSelect
             value={chassis}
-            onChange={(e) => setChassis(e.target.value)}
-            className="h-9 px-3.5 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs cursor-pointer focus:outline-none"
-          >
-            <option value="all">All Chassis</option>
-            <option value="body_basic">Mk-I Standard</option>
-            <option value="body_heavy">Titan Heavy</option>
-            <option value="body_lightweight">Carbon Feather</option>
-            <option value="body_racing">Apex Racing</option>
-          </select>
-          <select
+            onChange={setChassis}
+            minMenuWidth="min-w-[180px]"
+            options={[
+              { value: 'all', label: 'All Chassis' },
+              { value: 'body_basic', label: 'Mk-I Standard' },
+              { value: 'body_heavy', label: 'Titan Heavy' },
+              { value: 'body_lightweight', label: 'Carbon Feather' },
+              { value: 'body_racing', label: 'Apex Racing' },
+              { value: 'body_spider', label: 'Arachnid Spider' },
+              { value: 'body_stealth', label: 'Stealth Frame' },
+              { value: 'body_juggernaut', label: 'Juggernaut' },
+              { value: 'body_interceptor', label: 'Interceptor' },
+              { value: 'body_brawler', label: 'Brawler' },
+              { value: 'body_orbital', label: 'Orbital' },
+            ]}
+          />
+          <AnimatedSelect
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
-            className="h-9 px-3.5 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs cursor-pointer focus:outline-none"
-          >
-            <option value="popular">Most Liked</option>
-            <option value="score">Highest Score</option>
-            <option value="newest">Newest</option>
-          </select>
+            onChange={setSort}
+            menuAlign="right"
+            minMenuWidth="min-w-[165px]"
+            options={[
+              { value: 'newest', label: 'Newest' },
+              { value: 'score', label: 'Highest Score' },
+              { value: 'popular', label: 'Most Liked' },
+            ]}
+          />
           <Button variant="secondary" size="sm" onClick={loadExplore}>
             Filter
           </Button>
@@ -148,34 +186,48 @@ export const ExplorePage: React.FC = () => {
             </Panel>
           ))}
         </div>
-      ) : robots.length === 0 ? (
+      ) : displayedRobots.length === 0 ? (
         <Panel className="p-10 text-center space-y-3">
-          <div className="text-sm font-semibold">No blueprints matched your filters</div>
+          <div className="text-sm font-semibold">
+            {!user ? 'Sign in to view your built robots' : myRobots.length === 0 ? 'You have not built any robots yet' : 'No robots matched your filters'}
+          </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Try clearing search filters or publish your own custom bot from Workshop.
+            {!user
+              ? 'Log in to access all of your saved Workshop builds.'
+              : myRobots.length === 0
+                ? 'Open the Workshop to build and save your first custom robot.'
+                : 'Try clearing search or chassis filters.'}
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setQuery('');
-                setChassis('all');
-                setSort('popular');
-                setTimeout(loadExplore, 20);
-              }}
-            >
-              Reset Filters
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => navigate('/app/workshop')}>
-              Open Workshop
-            </Button>
+            {user ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setQuery('');
+                    setChassis('all');
+                    setSort('newest');
+                  }}
+                >
+                  Reset Filters
+                </Button>
+                <Button variant="primary" size="sm" onClick={() => navigate('/app/workshop')}>
+                  Open Workshop
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" size="sm" onClick={() => navigate('/login')}>
+                Log in
+              </Button>
+            )}
           </div>
         </Panel>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {robots.map((bot) => {
+          {displayedRobots.map((bot) => {
             const isLiked = user && bot.likedBy?.includes(user.id);
+            const isMine = user && bot.ownerId === user.id;
             const weapon = resolveRobotWeapon(bot.chassisType, bot.components);
             const ability = resolveRobotAbility(bot.chassisType, bot.components);
             return (
@@ -194,6 +246,14 @@ export const ExplorePage: React.FC = () => {
                     <Badge tone="lime" className="absolute top-2.5 right-2.5 font-mono-tech">
                       {bot.stats?.performanceScore || 0} PWR
                     </Badge>
+                    {isMine && (
+                      <Badge
+                        tone={bot.isPublished ? 'blue' : 'neutral'}
+                        className="absolute top-2.5 left-2.5 font-mono-tech"
+                      >
+                        {bot.isPublished ? 'Published' : 'Draft'}
+                      </Badge>
+                    )}
                     <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full glass-pill text-[10px] font-mono-tech flex items-center gap-1 text-[#3B82F6]">
                       <Box className="h-3 w-3" /> Inspect 3D
                     </span>

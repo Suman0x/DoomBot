@@ -291,6 +291,55 @@ export type AvatarIconStyle =
   | 'img_otaku'
   | 'img_sailor';
 
+export interface StoryProgress {
+  highestUnlockedLevel: number;
+  completedLevels: number[];
+  bestScores: Record<string, number>;
+  stars?: Record<string, number>;
+  bossDefeated: boolean;
+}
+
+export interface StoryOpponentSpec {
+  name: string;
+  role: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard' | 'Boss';
+  aiStyle: 'skirmisher' | 'brawler' | 'bruiser' | 'hunter' | 'disruptor' | 'boss';
+  loadoutSummary: string;
+  counterTip: string;
+  speed: number;
+  durability: number;
+  stability: number;
+  weight: number;
+  color: number;
+  /** Optional real combat scaling for Story Mode progression */
+  maxHp?: number;
+  damageMult?: number;
+  cooldownMult?: number;
+  aimErrorDeg?: number;
+  abilityChance?: number;
+}
+
+export interface StoryLevelDefinition {
+  level: number;
+  slug: string;
+  act: 1 | 2 | 3;
+  actTitle: string;
+  title: string;
+  subtitle: string;
+  briefing: string;
+  arena: ArenaEnvironmentId;
+  layout: ArenaLayoutPreset;
+  mode: BattleMode;
+  timeLimitSec: number;
+  xpReward: number;
+  isBoss?: boolean;
+  isFinalBoss?: boolean;
+  rewardChip?: string;
+  lockedTeaser?: string;
+  recommendedTip: string;
+  opponent: StoryOpponentSpec;
+}
+
 export interface UserProfile {
   id: string;
   username: string;
@@ -306,6 +355,7 @@ export interface UserProfile {
   unlockedComponents: string[];
   achievements: string[];
   entitlements?: UserEntitlements;
+  storyProgress?: StoryProgress;
   stats: {
     totalRobots: number;
     challengesCompleted: number;
@@ -387,7 +437,7 @@ export type BattleMode = 'last_standing' | 'sumo' | 'king_of_arena' | 'capture_f
 
 export type ArenaLayoutPreset = 'standard' | 'open_pit' | 'hazard_cross';
 
-export type ArenaEnvironmentId = 'battlebox' | 'cryo_vault' | 'orbital_deck' | 'overgrown_ruin';
+export type ArenaEnvironmentId = 'battlebox' | 'cryo_vault' | 'orbital_deck' | 'overgrown_ruin' | 'obsidian_core';
 
 export interface EnvBreakableBarrierSnapshot {
   id: string;

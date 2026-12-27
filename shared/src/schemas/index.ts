@@ -290,6 +290,18 @@ export const submitBattleSchema = z.object({
   logs: z.array(z.string().max(240)).max(200).default([]),
 });
 
+export const submitStoryResultSchema = z.object({
+  level: z.number().int().min(1).max(11),
+  robotId: z.string().trim().min(1).max(64),
+  winner: z.enum(['player', 'opponent', 'draw']),
+  playerScore: z.number().finite().min(0).max(100000),
+  opponentScore: z.number().finite().min(0).max(100000),
+  playerHealthRemaining: z.number().finite().min(0).max(100),
+  durationSec: z.number().finite().min(0).max(600),
+  controlMode: z.enum(['manual', 'autonomous']).optional(),
+  logs: z.array(z.string().max(240)).max(200).default([]),
+});
+
 export const assistantRequestSchema = z.object({
   prompt: z.string().trim().min(1, 'Prompt is required').max(2000),
   robotId: z.string().trim().max(64).optional(),

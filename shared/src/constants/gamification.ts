@@ -94,6 +94,14 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     category: 'battler',
   },
   {
+    id: 'ach_story_clear',
+    title: 'Overlord Slayer',
+    description: 'Defeat Omega Overlord on Level 11 to complete Story Mode.',
+    icon: 'Crown',
+    xpBonus: 500,
+    category: 'challenger',
+  },
+  {
     id: 'ach_published_bot',
     title: 'Open Source Blueprint',
     description: 'Publish a robot design to the Community Explore hub.',
