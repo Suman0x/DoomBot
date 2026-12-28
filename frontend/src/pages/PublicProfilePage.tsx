@@ -24,12 +24,10 @@ import {
   Trophy,
   UserCog,
   UserX,
-  X,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
   BattleRecord,
-  COMPONENT_MAP,
   computeLevelFromXp,
   RobotDesign,
   UserProfile,
@@ -39,12 +37,10 @@ import { useAuthStore } from '../store/authStore';
 import { useRobotStore } from '../store/robotStore';
 import { useUiStore } from '../store/uiStore';
 import { DoomBotEmblem } from '../components/DoomBotWordmark';
-import { Badge, Button, EmptyState, ModalShell, Panel, Skeleton } from '../components/ui/Primitives';
+import { Badge, Button, EmptyState, Panel, Skeleton } from '../components/ui/Primitives';
 import { EngineerAvatar } from '../components/EngineerAvatar';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
-import { Robot3DViewport } from '../components/Robot3DViewport';
-import { RobotRadarChart } from '../components/RobotRadarChart';
-import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
+import { BlueprintInspectorModal } from '../components/BlueprintInspectorModal';
 
 interface PublicProfilePayload {
   profile: Omit<UserProfile, 'email'>;
@@ -218,6 +214,7 @@ export const PublicProfilePage: React.FC = () => {
   const [inspectedBot, setInspectedBot] = useState<RobotDesign | null>(null);
   const [likingId, setLikingId] = useState<string | null>(null);
   const [cloningId, setCloningId] = useState<string | null>(null);
+  const [showAllAchievements, setShowAllAchievements] = useState(false);
 
   const homePath = user ? '/app/overview' : '/';
 
@@ -256,15 +253,6 @@ export const PublicProfilePage: React.FC = () => {
     fetchProfile(controller.signal);
     return () => controller.abort();
   }, [fetchProfile]);
-
-  useEffect(() => {
-    if (!inspectedBot) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setInspectedBot(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedBot]);
 
   const handleShareProfile = async () => {
     const url = `${window.location.origin}/u/${encodeURIComponent(username || '')}`;
@@ -754,7 +742,9 @@ export const PublicProfilePage: React.FC = () => {
                     </div>
                   </div>
                 ))}
-                {lockedAchievements.slice(0, Math.max(0, 6 - unlockedAchievements.length)).map((ach) => (
+                {lockedAchievements
+                  .slice(0, showAllAchievements ? lockedAchievements.length : Math.max(0, 6 - unlockedAchievements.length))
+                  .map((ach) => (
                   <div
                     key={ach.id}
                     className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs opacity-65"
@@ -770,116 +760,64 @@ export const PublicProfilePage: React.FC = () => {
                 ))}
               </div>
             )}
+
+            {lockedAchievements.length > Math.max(0, 6 - unlockedAchievements.length) && (
+              <div className="pt-1 flex justify-center">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowAllAchievements((v) => !v)}
+                >
+                  {showAllAchievements
+                    ? 'Show fewer'
+                    : `Show all ${ACHIEVEMENTS.length} achievements`}
+                </Button>
+              </div>
+            )}
           </Panel>
         </div>
       </main>
 
       {/* 3D BLUEPRINT INSPECTOR MODAL */}
-      <ModalShell open={Boolean(inspectedBot)} onClose={() => setInspectedBot(null)} maxWidth="max-w-4xl">
-        {inspectedBot && (
-          <Panel
-            className="w-full bg-[var(--bg-panel)] border-[var(--border-strong)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-lg font-semibold tracking-tight truncate">{inspectedBot.name}</h2>
-                  <Badge tone="lime" className="font-mono-tech tabular-nums">
-                    {inspectedBot.stats.performanceScore} PWR
-                  </Badge>
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Designed by @{profile.username} · {inspectedBot.components.length} modules ·{' '}
-                  {inspectedBot.program?.compiled?.blockCount || 0} Blockly blocks
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspectedBot(null)}
-                aria-label="Close blueprint inspector"
-                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+      <BlueprintInspectorModal
+        robot={inspectedBot}
+        ownerLabel={`Designed by @${profile.username}`}
+        onClose={() => setInspectedBot(null)}
+        footerLeft={
+          inspectedBot && (
+            <button
+              type="button"
+              onClick={() => handleLikeRobot(inspectedBot)}
+              disabled={likingId === inspectedBot.id}
+              className={`h-8 px-3 rounded-full border text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                isLikedByUser(inspectedBot)
+                  ? 'border-[var(--tone-red)]/50 bg-[var(--tone-red)]/10 text-[var(--tone-red)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Heart className="h-3.5 w-3.5" />
+              <span className="font-mono-tech tabular-nums">{inspectedBot.likes}</span>
+            </button>
+          )
+        }
+        footerRight={
+          inspectedBot && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setInspectedBot(null)}>
+                Close
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={cloningId === inspectedBot.id}
+                onClick={() => handleCloneRobot(inspectedBot)}
               >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="grid md:grid-cols-12 gap-5">
-              <div className="md:col-span-7 h-72 sm:h-80 rounded-2xl bg-[var(--bg-main)] border border-[var(--border-subtle)] overflow-hidden">
-                <Robot3DViewport
-                  chassisType={inspectedBot.chassisType}
-                  components={inspectedBot.components}
-                  appearance={inspectedBot.appearance}
-                  autoRotate
-                />
-              </div>
-
-              <div className="md:col-span-5 space-y-4">
-                <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 flex justify-center">
-                  <RobotRadarChart
-                    stats={inspectedBot.stats}
-                    primaryColor={inspectedBot.appearance.ledColor}
-                    size={180}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Bill of Materials
-                  </div>
-                  <div className="space-y-1 max-h-36 overflow-y-auto">
-                    {inspectedBot.components.map((c) => {
-                      const def = COMPONENT_MAP[c.componentId];
-                      if (!def) return null;
-                      return (
-                        <div
-                          key={c.instanceId}
-                          className="flex items-center gap-2 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs"
-                        >
-                          <ComponentThumbnailSvg component={def} size={24} />
-                          <span className="truncate flex-1">{def.name}</span>
-                          <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] tabular-nums">
-                            {def.weight}kg
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
-              <button
-                type="button"
-                onClick={() => handleLikeRobot(inspectedBot)}
-                disabled={likingId === inspectedBot.id}
-                className={`h-8 px-3 rounded-full border text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  isLikedByUser(inspectedBot)
-                    ? 'border-[var(--tone-red)]/50 bg-[var(--tone-red)]/10 text-[var(--tone-red)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Heart className="h-3.5 w-3.5" />
-                <span className="font-mono-tech tabular-nums">{inspectedBot.likes}</span>
-              </button>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setInspectedBot(null)}>
-                  Close
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={cloningId === inspectedBot.id}
-                  onClick={() => handleCloneRobot(inspectedBot)}
-                >
-                  <Copy className="h-3.5 w-3.5" /> Remix in Workshop
-                </Button>
-              </div>
-            </div>
-          </Panel>
-        )}
-      </ModalShell>
+                <Copy className="h-3.5 w-3.5" /> Remix in Workshop
+              </Button>
+            </>
+          )
+        }
+      />
     </div>
   );
 };

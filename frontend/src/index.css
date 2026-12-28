@@ -127,7 +127,7 @@ html.light {
   --text-secondary: #334155;
   --border-subtle: #E4E4E7;
   --border-strong: #D4D4D8;
-  --panel-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px -10px rgba(15, 23, 42, 0.14);
+  --panel-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px -10px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --shadow-card: var(--panel-shadow);
 
   --status-success: #15803D;
@@ -286,15 +286,20 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background-color: var(--border-strong);
+  background-color: color-mix(in srgb, var(--border-strong) 85%, transparent);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--accent-primary);
+  background-color: color-mix(in srgb, var(--text-secondary) 55%, transparent);
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent-primary) 28%, transparent);
+  color: var(--text-primary);
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 80%, transparent);
   outline-offset: 2px;
 }
 
@@ -304,7 +309,12 @@ h3,
 h4 {
   text-rendering: optimizeLegibility;
   font-kerning: normal;
-  letter-spacing: -0.02em;
+  text-wrap: balance;
+  letter-spacing: -0.022em;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 .app-canvas {
@@ -632,5 +642,50 @@ html {
   .victory-holo-sweep {
     animation: none !important;
     opacity: 0 !important;
+  }
+}
+
+/* Sleek, slim, hover-animated vertical scrollbar */
+.scrollbar-sleek {
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.25s ease;
+}
+
+.scrollbar-sleek:hover,
+.scrollbar-sleek:focus-within {
+  scrollbar-color: color-mix(in srgb, var(--text-secondary) 45%, transparent) transparent;
+}
+
+.scrollbar-sleek::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.scrollbar-sleek::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+.scrollbar-sleek::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  transition: background-color 0.25s ease, width 0.2s ease;
+}
+
+.scrollbar-sleek:hover::-webkit-scrollbar-thumb,
+.scrollbar-sleek:focus-within::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text-secondary) 38%, transparent);
+}
+
+.scrollbar-sleek::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-primary) 55%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollbar-sleek {
+    scroll-behavior: auto;
+    transition: none;
   }
 }

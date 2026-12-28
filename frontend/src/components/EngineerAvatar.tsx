@@ -50,14 +50,14 @@ export const EngineerAvatar: React.FC<EngineerAvatarProps> = ({
   if (imgAvatar && !imgFailed) {
     return (
       <div
-        className={`rounded-full flex items-center justify-center overflow-hidden shrink-0 ${SIZE_CLASSES[size]} ${className}`}
+        className={`flex items-center justify-center shrink-0 ${SIZE_CLASSES[size]} ${className}`}
       >
         <img
           src={imgAvatar.src}
           alt={username}
           draggable={false}
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-contain rounded-full select-none"
+          className="h-full w-full object-contain select-none"
         />
       </div>
     );

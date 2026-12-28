@@ -48,6 +48,7 @@ import {
 } from '../game/ThreeBattleArena';
 import { useRobotStore } from '../store/robotStore';
 import { useAuthStore } from '../store/authStore';
+import { useOnboardingStore } from '../store/onboardingStore';
 import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
 import { Button, ModalShell } from '../components/ui/Primitives';
@@ -1764,8 +1765,15 @@ export const StoryModePage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2.5">
                       <button
                         type="button"
+                        data-tour="story-launch"
                         disabled={!isSelectedUnlocked || loadingProgress || !activeRobot}
-                        onClick={() => handleLaunchLevel(selectedLevel.level)}
+                        onClick={() => {
+                          const onboarding = useOnboardingStore.getState();
+                          if (onboarding.step === 'start_fight') {
+                            onboarding.completeTour();
+                          }
+                          handleLaunchLevel(selectedLevel.level);
+                        }}
                         className={`group/cta h-10 px-5 rounded-full text-xs font-semibold tracking-[0.06em] uppercase inline-flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
                           isLight
                             ? 'bg-zinc-950 text-white hover:bg-zinc-800 shadow-sm'

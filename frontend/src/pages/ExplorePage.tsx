@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Heart, Copy, Search, User, Share2, X, Box, Swords, Shield, Zap } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Heart, Copy, Search, User, Share2, X, Box, Swords, Shield, Zap, Trash2 } from 'lucide-react';
 import { COMPONENT_MAP, resolveRobotAbility, resolveRobotWeapon, RobotDesign } from '@doombot/shared';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
@@ -18,7 +19,7 @@ export const ExplorePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuthStore();
-  const { robots: myRobots, selectRobot, fetchMyRobots } = useRobotStore();
+  const { robots: myRobots, selectRobot, fetchMyRobots, deleteRobot } = useRobotStore();
   const { addToast, pushNotification } = useUiStore();
 
   const [query, setQuery] = useState(searchParams.get('q') || '');
@@ -27,6 +28,26 @@ export const ExplorePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [publicProfile, setPublicProfile] = useState<any>(null);
   const [inspectedBot, setInspectedBot] = useState<RobotDesign | null>(null);
+  const [confirmDeleteBot, setConfirmDeleteBot] = useState<RobotDesign | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteBot || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteRobot(confirmDeleteBot.id);
+      if (inspectedBot?.id === confirmDeleteBot.id) setInspectedBot(null);
+      addToast({ title: `Deleted "${confirmDeleteBot.name}"`, variant: 'success' });
+      setConfirmDeleteBot(null);
+    } catch (err: any) {
+      addToast({
+        title: err?.response?.data?.message || 'Could not delete robot',
+        variant: 'error',
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const loadExplore = async () => {
     setLoading(true);
@@ -330,6 +351,17 @@ export const ExplorePage: React.FC = () => {
                     >
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
+                    {isMine && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteBot(bot)}
+                        className="h-8 w-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--tone-red)] hover:border-[var(--tone-red)]/50 hover:bg-[var(--tone-red)]/10 cursor-pointer transition-colors"
+                        title={`Delete ${bot.name}`}
+                        aria-label={`Delete ${bot.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   <Button variant="primary" size="sm" onClick={() => handleClone(bot)}>
@@ -465,6 +497,103 @@ export const ExplorePage: React.FC = () => {
               View Full Engineer Dossier
             </Button>
           </Panel>
+        )}
+      </ModalShell>
+
+      {/* DELETE CONFIRMATION MODAL */}
+      <ModalShell
+        open={Boolean(confirmDeleteBot)}
+        onClose={() => !deleting && setConfirmDeleteBot(null)}
+        maxWidth="max-w-sm"
+      >
+        {confirmDeleteBot && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl overflow-hidden"
+          >
+            {/* Header */}
+            <div className="p-5 pb-4 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <motion.div
+                  initial={{ scale: 0.7, rotate: -10 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 18, delay: 0.05 }}
+                  className="h-11 w-11 rounded-2xl bg-[var(--tone-red)]/12 border border-[var(--tone-red)]/25 text-[var(--tone-red)] flex items-center justify-center shrink-0"
+                >
+                  <Trash2 className="h-5 w-5" />
+                </motion.div>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDeleteBot(null)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors disabled:opacity-40"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="font-display text-base font-semibold tracking-tight">
+                  Delete robot blueprint?
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  This will permanently remove the robot and its saved configuration. This action cannot be undone.
+                </p>
+              </div>
+
+              {/* Compact Robot Preview Strip */}
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, delay: 0.08 }}
+                className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
+              >
+                <div className="h-12 w-12 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden">
+                  <RobotPreviewSvg
+                    chassisType={confirmDeleteBot.chassisType}
+                    components={confirmDeleteBot.components}
+                    appearance={confirmDeleteBot.appearance}
+                    size={44}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold truncate">{confirmDeleteBot.name}</div>
+                  <div className="text-[11px] font-mono-tech text-[var(--text-secondary)] tabular-nums mt-0.5">
+                    {confirmDeleteBot.stats?.performanceScore || 0} PWR ·{' '}
+                    {confirmDeleteBot.components.length} parts
+                  </div>
+                </div>
+                <Badge tone={confirmDeleteBot.isPublished ? 'blue' : 'neutral'} className="shrink-0 text-[10px]">
+                  {confirmDeleteBot.isPublished ? 'Public' : 'Draft'}
+                </Badge>
+              </motion.div>
+            </div>
+
+            {/* Balanced Footer Actions */}
+            <div className="px-5 py-3.5 bg-[var(--bg-secondary)]/60 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-2.5">
+              <Button
+                variant="secondary"
+                size="md"
+                className="w-full"
+                disabled={deleting}
+                onClick={() => setConfirmDeleteBot(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="md"
+                className="w-full"
+                loading={deleting}
+                onClick={handleConfirmDelete}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
+            </div>
+          </motion.div>
         )}
       </ModalShell>
     </div>

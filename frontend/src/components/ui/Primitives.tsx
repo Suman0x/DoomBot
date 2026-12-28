@@ -19,18 +19,18 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const base =
-    'inline-flex items-center justify-center gap-1.5 font-medium rounded-full transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer select-none';
+    'inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap rounded-full transition-all duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-main)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer select-none';
 
   const variants: Record<string, string> = {
     primary:
-      'bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:opacity-90 active:scale-[0.98] font-semibold',
+      'bg-[var(--cta-bg)] text-[var(--cta-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.2)] hover:opacity-90 active:scale-[0.97] font-semibold',
     secondary:
-      'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] active:scale-[0.98]',
+      'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-secondary)] active:scale-[0.97]',
     outline:
-      'bg-transparent text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] active:scale-[0.98]',
+      'bg-transparent text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] active:scale-[0.97]',
     ghost:
-      'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] active:scale-[0.98]',
-    danger: 'bg-[#261414] text-[#F08078] border border-[#ED6A60]/45 hover:bg-[#321818] active:scale-[0.98] light:bg-[#FEE2E2] light:text-[#991B1B] light:border-[#FCA5A5]',
+      'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] active:scale-[0.97]',
+    danger: 'bg-[#261414] text-[#F08078] border border-[#ED6A60]/45 hover:bg-[#321818] active:scale-[0.97] light:bg-[#FEE2E2] light:text-[#991B1B] light:border-[#FCA5A5] light:hover:bg-[#FECACA]',
   };
 
   const sizes: Record<string, string> = {
@@ -71,7 +71,7 @@ export const Panel: React.FC<PanelProps> = ({ children, className = '', elevated
 );
 
 const CONTROL_BASE =
-  'w-full rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 focus:outline-none focus:border-[var(--accent-primary)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/25 transition-colors';
+  'w-full rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 hover:border-[var(--border-strong)] focus:outline-none focus:border-[var(--accent-primary)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/20 transition-colors duration-150';
 
 export const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = ({ className = '', ...rest }) => (
   <input className={`h-9 px-3 ${CONTROL_BASE} ${className}`} {...rest} />
@@ -133,7 +133,7 @@ export const ModalShell: React.FC<{
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}
-        className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+        className="fixed inset-0 z-[60] bg-black/65 light:bg-slate-900/40 backdrop-blur-[6px] flex items-center justify-center p-4"
       >
         <motion.div
           role="dialog"
@@ -201,7 +201,7 @@ export const Badge: React.FC<{
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.01em] border ${tones[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.01em] border ${tones[tone]} ${className}`}
     >
       {children}
     </span>
@@ -245,7 +245,7 @@ export const ToastContainer: React.FC = () => {
         ? 'fixed bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none'
         : 'fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none';
   return (
-    <div className={posClass}>
+    <div className={posClass} aria-live="polite" aria-atomic="true">
       <AnimatePresence>
         {visibleToasts.map((t) => {
           const Icon =

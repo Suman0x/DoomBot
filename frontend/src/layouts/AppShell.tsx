@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
   Wrench,
-  Code2,
   Swords,
   Compass,
   Trophy,
@@ -28,6 +27,7 @@ import { useUiStore } from '../store/uiStore';
 import { CommandPalette } from '../components/CommandPalette';
 import { DoomBotEmblem } from '../components/DoomBotWordmark';
 import { EngineerAvatar } from '../components/EngineerAvatar';
+import { OnboardingTour } from '../components/OnboardingTour';
 
 const MAIN_NAV = [
   { to: '/app/overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -120,7 +120,7 @@ export const AppShell: React.FC = () => {
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `relative px-4 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 ${
+                `relative px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors duration-150 ${
                   isActive
                     ? 'text-[var(--pill-active-fg)] font-semibold'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -198,7 +198,7 @@ export const AppShell: React.FC = () => {
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#EF4444] ring-2 ring-[var(--bg-panel)]" />
+                <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#EF4444] ring-2 ring-[var(--bg-pill)] animate-pulse" />
               )}
             </button>
             <AnimatePresence>
@@ -220,13 +220,21 @@ export const AppShell: React.FC = () => {
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-                    {notifications.map((n) => (
-                      <div key={n.id} className="px-2 py-2 text-xs">
-                        <p className="text-[var(--text-primary)]">{n.title}</p>
-                        <p className="text-[10px] text-[var(--text-secondary)] mt-0.5">{n.time}</p>
+                  <div className="max-h-60 overflow-y-auto scrollbar-sleek divide-y divide-[var(--border-subtle)]">
+                    {notifications.length === 0 ? (
+                      <div className="px-2 py-5 text-center text-[11px] text-[var(--text-secondary)]">
+                        You're all caught up.
                       </div>
-                    ))}
+                    ) : (
+                      notifications.map((n) => (
+                        <div key={n.id} className="px-2 py-2 text-xs">
+                          <p className="text-[var(--text-primary)] leading-snug">{n.title}</p>
+                          <p className="text-[10px] font-mono-tech text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                            {n.time}
+                          </p>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </motion.div>
               )}
@@ -235,7 +243,7 @@ export const AppShell: React.FC = () => {
 
           <NavLink
             to="/app/profile"
-            className="flex items-center gap-2 p-0.5 pr-2.5 rounded-full hover:bg-[var(--bg-elevated)] transition-colors"
+            className="flex items-center gap-2 p-0.5 pr-2.5 rounded-full hover:bg-[var(--bg-elevated)] active:scale-[0.98] transition-all duration-150"
             title="Engineer Profile"
           >
             <EngineerAvatar
@@ -243,7 +251,6 @@ export const AppShell: React.FC = () => {
               color={user?.avatarColor || '#648CFF'}
               icon={user?.avatarIcon}
               size="sm"
-              className="ring-2 ring-[var(--border-strong)]"
             />
             <span className="hidden md:inline text-xs font-medium">{user?.username}</span>
           </NavLink>
@@ -352,7 +359,7 @@ export const AppShell: React.FC = () => {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 md:hidden bg-black/80 flex"
+              className="fixed inset-0 z-50 md:hidden bg-black/60 light:bg-slate-900/40 backdrop-blur-[4px] flex"
             >
               <motion.div
                 role="dialog"
@@ -441,6 +448,7 @@ export const AppShell: React.FC = () => {
       </div>
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      <OnboardingTour />
     </div>
   );
 };

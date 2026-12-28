@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useOnboardingStore } from '../store/onboardingStore';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Swords,
@@ -394,6 +395,10 @@ export const BattleArenaPage: React.FC = () => {
     if (!isFightActive) {
       setExitFullscreenHold(false);
       return;
+    }
+    const onboarding = useOnboardingStore.getState();
+    if (onboarding.step === 'start_fight') {
+      onboarding.completeTour();
     }
     setFightCallout('FIGHT!');
     const t = window.setTimeout(() => setFightCallout(null), 950);
@@ -1175,6 +1180,7 @@ export const BattleArenaPage: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
+              data-tour="arena-fight"
               title="Start Fight [F or Enter]"
               onClick={(e) => {
                 e.currentTarget.blur();
@@ -1184,6 +1190,10 @@ export const BattleArenaPage: React.FC = () => {
                 setExitFullscreenHold(false);
                 setShowShortcuts(false);
                 arenaRef.current?.startBattle();
+                const onboarding = useOnboardingStore.getState();
+                if (onboarding.step === 'start_fight') {
+                  onboarding.completeTour();
+                }
               }}
             >
               <Play className="h-3.5 w-3.5" /> Fight

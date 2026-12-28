@@ -45,6 +45,7 @@ import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { useRobotStore } from '../store/robotStore';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
+import { useOnboardingStore } from '../store/onboardingStore';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { Robot3DViewport } from '../components/Robot3DViewport';
 import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
@@ -398,11 +399,39 @@ export const WorkshopPage: React.FC = () => {
     soundEngine.playSnap();
   };
 
+  const {
+    step: tourStep,
+    workshopQueue,
+    workshopCatIndex,
+    setWorkshopQueue,
+    advanceWorkshopCategory,
+  } = useOnboardingStore();
+
+  const tourCategories = useMemo<ComponentCategory[]>(() => {
+    const ordered: ComponentCategory[] = ['body', 'movement', 'weapon', 'sensor', 'additional'];
+    return ordered.filter((cat) =>
+      COMPONENT_CATALOG.some((c) => !c.premium && c.category === cat && isPartUnlocked(c))
+    );
+  }, [levelInfo.level, hasPremiumPack, isAdmin]);
+
+  // Keep onboarding tour queue synced and auto-select the active category tab
+  useEffect(() => {
+    if (tourStep !== 'attach_part') return;
+    if (tourCategories.length === 0) return;
+    setWorkshopQueue(tourCategories);
+    const activeCat = workshopQueue[workshopCatIndex] || tourCategories[0];
+    if (activeCat) {
+      setLeftTab('parts');
+      setCategory(activeCat);
+    }
+  }, [tourStep, tourCategories, workshopQueue, workshopCatIndex, setWorkshopQueue]);
+
   const quickAttach = (comp: ComponentDefinition) => {
     if (!activeRobot) return;
     if (comp.category === 'body') {
       setChassisType(comp.id);
       soundEngine.playSnap();
+      advanceWorkshopCategory();
       return;
     }
     const compatibleSlots = attachmentPoints.filter((s) => comp.acceptedSlots.includes(s.slotType));
@@ -410,7 +439,10 @@ export const WorkshopPage: React.FC = () => {
       (s) => activeRobot.components.filter((c) => c.slotId === s.id).length < (s.maxCount || 1)
     );
     const target = emptyFirst || compatibleSlots[0];
-    if (target) attachComponentToSlot(comp, target);
+    if (target) {
+      attachComponentToSlot(comp, target);
+      advanceWorkshopCategory();
+    }
   };
 
   const handleSave = async () => {
@@ -419,6 +451,7 @@ export const WorkshopPage: React.FC = () => {
       await saveActiveRobot();
       soundEngine.playSuccess();
       addToast({ title: 'Robot saved', variant: 'success' });
+      useOnboardingStore.getState().advanceTo('go_battle', ['attach_part', 'create_robot']);
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -549,16 +582,26 @@ export const WorkshopPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button variant="primary" size="sm" onClick={handleSave} disabled={saving}>
+          <Button
+            variant="primary"
+            size="sm"
+            data-tour="workshop-save"
+            onClick={handleSave}
+            disabled={saving}
+          >
             <Save className="h-3.5 w-3.5" /> {saving ? 'Saving' : 'Save'}
           </Button>
           <Button
             variant="secondary"
             size="sm"
+            data-tour="workshop-battle"
             onClick={async () => {
               try {
                 await saveActiveRobot();
-                navigate('/app/arena');
+                const onboarding = useOnboardingStore.getState();
+                const isTouring = onboarding.step === 'attach_part' || onboarding.step === 'create_robot' || onboarding.step === 'go_battle';
+                onboarding.advanceTo('start_fight', ['attach_part', 'create_robot', 'go_battle']);
+                navigate(isTouring ? '/app/arena?tab=story' : '/app/arena');
               } catch (err: any) {
                 const msg = err?.response?.data?.message || 'Save failed — please fix errors before entering battle.';
                 addToast({ title: msg, variant: 'error' });
@@ -638,12 +681,13 @@ export const WorkshopPage: React.FC = () => {
                   {CATEGORY_TABS.map((t) => (
                     <button
                       key={t.id}
+                      data-tour={`cat-${t.id}`}
                       onClick={() => setCategory(t.id)}
                       className={`min-w-0 px-1 py-1 rounded-lg text-[10px] font-medium cursor-pointer text-center truncate transition-colors ${t.id === 'premium' ? 'col-span-2' : ''
                         } ${category === t.id
                           ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] font-semibold shadow-xs'
                           : t.id === 'premium'
-                            ? 'text-amber-300 hover:bg-amber-500/15'
+                            ? 'text-amber-300 hover:bg-amber-500/15 light:text-amber-800 light:hover:bg-amber-100'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                         }`}
                     >
@@ -655,7 +699,7 @@ export const WorkshopPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2.5 space-y-1.5">
+          <div data-tour="workshop-parts" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2.5 space-y-1.5">
             {leftTab === 'parts' ? (
               category === 'premium' ? (
                 (
@@ -671,9 +715,9 @@ export const WorkshopPage: React.FC = () => {
                   if (groupItems.length === 0) return null;
                   return (
                     <div key={group.key} className="space-y-1.5 pb-2">
-                      <div className="flex items-center justify-between px-1 pt-1 text-[10px] font-mono-tech uppercase tracking-widest text-amber-300/85">
+                      <div className="flex items-center justify-between px-1 pt-1 text-[10px] font-mono-tech uppercase tracking-widest text-amber-300/85 light:text-amber-800 font-semibold">
                         <span>{group.label}</span>
-                        <span className="text-zinc-500">{groupItems.length}</span>
+                        <span className="text-zinc-500 light:text-amber-700/70">{groupItems.length}</span>
                       </div>
                       {groupItems.map((comp) => {
                         const unlocked = isPartUnlocked(comp);
@@ -706,12 +750,12 @@ export const WorkshopPage: React.FC = () => {
                               }
                             }}
                             className={`rounded-xl border p-2.5 flex items-center gap-2.5 min-w-0 overflow-hidden transition-all duration-150 cursor-pointer ${isPreviewing
-                                ? 'border-amber-300 bg-amber-500/20 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
+                                ? 'border-amber-300 bg-amber-500/20 shadow-[0_0_16px_rgba(245,158,11,0.2)] light:border-amber-600 light:bg-amber-100 light:shadow-xs'
                                 : !unlocked
-                                  ? 'border-amber-400/45 bg-gradient-to-r from-amber-500/10 via-purple-500/8 to-amber-500/8 hover:border-amber-300'
+                                  ? 'border-amber-400/45 bg-gradient-to-r from-amber-500/10 via-purple-500/8 to-amber-500/8 hover:border-amber-300 light:border-amber-400/80 light:from-amber-50 light:via-white light:to-amber-50/70 light:hover:border-amber-600'
                                   : isActiveBody
                                     ? 'border-[#648CFF]/70 bg-[#648CFF]/12 shadow-xs'
-                                    : 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300'
+                                    : 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300 light:border-amber-400/80 light:bg-amber-50/90 light:hover:border-amber-600'
                               }`}
                           >
                             <div className="shrink-0 w-[34px] h-[34px] flex items-center justify-center overflow-hidden">
@@ -719,9 +763,9 @@ export const WorkshopPage: React.FC = () => {
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs truncate font-medium text-amber-300">{comp.name}</span>
+                                <span className="text-xs truncate font-medium text-amber-300 light:text-amber-950">{comp.name}</span>
                                 {!unlocked ? (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[9px] font-mono-tech font-bold text-amber-200 shrink-0">
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[9px] font-mono-tech font-bold text-amber-200 light:bg-amber-200/80 light:border-amber-500/70 light:text-amber-950 shrink-0">
                                     {isPreviewing ? 'ON' : `₹${comp.priceInr ?? PREMIUM_PARTS_PACK_PRICE_INR}`}
                                   </span>
                                 ) : isActiveBody ? (
@@ -771,13 +815,13 @@ export const WorkshopPage: React.FC = () => {
                         }
                       }}
                       className={`rounded-xl border p-2.5 flex items-center gap-2.5 min-w-0 overflow-hidden transition-all duration-150 ${comp.premium && !unlocked
-                        ? 'cursor-pointer border-amber-400/55 bg-gradient-to-r from-amber-500/12 via-purple-500/10 to-amber-500/10 hover:border-amber-300'
+                        ? 'cursor-pointer border-amber-400/55 bg-gradient-to-r from-amber-500/12 via-purple-500/10 to-amber-500/10 hover:border-amber-300 light:border-amber-400/80 light:from-amber-50 light:via-white light:to-amber-50/70 light:hover:border-amber-600'
                         : !unlocked
-                          ? 'opacity-65 cursor-pointer border-dashed border-[var(--border-subtle)] bg-[var(--bg-panel)]/50 hover:border-amber-400/50'
+                          ? 'opacity-75 cursor-pointer border-dashed border-[var(--border-subtle)] bg-[var(--bg-panel)]/50 hover:border-amber-400/50 light:opacity-85 light:border-[var(--border-strong)] light:hover:border-amber-600'
                           : isActiveBody
                             ? 'border-[#648CFF]/70 bg-[#648CFF]/12 cursor-pointer shadow-xs'
                             : comp.premium
-                              ? 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300 cursor-pointer'
+                              ? 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300 cursor-pointer light:border-amber-400/80 light:bg-amber-50/90 light:hover:border-amber-600'
                               : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] cursor-pointer'
                         }`}
                     >
@@ -786,15 +830,15 @@ export const WorkshopPage: React.FC = () => {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1">
-                          <span className={`text-xs truncate font-medium ${comp.premium ? 'text-amber-300' : ''}`}>
+                          <span className={`text-xs truncate font-medium ${comp.premium ? 'text-amber-300 light:text-amber-950' : ''}`}>
                             {comp.name}
                           </span>
                           {comp.premium && !unlocked ? (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[9px] font-mono-tech font-bold text-amber-200 shrink-0">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[9px] font-mono-tech font-bold text-amber-200 light:bg-amber-200/80 light:border-amber-500/70 light:text-amber-950 shrink-0">
                               ₹{comp.priceInr ?? PREMIUM_PARTS_PACK_PRICE_INR}
                             </span>
                           ) : !unlocked ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9px] font-mono-tech font-semibold text-amber-300 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9px] font-mono-tech font-semibold text-amber-300 light:bg-amber-100 light:border-amber-400/70 light:text-amber-900 shrink-0">
                               <Lock className="h-2.5 w-2.5" /> LVL {comp.unlockLevel}
                             </span>
                           ) : isActiveBody ? (

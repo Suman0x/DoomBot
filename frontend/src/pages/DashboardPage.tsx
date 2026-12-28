@@ -11,12 +11,14 @@ import {
   Radar,
   Shield,
   Bot,
+  Compass,
 } from 'lucide-react';
-import { resolveRobotAbility, resolveRobotWeapon, RobotDesign } from '@doombot/shared';
+import { isAdminEmail, resolveRobotAbility, resolveRobotWeapon, RobotDesign } from '@doombot/shared';
 import { api } from '../services/api';
 import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { useAuthStore } from '../store/authStore';
 import { useRobotStore } from '../store/robotStore';
+import { useOnboardingStore } from '../store/onboardingStore';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { Button, Panel, Skeleton } from '../components/ui/Primitives';
 import { AiAssistantPanel } from '../components/AiAssistantPanel';
@@ -47,6 +49,8 @@ export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { user, setUser } = useAuthStore();
   const { selectRobot, createNewDraft } = useRobotStore();
+  const { advanceTo, restartTour } = useOnboardingStore();
+  const isAdmin = isAdminEmail(user?.email);
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [topEngineers, setTopEngineers] = useState<TopEngineerRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,6 +73,7 @@ export const DashboardPage: React.FC = () => {
   }, []);
 
   const handleBuildNew = async () => {
+    advanceTo('attach_part', 'go_workshop');
     const bot = await createNewDraft(`DoomBot-${Math.floor(100 + Math.random() * 900)}`);
     selectRobot(bot);
     navigate('/app/workshop');
@@ -174,10 +179,25 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={restartTour}
+              title="Admin: launch onboarding tour from the beginning"
+            >
+              <Compass className="h-3.5 w-3.5 text-[var(--tone-blue)]" /> Tour Demo
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={() => setAssistantOpen(true)}>
             <Bot className="h-3.5 w-3.5 text-[#648CFF]" /> AI Coach
           </Button>
-          <Button variant="secondary" size="sm" onClick={handleBuildNew}>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-tour="dashboard-workshop"
+            onClick={handleBuildNew}
+          >
             <Plus className="h-3.5 w-3.5" /> New Robot
           </Button>
           <Button variant="primary" size="sm" onClick={() => navigate('/app/arena')}>
