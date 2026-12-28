@@ -18,7 +18,6 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom', 'react-router-dom', 'zustand'],
           'vendor-motion': ['framer-motion', 'lucide-react'],
           'vendor-three': ['three'],
-          'vendor-blockly': ['blockly'],
         },
       },
     },

@@ -9,8 +9,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  Copy,
   Cpu,
   Crown,
+  Download,
   Flame,
   Gamepad2,
   Lock,
@@ -50,6 +52,15 @@ import { useUiStore } from '../store/uiStore';
 import { api } from '../services/api';
 import { Button, ModalShell } from '../components/ui/Primitives';
 import { AnimatedSelect } from '../components/ui/AnimatedSelect';
+import {
+  ActVictoryCard,
+  ActVictoryCardModal,
+  copyVictoryCardToClipboard,
+  downloadVictoryCardPng,
+  getTierForLevel,
+  VICTORY_CARD_META,
+  VictoryCardTier,
+} from '../components/ActVictoryCard';
 import { RobotPreviewSvg } from '../components/RobotPreviewSvg';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { soundEngine } from '../utils/sound';
@@ -82,6 +93,26 @@ const MODE_LABELS: Record<string, string> = {
   king_of_arena: 'King of Arena',
   capture_flag: 'Capture the Flag',
 };
+
+const BOSS_DIALOGUE: Record<number, { taunt: string; defeat: string }> = {
+  1: { taunt: 'Calibration starts now, rookie. Hold your line!', defeat: 'Diagnostic error... hull offline.' },
+  2: { taunt: 'My twin saws carve steel like paper!', defeat: 'Thrusters stalled... good strike.' },
+  3: { taunt: 'One charge and you are out of the ring.', defeat: 'Impossible! Nobody moves Bastion!' },
+  4: { taunt: 'Slide on the ice and burn in my flame.', defeat: 'Core overheated... cooling down.' },
+  5: { taunt: 'Freeze where you stand. The saw awaits.', defeat: 'Cryo line shattered...' },
+  6: { taunt: 'The center ring belongs to my current.', defeat: 'Grid overload! Power lost!' },
+  7: { taunt: 'Kneel beneath the weight of orbital gravity.', defeat: 'Maglev core failing... well fought.' },
+  8: { taunt: 'One wrong step and the ruin claims you.', defeat: 'Snare triggered... against me.' },
+  9: { taunt: 'The Core Key stays guarded by light itself.', defeat: 'Shield breached. Take the key.' },
+  10: { taunt: 'None pass the Crimson Gatekeeper alive.', defeat: 'The inner chamber... is yours.' },
+  11: { taunt: 'You dare challenge the Obsidian Core? Witness extinction.', defeat: 'System... absolute... failure. Champion.' },
+};
+
+const ACT_MILESTONES = [
+  { act: 1, title: 'Pit Champion', reward: 'Act I Emblem', maxLvl: 3 },
+  { act: 2, title: 'Gravity Breaker', reward: 'Gravity Crest', maxLvl: 7 },
+  { act: 3, title: 'Overlord Slayer', reward: 'Obsidian Badge', maxLvl: 11 },
+] as const;
 
 function getGreeting(): string {
   const h = new Date().getHours();
@@ -416,6 +447,13 @@ export const StoryModePage: React.FC = () => {
   const [outcome, setOutcome] = useState<StoryOutcomeState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(true);
+  const [sidebarCardTier, setSidebarCardTier] = useState<VictoryCardTier>('bronze');
+  const sidebarCardWrapRef = useRef<HTMLDivElement>(null);
+  const [rewardCardModal, setRewardCardModal] = useState<{
+    tier: VictoryCardTier;
+    score?: number;
+    stars?: number;
+  } | null>(null);
 
   const [hud, setHud] = useState<BattleHudState>({
     running: false,
@@ -675,6 +713,9 @@ export const StoryModePage: React.FC = () => {
         fetchMe();
       }
 
+      const isFirstClear = Boolean(apiRes.data.firstClear) || !progress.completedLevels.includes(levelDef.level);
+      const unlockedTier = res.winner === 'player' && isFirstClear ? getTierForLevel(levelDef.level) : null;
+
       if (res.winner === 'player') {
         soundEngine.playSuccess();
         pushNotification(
@@ -682,6 +723,11 @@ export const StoryModePage: React.FC = () => {
             ? `Campaign Cleared! Defeated ${levelDef.opponent.name} (+${apiRes.data.xpEarned} XP)`
             : `Story Level ${levelDef.level} Cleared — Defeated ${levelDef.opponent.name} (+${apiRes.data.xpEarned} XP)`
         );
+        if (unlockedTier) {
+          const cardMeta = VICTORY_CARD_META[unlockedTier];
+          pushNotification(`Unlocked ${cardMeta.tierLabel} Collector Card — ${cardMeta.title} (${cardMeta.actLabel})`);
+          setSidebarCardTier(unlockedTier);
+        }
       }
 
       const prevBest = progress.bestScores[String(levelDef.level)] ?? 0;
@@ -689,6 +735,14 @@ export const StoryModePage: React.FC = () => {
 
       await delayPromise;
       setFinishCallout(null);
+      if (unlockedTier) {
+        const cardMeta = VICTORY_CARD_META[unlockedTier];
+        addToast({
+          variant: 'success',
+          title: `${cardMeta.tierLabel} Card Unlocked!`,
+          description: `${cardMeta.title} collector card is now available to view & download.`,
+        });
+      }
       setOutcome({
         level: levelDef,
         winner: res.winner,
@@ -696,7 +750,7 @@ export const StoryModePage: React.FC = () => {
         opponentScore: res.opponentScore,
         xpEarned: apiRes.data.xpEarned ?? 0,
         earnedStars: Number(apiRes.data.earnedStars ?? (res.winner === 'player' ? 1 : 0)),
-        firstClear: Boolean(apiRes.data.firstClear),
+        firstClear: isFirstClear,
         isFinalBossClear: Boolean(apiRes.data.isFinalBossClear),
         durationSec: res.durationSec,
         healthRemaining: res.playerHealthRemaining,
@@ -773,6 +827,23 @@ export const StoryModePage: React.FC = () => {
                 <p className="text-sm text-zinc-400 font-mono-tech mt-2">
                   VS <span className="font-bold text-white">{selectedLevel.opponent.name}</span>
                 </p>
+                {BOSS_DIALOGUE[selectedLevel.level] && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.16, duration: 0.28 }}
+                    className={`mt-4 mx-auto max-w-md text-left px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 border-l-2 ${
+                      selectedLevel.isFinalBoss ? 'border-l-purple-400' : selectedLevel.isBoss ? 'border-l-amber-400' : 'border-l-zinc-400'
+                    }`}
+                  >
+                    <p className="text-[9px] font-mono-tech uppercase tracking-[0.22em] text-zinc-400 mb-1">
+                      Signal Intercepted • {selectedLevel.opponent.name}
+                    </p>
+                    <p className="font-display text-sm sm:text-base font-semibold tracking-[-0.01em] text-white/95 leading-snug">
+                      &ldquo;{BOSS_DIALOGUE[selectedLevel.level].taunt}&rdquo;
+                    </p>
+                  </motion.div>
+                )}
               </motion.div>
             </motion.div>
           )}
@@ -910,35 +981,53 @@ export const StoryModePage: React.FC = () => {
                       ? `${selectedLevel.opponent.name} Prevails`
                       : 'Time Limit Reached'}
                 </motion.p>
+
+                {selectedLevel.isFinalBoss && finishCallout === 'K.O.' && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.85, y: 14 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={{ delay: 0.42, duration: 0.4 }}
+                    className="mt-4 inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-amber-500/20 border border-amber-300/60 text-amber-200 text-xs sm:text-sm font-mono-tech font-bold tracking-[0.2em] uppercase shadow-[0_0_32px_rgba(251,191,36,0.35)]"
+                  >
+                    <Crown className="h-4 w-4 text-amber-300" />
+                    Champion of DoomBot
+                  </motion.div>
+                )}
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Boss Phase 2 Banner */}
+        {/* Cinematic Boss Intro Title Card (during 2.4s camera sweep) */}
         <AnimatePresence>
-          {phase2Banner && (
+          {selectedLevel.isFinalBoss && (hud.bossIntroSec ?? 0) > 0 && (
             <motion.div
-              initial={{ opacity: 0, y: -24, scale: 0.92 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16 }}
-              className="absolute top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4"
             >
-              <div className="px-6 py-2 rounded-full bg-purple-600/90 border border-purple-200/60 text-white font-display font-extrabold tracking-[0.16em] text-sm shadow-[0_0_40px_rgba(168,85,247,0.7)] flex items-center gap-2">
-                <Crown className="h-4 w-4 text-amber-300" />
-                PHASE 2: OVERDRIVE
+              <div className="px-7 py-4 rounded-2xl bg-black/80 border border-purple-400/50 text-center shadow-[0_0_60px_rgba(168,85,247,0.45)] backdrop-blur-md">
+                <div className="text-[10px] font-mono-tech tracking-[0.34em] uppercase text-purple-300 flex items-center justify-center gap-2">
+                  <Crown className="h-3.5 w-3.5 text-amber-300" />
+                  Final Boss // Guardian of the Obsidian Core
+                </div>
+                <div className="text-2xl sm:text-4xl font-display font-black uppercase tracking-tight text-white mt-1">
+                  {selectedLevel.opponent.name}
+                </div>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Top Combat HUD */}
-        <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-3 pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2">
+        {/* Top Combat HUD — single non-overlapping flex bar for all levels including Level 11 */}
+        <div className="absolute top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 sm:gap-3 pointer-events-none">
+          <div className="pointer-events-auto flex items-center gap-2 shrink-0">
             <Button variant="secondary" size="sm" onClick={handleExitBattle}>
               <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Hub
             </Button>
-            <div className="hidden sm:flex px-3 py-1.5 rounded-full bg-zinc-950/80 border border-white/15 backdrop-blur-md text-xs font-mono-tech items-center gap-2">
+            <div className="hidden lg:flex px-3 py-1.5 rounded-full bg-zinc-950/85 border border-white/15 backdrop-blur-md text-xs font-mono-tech items-center gap-2 whitespace-nowrap">
               {isDemoPreview && (
                 <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-bold tracking-wider">
                   DEMO
@@ -946,71 +1035,152 @@ export const StoryModePage: React.FC = () => {
               )}
               <span className="text-white font-bold">LVL {selectedLevel.level}/{MAX_STORY_LEVEL}</span>
               <span className="text-zinc-400">{selectedLevel.title}</span>
-              {selectedLevel.isFinalBoss && <Crown className="h-3.5 w-3.5 text-white" />}
+              {selectedLevel.isFinalBoss && <Crown className="h-3.5 w-3.5 text-amber-300" />}
             </div>
           </div>
 
-          <div className="flex flex-col items-center gap-1 px-4 py-2 rounded-2xl bg-zinc-950/85 border border-white/15 backdrop-blur-md font-mono-tech text-xs">
-            <div className="flex items-center gap-2.5">
-              <div className="flex flex-col items-end gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] text-zinc-400 hidden md:inline">{activeRobot.name}</span>
-                  <span className="text-emerald-400 font-bold">{Math.round(hud.playerHp)}%</span>
+          {selectedLevel.isFinalBoss && !outcome ? (
+            <div className="w-full max-w-[520px] min-w-0 rounded-2xl bg-zinc-950/90 border border-purple-400/40 px-3.5 py-2 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.55)] font-mono-tech">
+              {/* Row 1: Player mini-status + Timer + Boss name/phase */}
+              <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 shrink">
+                  <span className="text-emerald-400 text-xs font-bold shrink-0">{Math.round(hud.playerHp)}%</span>
+                  <div className="flex flex-col gap-0.5 w-16 sm:w-24 shrink-0">
+                    <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${lowHp ? 'bg-red-500 animate-pulse' : 'bg-emerald-400'}`}
+                        style={{ width: `${Math.max(0, Math.min(100, hud.playerHp))}%` }}
+                      />
+                    </div>
+                    <div className="h-1 rounded-full bg-zinc-800 overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400 transition-all"
+                        style={{ width: `${Math.max(0, Math.min(100, hud.playerEnergy))}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div className="w-24 md:w-32 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${lowHp ? 'bg-red-500 animate-pulse' : 'bg-emerald-400'}`}
-                    style={{ width: `${Math.max(0, Math.min(100, hud.playerHp))}%` }}
-                  />
-                </div>
-                <div className="w-20 md:w-28 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                  <div
-                    className="h-full bg-sky-400 transition-all"
-                    style={{ width: `${Math.max(0, Math.min(100, hud.playerEnergy))}%` }}
-                  />
-                </div>
-              </div>
 
-              <div className="px-2.5 text-center">
-                <span className={`text-sm font-bold ${hud.suddenDeath ? 'text-red-400 animate-pulse' : 'text-zinc-200'}`}>
+                <span className={`text-xs sm:text-sm font-bold px-2 shrink-0 ${hud.suddenDeath ? 'text-red-400 animate-pulse' : 'text-zinc-200'}`}>
                   {timeLeft}s
                 </span>
+
+                <div className="flex items-center gap-1.5 min-w-0 justify-end">
+                  <Crown className="h-3.5 w-3.5 text-amber-300 shrink-0 hidden sm:inline" />
+                  <span className="text-[11px] font-display font-bold uppercase tracking-wider text-white truncate">
+                    {selectedLevel.opponent.name}
+                  </span>
+                  <span
+                    className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shrink-0 whitespace-nowrap ${
+                      (hud.bossPhase ?? 1) === 3
+                        ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                        : (hud.bossPhase ?? 1) === 2
+                          ? 'bg-purple-500/25 text-purple-200 border border-purple-400/40'
+                          : 'bg-white/10 text-zinc-200 border border-white/15'
+                    }`}
+                  >
+                    {(hud.bossPhase ?? 1) === 3 ? 'P3 Overdrive' : (hud.bossPhase ?? 1) === 2 ? 'P2 Shield' : 'P1 Siege'}
+                  </span>
+                  <span className="text-xs font-bold text-purple-200 shrink-0">{Math.round(hud.opponentHp)}%</span>
+                </div>
               </div>
 
-              <div className="flex flex-col items-start gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-rose-400 font-bold">{Math.round(hud.opponentHp)}%</span>
-                  <span className="text-[10px] text-zinc-400 hidden md:inline">{selectedLevel.opponent.name}</span>
-                </div>
+              {/* Row 2: Wide unified Boss HP Bar with phase tick marks */}
+              <div className="relative h-2.5 rounded-full bg-zinc-800/95 overflow-hidden border border-white/10">
                 <div
-                  className={`relative ${selectedLevel.isFinalBoss ? 'w-32 md:w-44 h-3' : 'w-24 md:w-32 h-2.5'} rounded-full bg-zinc-800 overflow-hidden`}
-                >
-                  <div
-                    className="h-full transition-all ml-auto"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, hud.opponentHp))}%`,
-                      backgroundColor: selectedLevel.isFinalBoss ? '#a855f7' : '#f43f5e',
-                    }}
-                  />
-                  {selectedLevel.isFinalBoss && (
-                    <div
-                      className="absolute top-0 bottom-0 w-0.5 bg-amber-300"
-                      style={{ right: '45%' }}
-                      title="Phase 2: Overdrive at 45% HP"
-                    />
+                  className={`h-full transition-all duration-150 ${
+                    (hud.bossStaggerSec ?? 0) > 0
+                      ? 'bg-gradient-to-r from-amber-400 to-yellow-300'
+                      : (hud.bossPhase ?? 1) === 3
+                        ? 'bg-gradient-to-r from-rose-600 via-fuchsia-500 to-amber-400'
+                        : hud.bossShieldActive
+                          ? 'bg-gradient-to-r from-violet-500 to-cyan-400'
+                          : 'bg-gradient-to-r from-purple-600 to-violet-400'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, hud.opponentHp))}%` }}
+                />
+                <span className="absolute top-0 bottom-0 left-[65%] w-[2px] bg-white/55" />
+                <span className="absolute top-0 bottom-0 left-[30%] w-[2px] bg-rose-300/80" />
+              </div>
+
+              {/* Row 3: Contextual Boss Status (only when Shielded or Staggered) */}
+              {(hud.bossShieldActive || (hud.bossStaggerSec ?? 0) > 0) && (
+                <div className="mt-1 flex items-center justify-center text-[10px]">
+                  {hud.bossShieldActive ? (
+                    <span className="text-purple-200 flex items-center gap-1.5">
+                      <span>Destroy Energy Pylons:</span>
+                      <span className="inline-flex items-center gap-1">
+                        {Array.from({ length: hud.bossPylonsTotal ?? 3 }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`h-2 w-2 rounded-full ${
+                              idx < (hud.bossPylonsRemaining ?? 0)
+                                ? 'bg-purple-400 shadow-[0_0_8px_#c084fc]'
+                                : 'bg-zinc-700'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-amber-300 font-bold animate-pulse">
+                      STAGGERED — +50% DMG ({(hud.bossStaggerSec ?? 0).toFixed(1)}s)
+                    </span>
                   )}
                 </div>
-                <div className="w-20 md:w-28 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                  <div
-                    className="h-full bg-amber-400 transition-all ml-auto"
-                    style={{ width: `${Math.max(0, Math.min(100, hud.opponentEnergy))}%` }}
-                  />
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1 px-4 py-2 rounded-2xl bg-zinc-950/85 border border-white/15 backdrop-blur-md font-mono-tech text-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="flex flex-col items-end gap-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-zinc-400 hidden md:inline">{activeRobot.name}</span>
+                    <span className="text-emerald-400 font-bold">{Math.round(hud.playerHp)}%</span>
+                  </div>
+                  <div className="w-24 md:w-32 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${lowHp ? 'bg-red-500 animate-pulse' : 'bg-emerald-400'}`}
+                      style={{ width: `${Math.max(0, Math.min(100, hud.playerHp))}%` }}
+                    />
+                  </div>
+                  <div className="w-20 md:w-28 h-1 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full bg-sky-400 transition-all"
+                      style={{ width: `${Math.max(0, Math.min(100, hud.playerEnergy))}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="px-2.5 text-center">
+                  <span className={`text-sm font-bold ${hud.suddenDeath ? 'text-red-400 animate-pulse' : 'text-zinc-200'}`}>
+                    {timeLeft}s
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-start gap-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-rose-400 font-bold">{Math.round(hud.opponentHp)}%</span>
+                    <span className="text-[10px] text-zinc-400 hidden md:inline">{selectedLevel.opponent.name}</span>
+                  </div>
+                  <div className="relative w-24 md:w-32 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full transition-all ml-auto bg-rose-500"
+                      style={{ width: `${Math.max(0, Math.min(100, hud.opponentHp))}%` }}
+                    />
+                  </div>
+                  <div className="w-20 md:w-28 h-1 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-400 transition-all ml-auto"
+                      style={{ width: `${Math.max(0, Math.min(100, hud.opponentEnergy))}%` }}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
             <Button
               variant="secondary"
               size="sm"
@@ -1090,97 +1260,246 @@ export const StoryModePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Outcome Modal */}
-        <ModalShell open={Boolean(outcome)} maxWidth="max-w-lg">
-          {outcome && (
-            <div className="p-6 space-y-4">
-              <div className="text-center space-y-2">
-                <h2 className="text-xl font-display font-bold text-white">
-                  {outcome.isFinalBossClear
-                    ? 'FINAL BOSS DEFEATED'
-                    : outcome.winner === 'player'
-                      ? `Level ${outcome.level.level} Cleared`
-                      : outcome.winner === 'draw'
-                        ? 'Match Draw'
-                        : `Defeated on Level ${outcome.level.level}`}
-                </h2>
-                <div className="flex items-center justify-center gap-2">
-                  {outcome.winner === 'player' && <StarRow count={outcome.earnedStars} size="md" />}
-                  {outcome.isNewBest && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono-tech font-bold text-amber-300">
-                      NEW BEST
-                    </span>
-                  )}
-                </div>
-              </div>
+        {/* Outcome Modal — Unified Cinematic Results Card */}
+        <ModalShell open={Boolean(outcome)} maxWidth="max-w-md">
+          {outcome && (() => {
+            const isWin = outcome.winner === 'player';
+            const isDraw = outcome.winner === 'draw';
+            const totalScore = Math.max(1, outcome.playerScore + outcome.opponentScore);
+            const playerSharePct = Math.round((outcome.playerScore / totalScore) * 100);
+            const rivalHpLeft = isWin ? 0 : Math.max(1, Math.min(100, Math.round(hud.opponentHp)));
+            const accentStripe = outcome.isFinalBossClear
+              ? 'from-purple-500 via-amber-400 to-fuchsia-500'
+              : isWin
+                ? 'from-emerald-400 via-teal-300 to-emerald-500'
+                : isDraw
+                  ? 'from-zinc-400 via-zinc-200 to-zinc-400'
+                  : 'from-rose-500 via-red-400 to-rose-600';
+            const titleColor = outcome.isFinalBossClear
+              ? 'text-amber-200'
+              : isWin
+                ? 'text-emerald-300'
+                : isDraw
+                  ? 'text-zinc-200'
+                  : 'text-rose-400';
 
-              {outcome.winner !== 'player' && (
-                <div className="p-3 rounded-2xl bg-zinc-900/90 border border-amber-400/25 flex items-start gap-2.5 text-xs text-zinc-200">
-                  <Sparkles className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="text-[10px] font-mono-tech uppercase tracking-wider text-amber-300 block mb-0.5">
-                      Counter Tip vs {outcome.level.opponent.name}
-                    </span>
-                    {outcome.level.opponent.counterTip}
+            return (
+              <div className="relative overflow-hidden rounded-3xl bg-zinc-950/95 border border-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+                {/* Semantic top accent bar */}
+                <div className={`h-1 w-full bg-gradient-to-r ${accentStripe}`} />
+
+                <div className="p-5 sm:p-6 space-y-4">
+                  {/* Header */}
+                  <div className="text-center space-y-1.5">
+                    <p className="text-[10px] font-mono-tech uppercase tracking-[0.26em] text-zinc-400">
+                      {outcome.level.actTitle} • Level {outcome.level.level}
+                    </p>
+                    <h2 className={`text-2xl sm:text-3xl font-display font-black uppercase tracking-tight ${titleColor}`}>
+                      {outcome.isFinalBossClear
+                        ? 'Campaign Complete'
+                        : isWin
+                          ? 'Victory'
+                          : isDraw
+                            ? 'Draw'
+                            : 'Defeated'}
+                    </h2>
+                    <div className="flex items-center justify-center gap-2 pt-0.5">
+                      {isWin && <StarRow count={outcome.earnedStars} size="md" />}
+                      {outcome.isNewBest && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono-tech font-bold text-amber-300">
+                          NEW BEST
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Opponent Portrait + How Close You Were */}
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-zinc-900/85 border border-white/10">
+                    <img
+                      src={`/story/level-${outcome.level.level}.jpg`}
+                      alt={outcome.level.opponent.name}
+                      className="h-14 w-14 rounded-xl object-cover object-top border border-white/15 shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-display font-bold text-white truncate">
+                          {outcome.level.opponent.name}
+                        </span>
+                        <span className={`text-[11px] font-mono-tech font-bold shrink-0 ${isWin ? 'text-emerald-400' : 'text-rose-300'}`}>
+                          {isWin ? 'ELIMINATED' : `${rivalHpLeft}% HP LEFT`}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${isWin ? 'bg-zinc-700' : 'bg-gradient-to-r from-rose-500 to-orange-400'}`}
+                          style={{ width: `${rivalHpLeft}%` }}
+                        />
+                      </div>
+                      <p className="text-[10px] font-mono-tech text-zinc-400">
+                        {isWin
+                          ? `Your HP remaining: ${Math.round(outcome.healthRemaining)}%`
+                          : outcome.level.opponent.role}
+                      </p>
+                    </div>
+                  </div>
+
+                  {outcome.isFinalBossClear && (
+                    <div className="p-3.5 rounded-2xl bg-purple-500/15 border border-amber-300/40 text-center space-y-1">
+                      <Crown className="h-7 w-7 text-amber-300 mx-auto" />
+                      <p className="font-display font-bold text-sm text-white uppercase tracking-wider">
+                        Omega Overlord Destroyed
+                      </p>
+                      <p className="text-[11px] text-amber-100/80">
+                        Champion of DoomBot — Overlord Slayer badge unlocked.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Unified Telemetry Strip: Score Bar + Duration + XP */}
+                  <div className="p-3.5 rounded-2xl bg-zinc-900/75 border border-white/10 space-y-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-mono-tech">
+                        <span className="text-white font-bold">YOU {Math.round(outcome.playerScore)}</span>
+                        <span className="text-zinc-500 text-[10px] uppercase tracking-wider">Match Score</span>
+                        <span className="text-zinc-300 font-semibold">{Math.round(outcome.opponentScore)} RIVAL</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-rose-500/45 overflow-hidden flex">
+                        <div className="h-full bg-emerald-400" style={{ width: `${playerSharePct}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-center">
+                      <div>
+                        <p className="text-[10px] font-mono-tech uppercase text-zinc-500">Duration</p>
+                        <p className="text-base font-display font-bold text-white">{Math.round(outcome.durationSec)}s</p>
+                      </div>
+                      <div className="border-l border-white/10">
+                        <p className="text-[10px] font-mono-tech uppercase text-zinc-500">XP Earned</p>
+                        <p className="text-base font-display font-bold text-emerald-300">+{outcome.xpEarned}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Boss Defeat Quote on Victory */}
+                  {isWin && BOSS_DIALOGUE[outcome.level.level] && (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] border-l-2 border-l-emerald-400/80 text-left">
+                      <p className="text-[9px] font-mono-tech uppercase tracking-[0.2em] text-emerald-300/85 mb-0.5">
+                        Final Transmission • {outcome.level.opponent.name}
+                      </p>
+                      <p className="font-display text-[13px] font-medium tracking-[-0.005em] text-zinc-100 leading-snug">
+                        &ldquo;{BOSS_DIALOGUE[outcome.level.level].defeat}&rdquo;
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Clear 3-Star Mastery Checklist */}
+                  {isWin && (
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono-tech text-center">
+                      {[
+                        { label: 'Win', ok: true },
+                        { label: '≥50% HP', ok: outcome.healthRemaining >= 50 },
+                        { label: `≤${Math.round(outcome.level.timeLimitSec * 0.5)}s`, ok: outcome.durationSec <= outcome.level.timeLimitSec * 0.5 },
+                      ].map((obj) => (
+                        <div
+                          key={obj.label}
+                          className={`px-2 py-1.5 rounded-lg border ${
+                            obj.ok
+                              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                              : 'bg-zinc-900/60 border-white/10 text-zinc-500'
+                          }`}
+                        >
+                          {obj.ok ? '★ ' : '☆ '}
+                          {obj.label}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Tactical Counter Tip on Defeat / Draw */}
+                  {!isWin && (
+                    <div className="p-3 rounded-xl bg-zinc-900/80 border border-white/10 border-l-2 border-l-amber-400 flex items-start gap-2.5 text-xs text-zinc-200">
+                      <Sparkles className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="text-[10px] font-mono-tech uppercase tracking-wider text-amber-300 block mb-0.5">
+                          Counter Tip • {outcome.level.opponent.name}
+                        </span>
+                        <span className="text-zinc-300 leading-relaxed">{outcome.level.opponent.counterTip}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Clear Primary Button Hierarchy */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <Button variant="ghost" size="sm" onClick={handleExitBattle} disabled={submitting}>
+                      Story Hub
+                    </Button>
+                    <div className="flex items-center gap-2">
+                      {!isWin && !isDemoPreview && (
+                        <Button variant="secondary" size="sm" onClick={() => navigate('/app/workshop')}>
+                          <Wrench className="h-3.5 w-3.5 mr-1" /> Upgrade Bot
+                        </Button>
+                      )}
+                      {isWin ? (
+                        <>
+                          {getTierForLevel(outcome.level.level) && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                const t = getTierForLevel(outcome.level.level);
+                                if (t) {
+                                  setRewardCardModal({
+                                    tier: t,
+                                    score: outcome.playerScore,
+                                    stars: outcome.earnedStars,
+                                  });
+                                }
+                              }}
+                            >
+                              <Award className="h-3.5 w-3.5 mr-1 text-amber-300" /> View Card
+                            </Button>
+                          )}
+                          <Button variant="secondary" size="sm" onClick={handleRetry} disabled={submitting}>
+                            <RotateCcw className="h-3.5 w-3.5 mr-1" /> Replay
+                          </Button>
+                          {!isDemoPreview && outcome.level.level < MAX_STORY_LEVEL && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => handleLaunchLevel(outcome.level.level + 1)}
+                              disabled={submitting}
+                            >
+                              Next Level {outcome.level.level + 1} <ChevronRight className="h-4 w-4 ml-0.5" />
+                            </Button>
+                          )}
+                          {!isDemoPreview && outcome.level.level === MAX_STORY_LEVEL && (
+                            <Button variant="primary" size="sm" onClick={() => navigate('/app/arena?tab=pvp')}>
+                              PvP Arena <Swords className="h-3.5 w-3.5 ml-1" />
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <Button variant="primary" size="sm" onClick={handleRetry} disabled={submitting}>
+                          <RotateCcw className="h-3.5 w-3.5 mr-1" /> Replay
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
-              )}
-
-              {outcome.isFinalBossClear && (
-                <div className="p-4 rounded-2xl bg-white/10 border border-white/25 text-center space-y-1">
-                  <Crown className="h-8 w-8 text-white mx-auto" />
-                  <p className="font-display font-bold text-lg text-white">OMEGA OVERLORD DESTROYED</p>
-                  <p className="text-xs text-zinc-300">
-                    Campaign cleared — Overlord Slayer badge unlocked.
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="p-3 rounded-2xl bg-zinc-900 border border-white/10">
-                  <p className="text-[10px] font-mono-tech text-zinc-500">SCORE</p>
-                  <p className="text-xl font-display font-bold text-white">{Math.round(outcome.playerScore)}</p>
-                </div>
-                <div className="p-3 rounded-2xl bg-zinc-900 border border-white/10">
-                  <p className="text-[10px] font-mono-tech text-zinc-500">RIVAL</p>
-                  <p className="text-xl font-display font-bold text-zinc-400">{Math.round(outcome.opponentScore)}</p>
-                </div>
-                <div className="p-3 rounded-2xl bg-zinc-900 border border-white/10">
-                  <p className="text-[10px] font-mono-tech text-zinc-500">XP</p>
-                  <p className="text-xl font-display font-bold text-white">+{outcome.xpEarned}</p>
-                </div>
               </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                <Button variant="secondary" onClick={handleExitBattle} disabled={submitting}>
-                  Story Hub
-                </Button>
-                <Button variant="secondary" onClick={handleRetry} disabled={submitting}>
-                  <RotateCcw className="h-3.5 w-3.5 mr-1" /> Replay
-                </Button>
-                {outcome.winner !== 'player' && !isDemoPreview && (
-                  <Button variant="secondary" onClick={() => navigate('/app/workshop')}>
-                    <Wrench className="h-3.5 w-3.5 mr-1" /> Upgrade Bot
-                  </Button>
-                )}
-                {outcome.winner === 'player' && !isDemoPreview && outcome.level.level < MAX_STORY_LEVEL && (
-                  <Button
-                    variant="primary"
-                    onClick={() => handleLaunchLevel(outcome.level.level + 1)}
-                    disabled={submitting}
-                  >
-                    Next Level {outcome.level.level + 1} <ChevronRight className="h-4 w-4 ml-1" />
-                  </Button>
-                )}
-                {outcome.winner === 'player' && !isDemoPreview && outcome.level.level === MAX_STORY_LEVEL && (
-                  <Button variant="primary" onClick={() => navigate('/app/arena?tab=pvp')}>
-                    Enter PvP Arena <Swords className="h-4 w-4 ml-1" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </ModalShell>
+
+        <ActVictoryCardModal
+          open={Boolean(rewardCardModal)}
+          tier={rewardCardModal?.tier ?? null}
+          user={user}
+          robot={activeRobot}
+          score={rewardCardModal?.score}
+          stars={rewardCardModal?.stars}
+          onClose={() => setRewardCardModal(null)}
+        />
       </div>
     );
   }
@@ -1496,7 +1815,38 @@ export const StoryModePage: React.FC = () => {
                         <StarRow count={progress.stars?.[String(selectedLevel.level)] || 0} isLight={isLight} />
                         <span className={isLight ? 'text-zinc-600' : 'text-zinc-400'}>+{selectedLevel.xpReward} XP</span>
                       </div>
+
+                      {/* Recommended Build Power Readiness Pill */}
+                      {activeRobot && !isLockedMystery && (() => {
+                        const myPwr = activeRobot.stats?.performanceScore ?? 0;
+                        const rivalPwr = enemyStats.performanceScore;
+                        const diff = myPwr - rivalPwr;
+                        const tone =
+                          diff >= 0
+                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                            : diff >= -90
+                              ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                              : 'bg-rose-500/15 border-rose-400/40 text-rose-300';
+                        const label = diff >= 0 ? 'READY' : diff >= -90 ? 'CHALLENGING' : 'UNDERPOWERED';
+                        return (
+                          <span className={`h-10 px-3 rounded-full border inline-flex items-center gap-1.5 text-[10px] font-mono-tech font-bold tracking-wider ${tone}`}>
+                            <span>{label}</span>
+                            <span className="opacity-75">{myPwr}/{rivalPwr}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
+
+                    {/* Visible 3-Star Objectives Strip */}
+                    {!isLockedMystery && (
+                      <div className="w-full flex flex-wrap items-center gap-2 text-[10px] font-mono-tech text-zinc-300 pt-1">
+                        <span className="px-2 py-0.5 rounded-md bg-black/55 border border-white/10">★ Win Match</span>
+                        <span className="px-2 py-0.5 rounded-md bg-black/55 border border-white/10">★★ ≥50% HP</span>
+                        <span className="px-2 py-0.5 rounded-md bg-black/55 border border-white/10">
+                          ★★★ ≤{Math.round(selectedLevel.timeLimitSec * 0.5)}s
+                        </span>
+                      </div>
+                    )}
 
                     {/* Subtle Opponent Nameplate */}
                     <div
@@ -1722,7 +2072,7 @@ export const StoryModePage: React.FC = () => {
           {/* RIGHT 3 COLS: Compact Sticky Progress Dial & Radar Card */}
           <div className="lg:col-span-3 lg:sticky lg:top-4">
             <div
-              className={`rounded-[24px] border p-4 flex flex-col gap-3 ${
+              className={`rounded-[20px] border p-2.5 flex flex-col gap-2 ${
                 isLight
                   ? 'bg-white border-zinc-200/90 shadow-xs'
                   : 'bg-[#121214] border-white/[0.08]'
@@ -1802,18 +2152,20 @@ export const StoryModePage: React.FC = () => {
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.96 }}
                     transition={{ duration: 0.16 }}
-                    className="flex flex-col items-center justify-center py-0.5"
+                    className="flex flex-col items-center justify-center overflow-hidden"
                   >
-                    <CampaignProgressDial
-                      completedCount={completedCount}
-                      highestUnlocked={progress.highestUnlockedLevel}
-                      totalLevels={MAX_STORY_LEVEL}
-                      completedLevels={progress.completedLevels}
-                      isLight={isLight}
-                      onSelectLevel={(lvl) => handleSelectLevel(lvl)}
-                    />
-                    <div className="h-5 mt-2 text-center">
-                      <p className="text-[11px] font-mono-tech text-zinc-500 truncate">
+                    <div className="origin-center scale-[0.74] -my-5">
+                      <CampaignProgressDial
+                        completedCount={completedCount}
+                        highestUnlocked={progress.highestUnlockedLevel}
+                        totalLevels={MAX_STORY_LEVEL}
+                        completedLevels={progress.completedLevels}
+                        isLight={isLight}
+                        onSelectLevel={(lvl) => handleSelectLevel(lvl)}
+                      />
+                    </div>
+                    <div className="h-4 mt-0.5 text-center">
+                      <p className="text-[10px] font-mono-tech text-zinc-500 truncate">
                         {hoveredLevelDef
                           ? `LVL ${String(hoveredLevelDef.level).padStart(2, '0')} · ${hoveredLevelDef.title}`
                           : `LVL ${currentLevelLabel} · ${isLockedMystery ? 'Classified' : selectedLevel.title}`}
@@ -1835,7 +2187,7 @@ export const StoryModePage: React.FC = () => {
                         compareStats={enemyStats}
                         primaryColor={isLight ? '#059669' : '#34d399'}
                         compareColor={enemyHex}
-                        size={168}
+                        size={128}
                         primaryLabel={activeRobot.name}
                         compareLabel={isLockedMystery ? 'UNKNOWN' : selectedLevel.opponent.name}
                       />
@@ -1878,7 +2230,7 @@ export const StoryModePage: React.FC = () => {
               </AnimatePresence>
 
               {/* Useful Act Completion & Filter Bars */}
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="grid grid-cols-3 gap-1.5">
                   {actStats.map((a) => {
                     const actPct = Math.round((a.cleared / Math.max(1, a.total)) * 100);
@@ -1937,11 +2289,213 @@ export const StoryModePage: React.FC = () => {
                     );
                   })}
                 </div>
-                <p className="text-center text-[10px] font-mono-tech uppercase tracking-[0.14em] text-zinc-500">
-                  Arrows Browse · Enter Deploy
-                </p>
               </div>
             </div>
+
+            {/* Collector Reward Card Preview + PNG Download directly under Progress */}
+            {activeRobot && (() => {
+              const tierLvlMap: Record<VictoryCardTier, number> = { bronze: 3, silver: 7, gold: 10, purple: 11 };
+              const tierUnlockLabel: Record<VictoryCardTier, string> = {
+                bronze: 'Complete Act I • Lvl 3',
+                silver: 'Complete Act II • Lvl 7',
+                gold: 'Complete Act III • Lvl 10',
+                purple: 'Defeat Final Boss • Lvl 11',
+              };
+              const unlocked = isAdmin || progress.completedLevels.includes(tierLvlMap[sidebarCardTier]);
+              const meta = VICTORY_CARD_META[sidebarCardTier];
+              const cardScore = progress.bestScores?.[String(tierLvlMap[sidebarCardTier])];
+              const cardStars = progress.stars?.[String(tierLvlMap[sidebarCardTier])] || 3;
+
+              return (
+                <div
+                  className={`mt-3 rounded-[22px] border p-3.5 space-y-3 ${
+                    isLight
+                      ? 'bg-white border-zinc-200 shadow-xs'
+                      : 'bg-[#121215] border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono-tech uppercase tracking-[0.16em] text-zinc-500 font-semibold">
+                      Reward Card
+                    </span>
+                    <span
+                      className="text-[10px] font-mono-tech font-bold uppercase"
+                      style={{ color: unlocked ? meta.accentHex : '#71717a' }}
+                    >
+                      {unlocked ? meta.tierLabel : `Clear Lvl ${meta.level}`}
+                    </span>
+                  </div>
+
+                  {/* Tier Switcher Pills */}
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['bronze', 'silver', 'gold', 'purple'] as const).map((t) => {
+                      const tUnlocked = isAdmin || progress.completedLevels.includes(tierLvlMap[t]);
+                      const active = sidebarCardTier === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setSidebarCardTier(t)}
+                          className={`py-1 px-1 rounded-lg text-[9px] font-mono-tech font-bold uppercase cursor-pointer border transition-colors inline-flex items-center justify-center gap-0.5 ${
+                            active
+                              ? 'bg-white text-zinc-950 border-white'
+                              : tUnlocked
+                                ? isLight
+                                  ? 'bg-zinc-100 border-zinc-300 text-zinc-800'
+                                  : 'bg-white/[0.06] border-white/15 text-zinc-200'
+                                : isLight
+                                  ? 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                                  : 'bg-black/40 border-white/[0.06] text-zinc-600'
+                          }`}
+                        >
+                          {!tUnlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                          <span>{t === 'purple' ? 'Mythic' : t}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Live Scaled Card Preview (with Lock Overlay until Act is cleared) */}
+                  <div
+                    ref={sidebarCardWrapRef}
+                    className="relative flex justify-center overflow-hidden rounded-2xl py-2"
+                  >
+                    <div
+                      className={`origin-top scale-[0.76] -mb-[116px] transition-all duration-300 ${
+                        !unlocked ? 'blur-[3px] grayscale-[60%] opacity-50 pointer-events-none select-none' : ''
+                      }`}
+                    >
+                      <ActVictoryCard
+                        tier={sidebarCardTier}
+                        user={user}
+                        robot={activeRobot}
+                        score={cardScore}
+                        stars={cardStars}
+                      />
+                    </div>
+
+                    {!unlocked && (
+                      <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/45 backdrop-blur-[2px] px-4 text-center gap-2">
+                        <div
+                          className="h-11 w-11 rounded-2xl bg-zinc-950/90 border flex items-center justify-center shadow-xl"
+                          style={{ borderColor: `${meta.borderHex}88` }}
+                        >
+                          <Lock className="h-5 w-5" style={{ color: meta.accentHex }} />
+                        </div>
+                        <div className="space-y-0.5">
+                          <p className="text-[11px] font-mono-tech font-bold uppercase tracking-[0.18em] text-white">
+                            {meta.tierLabel} Locked
+                          </p>
+                          <p className="text-[10px] font-mono-tech text-zinc-300">
+                            {tierUnlockLabel[sidebarCardTier]}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Download, Copy & Full View Buttons */}
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={async () => {
+                        const webglCanvas = sidebarCardWrapRef.current?.querySelector('canvas') ?? null;
+                        const ok = await downloadVictoryCardPng({
+                          tier: sidebarCardTier,
+                          user,
+                          robot: activeRobot,
+                          score: cardScore,
+                          stars: cardStars,
+                          webglCanvas,
+                        });
+                        if (ok) {
+                          addToast({
+                            variant: 'success',
+                            title: 'Card Saved',
+                            description: 'Exported 1080×1560 collector PNG.',
+                          });
+                        } else {
+                          addToast({
+                            variant: 'error',
+                            title: 'Export Failed',
+                            description: 'Could not render victory card.',
+                          });
+                        }
+                      }}
+                      className={`flex-1 h-8 rounded-full text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        unlocked
+                          ? isLight
+                            ? 'bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer'
+                            : 'bg-white text-zinc-950 hover:bg-zinc-200 cursor-pointer'
+                          : 'bg-zinc-800/50 text-zinc-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <Download className="h-3.5 w-3.5" /> PNG
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      title="Copy Share Image"
+                      aria-label="Copy Share Image"
+                      onClick={async () => {
+                        const webglCanvas = sidebarCardWrapRef.current?.querySelector('canvas') ?? null;
+                        const ok = await copyVictoryCardToClipboard({
+                          tier: sidebarCardTier,
+                          user,
+                          robot: activeRobot,
+                          score: cardScore,
+                          stars: cardStars,
+                          webglCanvas,
+                        });
+                        if (ok) {
+                          addToast({
+                            variant: 'success',
+                            title: 'Image Copied',
+                            description: 'Collector card copied to clipboard.',
+                          });
+                        } else {
+                          addToast({
+                            variant: 'error',
+                            title: 'Copy Unavailable',
+                            description: 'Browser blocked clipboard image write.',
+                          });
+                        }
+                      }}
+                      className={`h-8 px-2.5 rounded-full border text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors ${
+                        unlocked
+                          ? isLight
+                            ? 'border-zinc-300 text-zinc-800 hover:bg-zinc-100 cursor-pointer'
+                            : 'border-white/15 text-zinc-200 hover:bg-white/10 cursor-pointer'
+                          : 'border-white/5 text-zinc-600 cursor-not-allowed'
+                      }`}
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Copy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() =>
+                        setRewardCardModal({
+                          tier: sidebarCardTier,
+                          score: cardScore,
+                          stars: cardStars,
+                        })
+                      }
+                      className={`h-8 px-3 rounded-full border text-[11px] font-medium transition-colors ${
+                        unlocked
+                          ? isLight
+                            ? 'border-zinc-300 text-zinc-800 hover:bg-zinc-100 cursor-pointer'
+                            : 'border-white/15 text-zinc-200 hover:bg-white/10 cursor-pointer'
+                          : 'border-white/5 text-zinc-600 cursor-not-allowed'
+                      }`}
+                    >
+                      View
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>
@@ -1996,6 +2550,15 @@ export const StoryModePage: React.FC = () => {
           </div>
         </div>
       </ModalShell>
+      <ActVictoryCardModal
+        open={Boolean(rewardCardModal)}
+        tier={rewardCardModal?.tier ?? null}
+        user={user}
+        robot={activeRobot}
+        score={rewardCardModal?.score}
+        stars={rewardCardModal?.stars}
+        onClose={() => setRewardCardModal(null)}
+      />
     </div>
   );
 };

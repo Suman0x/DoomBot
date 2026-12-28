@@ -26,7 +26,8 @@ interface Robot3DViewportProps {
   draggingComp?: ComponentDefinition | null;
   interactive?: boolean;
   autoRotate?: boolean;
-  cameraView?: 'iso' | 'top' | 'front' | 'side';
+  lockCamera?: boolean;
+  cameraView?: 'iso' | 'top' | 'front' | 'side' | 'hero';
   lightIntensity?: number; // 0.3 to 2.2
   showGrid?: boolean;
   showEdges?: boolean;
@@ -34,6 +35,8 @@ interface Robot3DViewportProps {
   explodedView?: boolean;
   poweredOn?: boolean;
   globalScale?: number;
+  enableShadows?: boolean;
+  preserveDrawingBuffer?: boolean;
   onSelectComponent?: (instanceId: string | null) => void;
   onSelectSlot?: (slot: AttachmentPoint) => void;
   onDropOnCanvas?: (slot: AttachmentPoint) => void;
@@ -77,6 +80,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   draggingComp,
   interactive = false,
   autoRotate = false,
+  lockCamera = false,
   cameraView = 'iso',
   lightIntensity = 1.4,
   showGrid = true,
@@ -85,6 +89,8 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   explodedView = false,
   poweredOn = true,
   globalScale = 1,
+  enableShadows = true,
+  preserveDrawingBuffer = false,
   onSelectComponent,
   onSelectSlot,
   onDropOnCanvas,
@@ -98,10 +104,13 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
   const workbenchFloorRef = useRef<THREE.Mesh | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
   const lightGridRef = useRef<THREE.GridHelper | null>(null);
@@ -116,6 +125,10 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   const scanBeamRef = useRef<THREE.Mesh | null>(null);
   const wheelSpinRefs = useRef<THREE.Object3D[]>([]);
   const fanSpinRefs = useRef<THREE.Object3D[]>([]);
+  const apexFloatRefs = useRef<Array<{ obj: THREE.Object3D; baseY: number; amp: number; speed: number; phase: number }>>([]);
+  const apexGyroRefs = useRef<Array<{ obj: THREE.Object3D; rx: number; ry: number; rz: number }>>([]);
+  const apexPulseMats = useRef<Array<{ mat: THREE.MeshStandardMaterial; base: number; amp: number; speed: number; phase: number }>>([]);
+  const apexJetRefs = useRef<Array<{ obj: THREE.Object3D; baseScaleY: number; phase: number }>>([]);
   const poweredOnRef = useRef(poweredOn);
   poweredOnRef.current = poweredOn;
 
@@ -138,7 +151,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     const height = container.clientHeight || 420;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x08080a, 0.026);
+    scene.fog = new THREE.FogExp2(isLightMode ? 0xf8fafc : 0x08080a, isLightMode ? 0.008 : 0.026);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
@@ -147,18 +160,24 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer,
+        powerPreference: 'high-performance',
+      });
     } catch {
       setWebglError('WebGL is unavailable on this device or browser.');
       return;
     }
     setWebglError(null);
+    rendererRef.current = renderer;
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, enableShadows ? 1.5 : 1.25));
+    renderer.shadowMap.enabled = enableShadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = isLightMode ? 1.32 : 1.08;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -197,32 +216,36 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     controlsRef.current = controls;
 
     // 3-Point Robotics Lab Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, isLightMode ? 0xcbd5e1 : 0x08080a, isLightMode ? 0.85 : 0.45);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, isLightMode ? 0xe2e8f0 : 0x08080a, isLightMode ? 1.55 : 0.45);
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, lightIntensity);
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, isLightMode ? lightIntensity * 1.35 : lightIntensity);
     keyLight.position.set(5.5, 9.5, 5.5);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 26;
-    const d = 5.5;
-    keyLight.shadow.camera.left = -d;
-    keyLight.shadow.camera.right = d;
-    keyLight.shadow.camera.top = d;
-    keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.castShadow = enableShadows;
+    if (enableShadows) {
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 26;
+      const d = 5.5;
+      keyLight.shadow.camera.left = -d;
+      keyLight.shadow.camera.right = d;
+      keyLight.shadow.camera.top = d;
+      keyLight.shadow.camera.bottom = -d;
+      keyLight.shadow.bias = -0.0005;
+    }
     scene.add(keyLight);
     keyLightRef.current = keyLight;
 
-    const rimLight = new THREE.DirectionalLight(0x60a5fa, 1.05);
+    const rimLight = new THREE.DirectionalLight(isLightMode ? 0xe0f2fe : 0x60a5fa, isLightMode ? 1.35 : 1.05);
     rimLight.position.set(-6.5, 4.5, -5.5);
     scene.add(rimLight);
+    rimLightRef.current = rimLight;
 
-    const fillLight = new THREE.DirectionalLight(0x648cff, 0.42);
-    fillLight.position.set(0, 2.5, -7);
+    const fillLight = new THREE.DirectionalLight(isLightMode ? 0xffffff : 0x648cff, isLightMode ? 0.95 : 0.42);
+    fillLight.position.set(0, 3.2, 6.5);
     scene.add(fillLight);
+    fillLightRef.current = fillLight;
 
     // Anti-static ESD Workbench Mat & calibration disc
     const matMesh = new THREE.Mesh(
@@ -347,11 +370,22 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     });
     resizeObserver.observe(container);
 
+    let isVisible = true;
+    let renderedFirstFrame = false;
+    const visibilityObserver = new IntersectionObserver(
+      ([entry]) => {
+        isVisible = entry.isIntersecting;
+      },
+      { rootMargin: '140px' }
+    );
+    visibilityObserver.observe(container);
+
     let animId = 0;
     const clock = new THREE.Clock();
     const animate = () => {
       animId = requestAnimationFrame(animate);
       if (contextLost) return;
+      if (!isVisible && renderedFirstFrame) return;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
       const active = poweredOnRef.current;
@@ -368,6 +402,22 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
         }
         for (const fanObj of fanSpinRefs.current) {
           fanObj.rotation.y += dt * 8.5;
+        }
+        // Apex Parts multi-axis gyro spin, levitation, glowing plasma pulse, and jet flicker
+        for (const fl of apexFloatRefs.current) {
+          fl.obj.position.y = fl.baseY + Math.sin(t * fl.speed + fl.phase) * fl.amp;
+        }
+        for (const g of apexGyroRefs.current) {
+          g.obj.rotation.x += dt * g.rx;
+          g.obj.rotation.y += dt * g.ry;
+          g.obj.rotation.z += dt * g.rz;
+        }
+        for (const pm of apexPulseMats.current) {
+          pm.mat.emissiveIntensity = pm.base + Math.sin(t * pm.speed + pm.phase) * pm.amp;
+        }
+        for (const jet of apexJetRefs.current) {
+          const flick = 0.88 + Math.sin(t * 28 + jet.phase) * 0.22 + Math.cos(t * 17 + jet.phase) * 0.08;
+          jet.obj.scale.y = jet.baseScaleY * flick;
         }
         if (pulseRingRef.current) {
           const s = 1 + ((t * 0.65) % 1) * 1.45;
@@ -387,11 +437,13 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       }
       controls.update();
       renderer.render(scene, camera);
+      renderedFirstFrame = true;
     };
     animate();
 
     return () => {
       cancelAnimationFrame(animId);
+      visibilityObserver.disconnect();
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -402,6 +454,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       textures.dispose();
       disposeObject(scene);
       renderer.dispose();
+      rendererRef.current = null;
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
@@ -409,12 +462,18 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   }, []);
 
   useEffect(() => {
-    if (controlsRef.current) controlsRef.current.autoRotate = autoRotate;
-  }, [autoRotate]);
+    if (controlsRef.current) {
+      controlsRef.current.autoRotate = lockCamera ? false : autoRotate;
+      controlsRef.current.enabled = !lockCamera;
+      controlsRef.current.enableDamping = !lockCamera;
+    }
+  }, [autoRotate, lockCamera]);
 
   useEffect(() => {
-    if (keyLightRef.current) keyLightRef.current.intensity = lightIntensity;
-  }, [lightIntensity]);
+    if (keyLightRef.current) {
+      keyLightRef.current.intensity = isLightMode ? lightIntensity * 1.35 : lightIntensity;
+    }
+  }, [lightIntensity, isLightMode]);
 
   useEffect(() => {
     if (gridRef.current) gridRef.current.visible = showGrid && !isLightMode;
@@ -426,7 +485,10 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     const scene = sceneRef.current;
     const textures = texturesRef.current;
     if (scene) {
-      scene.fog = new THREE.FogExp2(isLightMode ? 0xe8eef7 : 0x08080a, isLightMode ? 0.022 : 0.026);
+      scene.fog = new THREE.FogExp2(isLightMode ? 0xf8fafc : 0x08080a, isLightMode ? 0.008 : 0.026);
+    }
+    if (rendererRef.current) {
+      rendererRef.current.toneMappingExposure = isLightMode ? 1.32 : 1.08;
     }
     if (workbenchFloorRef.current && textures) {
       const mat = workbenchFloorRef.current.material as THREE.MeshStandardMaterial;
@@ -436,8 +498,17 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       mat.needsUpdate = true;
     }
     if (hemiLightRef.current) {
-      hemiLightRef.current.intensity = isLightMode ? 0.85 : 0.45;
-      hemiLightRef.current.groundColor.setHex(isLightMode ? 0xcbd5e1 : 0x08080a);
+      hemiLightRef.current.intensity = isLightMode ? 1.55 : 0.45;
+      hemiLightRef.current.groundColor.setHex(isLightMode ? 0xe2e8f0 : 0x08080a);
+    }
+    if (rimLightRef.current) {
+      rimLightRef.current.color.setHex(isLightMode ? 0xe0f2fe : 0x60a5fa);
+      rimLightRef.current.intensity = isLightMode ? 1.35 : 1.05;
+    }
+    if (fillLightRef.current) {
+      fillLightRef.current.color.setHex(isLightMode ? 0xffffff : 0x648cff);
+      fillLightRef.current.intensity = isLightMode ? 0.95 : 0.42;
+      fillLightRef.current.position.set(0, isLightMode ? 3.2 : 2.5, isLightMode ? 6.5 : -7);
     }
     if (shadowFloorRef.current) {
       (shadowFloorRef.current.material as THREE.ShadowMaterial).opacity = isLightMode ? 0.22 : 0.42;
@@ -456,7 +527,15 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     if (cameraView === 'top') targetCamPosRef.current = new THREE.Vector3(0, 7.6, 0.01);
     else if (cameraView === 'front') targetCamPosRef.current = new THREE.Vector3(0, 1.8, -6.2);
     else if (cameraView === 'side') targetCamPosRef.current = new THREE.Vector3(6.2, 2.0, 0);
-    else targetCamPosRef.current = new THREE.Vector3(4.9, 3.7, 5.2);
+    else if (cameraView === 'hero') {
+      // Pulled-back centered front-3/4 portrait angle so the entire robot fits cleanly
+      const heroPos = new THREE.Vector3(4.35, 3.05, -6.15);
+      cam.position.copy(heroPos);
+      targetCamPosRef.current = null;
+      ctrl.target.set(0, 0.52, 0);
+      ctrl.update();
+      return;
+    } else targetCamPosRef.current = new THREE.Vector3(4.9, 3.7, 5.2);
     ctrl.target.set(0, 0.55, 0);
     ctrl.update();
   }, [cameraView]);
@@ -482,6 +561,10 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     slotMeshesRef.current = [];
     wheelSpinRefs.current = [];
     fanSpinRefs.current = [];
+    apexFloatRefs.current = [];
+    apexGyroRefs.current = [];
+    apexPulseMats.current = [];
+    apexJetRefs.current = [];
     lidarTurretRef.current = null;
     scanBeamRef.current = null;
     pulseRingRef.current = null;
@@ -499,11 +582,17 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       bumpMap: skin === 'brushed_titanium' ? textures.brushedBump : textures.carbonBump,
       bumpScale: skin === 'brushed_titanium' ? 0.012 : 0.018,
       roughnessMap: textures.armorRoughness,
-      roughness: skin === 'brushed_titanium' ? 0.3 : skin === 'stealth_alloy' ? 0.7 : 0.45,
-      metalness: skin === 'brushed_titanium' ? 0.85 : 0.56,
+      roughness: skin === 'brushed_titanium' ? 0.3 : skin === 'stealth_alloy' ? 0.62 : 0.42,
+      metalness: isLightMode
+        ? skin === 'brushed_titanium'
+          ? 0.55
+          : 0.32
+        : skin === 'brushed_titanium'
+          ? 0.85
+          : 0.56,
       clearcoat: skin === 'matte_carbon' ? 0.3 : 0.14,
       clearcoatRoughness: 0.35,
-      envMapIntensity: 1.25,
+      envMapIntensity: isLightMode ? 1.55 : 1.25,
     });
 
     const secondaryMat = new THREE.MeshStandardMaterial({
@@ -513,9 +602,9 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       bumpMap: textures.brushedBump,
       bumpScale: 0.008,
       roughnessMap: textures.armorRoughness,
-      roughness: 0.38,
-      metalness: 0.7,
-      envMapIntensity: 1.15,
+      roughness: isLightMode ? 0.46 : 0.38,
+      metalness: isLightMode ? 0.36 : 0.7,
+      envMapIntensity: isLightMode ? 1.45 : 1.15,
     });
 
     const steelMat = new THREE.MeshStandardMaterial({
@@ -603,7 +692,85 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     addCadEdges(mainHull);
     bodyGroup.add(mainHull);
 
-    if (chassisType === 'body_heavy' || chassisType === 'body_juggernaut') {
+    if (chassisType === 'body_apex_sovereign') {
+      // Royal obsidian-gold winged dreadnought chassis
+      const apexGold = new THREE.MeshStandardMaterial({
+        color: 0xe8bc4a,
+        emissive: 0x5a3d08,
+        emissiveIntensity: 0.25,
+        metalness: 0.88,
+        roughness: 0.2,
+      });
+      const apexViolet = new THREE.MeshStandardMaterial({
+        color: 0xd8b4fe,
+        emissive: 0xa855f7,
+        emissiveIntensity: 1.9,
+      });
+      [-1, 1].forEach((side) => {
+        const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.42, ch * 0.92, cl * 0.68), secondaryMat);
+        pauldron.position.set(side * (cw * 0.52), 0.14, -0.05);
+        pauldron.rotation.z = side * -0.18;
+        pauldron.castShadow = true;
+        const pGold = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, cl * 0.72), apexGold);
+        pGold.position.set(side * (cw * 0.52), ch * 0.48 + 0.14, -0.05);
+        pGold.rotation.z = side * -0.18;
+        const wingBlade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.05, 4), apexGold);
+        wingBlade.position.set(side * (cw * 0.64), 0.58, 0.25);
+        wingBlade.rotation.z = side * -0.62;
+        wingBlade.castShadow = true;
+        const sideStrip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, cl * 0.64), apexViolet);
+        sideStrip.position.set(side * (cw * 0.72), 0.14, -0.05);
+        bodyGroup.add(pauldron, pGold, wingBlade, sideStrip);
+      });
+      // Front glowing violet diamond core reactor + gold chevron frame
+      const coreFrame = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), apexGold);
+      coreFrame.position.set(0, 0.04, -cl * 0.52);
+      coreFrame.scale.set(0.95, 0.95, 0.4);
+      const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), apexViolet);
+      coreGem.position.set(0, 0.04, -cl * 0.58);
+      coreGem.scale.set(0.85, 0.85, 0.45);
+      apexPulseMats.current.push({ mat: apexViolet, base: 1.9, amp: 0.75, speed: 4.5, phase: 0 });
+      apexGyroRefs.current.push({ obj: coreGem, rx: 0, ry: 2.2, rz: 0.6 });
+      // Rear golden crown spine fins
+      [-0.4, 0, 0.4].forEach((fx, i) => {
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(0.12, i === 1 ? 0.78 : 0.56, 4), apexGold);
+        fin.position.set(fx, ch * 0.5 + 0.3, cl * 0.42);
+        fin.rotation.x = 0.35;
+        bodyGroup.add(fin);
+      });
+      bodyGroup.add(coreFrame, coreGem);
+    } else if (chassisType === 'body_void_phantom') {
+      // Razor-sharp prismatic stealth hull with glowing violet halo wings
+      const voidGold = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.88, roughness: 0.22 });
+      const voidPlasma = new THREE.MeshStandardMaterial({
+        color: 0xe879f9,
+        emissive: 0xa855f7,
+        emissiveIntensity: 2.0,
+      });
+      [-1, 1].forEach((side) => {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, cl * 0.58), secondaryMat);
+        wing.position.set(side * (cw * 0.62), 0.12, 0.18);
+        wing.rotation.y = side * -0.45;
+        wing.rotation.z = side * 0.16;
+        wing.castShadow = true;
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.04, 0.08), voidPlasma);
+        edge.position.set(side * (cw * 0.62), 0.14, -0.08);
+        edge.rotation.y = side * -0.45;
+        edge.rotation.z = side * 0.16;
+        const canard = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.62, 4), voidGold);
+        canard.position.set(side * (cw * 0.44), 0.06, -cl * 0.42);
+        canard.rotation.x = -Math.PI / 2;
+        canard.rotation.z = side * -0.35;
+        bodyGroup.add(wing, edge, canard);
+      });
+      const haloRing = new THREE.Mesh(new THREE.TorusGeometry(cw * 0.48, 0.035, 8, 32), voidPlasma);
+      haloRing.rotation.x = Math.PI / 2;
+      haloRing.position.set(0, ch * 0.5 + 0.18, 0.15);
+      apexPulseMats.current.push({ mat: voidPlasma, base: 2.0, amp: 0.8, speed: 5.2, phase: 1.2 });
+      apexFloatRefs.current.push({ obj: haloRing, baseY: ch * 0.5 + 0.18, amp: 0.08, speed: 3.1, phase: 0 });
+      apexGyroRefs.current.push({ obj: haloRing, rx: 0, ry: 0, rz: 2.6 });
+      bodyGroup.add(haloRing);
+    } else if (chassisType === 'body_heavy' || chassisType === 'body_juggernaut') {
       [-1, 1].forEach((side) => {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, ch * 0.72, cl * 0.72), secondaryMat);
         rail.position.set(side * (cw * 0.5), 0, 0);
@@ -1326,6 +1493,175 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
         const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.52), steelMat);
         fin.position.set(0, 0.26, 0.1);
         compGroup.add(housing, flywheel, fin);
+      } else if (def.id === 'move_quantum_treads') {
+        baseY = 0.34;
+        if (explodedView) explodeOffset.set(baseX < 0 ? -0.85 : 0.85, 0, 0);
+        const obsidianT = new THREE.MeshStandardMaterial({ color: 0x1b1529, metalness: 0.65, roughness: 0.3 });
+        const violetMat = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.9 });
+        apexPulseMats.current.push({ mat: violetMat, base: 1.8, amp: 0.7, speed: 4.8, phase: baseX < 0 ? 0 : Math.PI });
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 2.28), obsidianT);
+        pod.castShadow = true;
+        const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 2.42), brassMat);
+        skirt.position.y = 0.24;
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 1.95), violetMat);
+        strip.position.y = 0.14;
+        [-0.86, -0.43, 0, 0.43, 0.86].forEach((wz) => {
+          const wh = new THREE.Group();
+          wh.position.set(0, -0.06, wz);
+          const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 12), darkRubberMat);
+          tire.rotation.z = Math.PI / 2;
+          const rim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.032, 6, 12), brassMat);
+          rim.rotation.y = Math.PI / 2;
+          rim.position.x = baseX < 0 ? -0.25 : 0.25;
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.56, 8), violetMat);
+          hub.rotation.z = Math.PI / 2;
+          wh.add(tire, rim, hub);
+          wheelSpinRefs.current.push(wh);
+          compGroup.add(wh);
+        });
+        // Gold traction cleats along top & bottom runs
+        for (let z = -0.96; z <= 0.96; z += 0.32) {
+          const bCleat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.05, 0.12), brassMat);
+          bCleat.position.set(0, -0.3, z);
+          const tCleat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.05, 0.12), obsidianT);
+          tCleat.position.set(0, 0.34, z);
+          compGroup.add(bCleat, tCleat);
+        }
+        compGroup.add(pod, skirt, strip);
+      } else if (def.id === 'move_warp_thrusters') {
+        baseY = 0.42;
+        if (explodedView) explodeOffset.set(baseX < 0 ? -0.8 : 0.8, 0.18, 0);
+        const nacelle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 1.38), steelMat);
+        const cyanGlow = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 1.8 });
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 1.44), brassMat);
+        trim.position.y = 0.16;
+        const jet = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 10), cyanGlow);
+        jet.rotation.x = Math.PI / 2;
+        jet.position.set(0, 0, 0.96);
+        apexJetRefs.current.push({ obj: jet, baseScaleY: 1, phase: baseX < 0 ? 0 : 1.7 });
+        apexPulseMats.current.push({ mat: cyanGlow, base: 1.8, amp: 0.8, speed: 8.5, phase: baseX < 0 ? 0 : 1.1 });
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 8, 16), cyanGlow);
+        ring.position.set(0, 0, 0.68);
+        apexGyroRefs.current.push({ obj: ring, rx: 0, ry: 0, rz: 6.2 });
+        compGroup.add(nacelle, trim, jet, ring);
+      } else if (def.id === 'sensor_quantum_eye') {
+        baseY = chassisY + deckY + 0.34;
+        if (explodedView) explodeOffset.set(0, 0.85, 0);
+        const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.26, 12), brassMat);
+        const orbGroup = new THREE.Group();
+        orbGroup.position.y = 0.3;
+        const violetMat = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.9 });
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 1), violetMat);
+        const irisRing = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 24), brassMat);
+        irisRing.rotation.x = Math.PI / 3;
+        orbGroup.add(core, irisRing);
+        apexFloatRefs.current.push({ obj: orbGroup, baseY: 0.34, amp: 0.09, speed: 3.4, phase: 0.4 });
+        apexGyroRefs.current.push({ obj: irisRing, rx: 2.4, ry: 3.6, rz: 1.2 });
+        apexPulseMats.current.push({ mat: violetMat, base: 1.9, amp: 0.85, speed: 5.0, phase: 0.8 });
+        compGroup.add(pedestal, orbGroup);
+      } else if (def.id === 'sensor_chronos_lidar') {
+        baseY = chassisY + deckY + 0.28;
+        if (explodedView) explodeOffset.set(0, 0.78, 0);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.16, 16), darkRubberMat);
+        const rotor = new THREE.Group();
+        rotor.position.y = 0.22;
+        const amberMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 1.6 });
+        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.035, 8, 24), amberMat);
+        ring1.rotation.x = Math.PI / 2;
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 8), brassMat);
+        rotor.add(ring1, core);
+        lidarTurretRef.current = rotor;
+        compGroup.add(base, rotor);
+      } else if (def.id === 'weapon_singularity_cannon') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.42 : chassisY + 0.26;
+        if (explodedView) explodeOffset.set(0, 0.52, -0.45);
+        const obsMat = new THREE.MeshStandardMaterial({ color: 0x1b1529, metalness: 0.72, roughness: 0.28 });
+        const violetMat = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0x9333ea, emissiveIntensity: 2.2 });
+        const coreBlack = new THREE.MeshStandardMaterial({ color: 0x05030a, metalness: 0.2, roughness: 0.1 });
+        const breech = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.42, 0.88), obsMat);
+        breech.castShadow = true;
+        const topGold = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.92), brassMat);
+        topGold.position.y = 0.22;
+        [-0.36, 0.36].forEach((px) => {
+          const prong = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 1.52), obsMat);
+          prong.position.set(px, 0.02, -0.92);
+          prong.castShadow = true;
+          const prongGold = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 1.54), brassMat);
+          prongGold.position.set(px, 0.15, -0.92);
+          const innerRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 1.38), violetMat);
+          innerRail.position.set(px * 0.68, 0.02, -0.88);
+          compGroup.add(prong, prongGold, innerRail);
+        });
+        const singCore = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), coreBlack);
+        singCore.position.set(0, 0.02, -1.16);
+        const eventHorizon = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 10, 24), violetMat);
+        eventHorizon.position.set(0, 0.02, -1.16);
+        const goldGyro = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.03, 8, 24), brassMat);
+        goldGyro.position.set(0, 0.02, -1.16);
+        goldGyro.rotation.x = Math.PI / 2.5;
+        apexGyroRefs.current.push(
+          { obj: eventHorizon, rx: 3.8, ry: 5.2, rz: 2.4 },
+          { obj: goldGyro, rx: -2.2, ry: 3.4, rz: -4.1 }
+        );
+        apexPulseMats.current.push({ mat: violetMat, base: 2.1, amp: 0.9, speed: 6.2, phase: 0 });
+        compGroup.add(breech, topGold, singCore, eventHorizon, goldGyro);
+      } else if (def.id === 'weapon_nova_lance') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.32 : chassisY + 0.22;
+        if (explodedView) explodeOffset.set(0, 0.45, -0.48);
+        const goldGlow = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.8 });
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.28, 0.7), steelMat);
+        const spear = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.65, 6), brassMat);
+        spear.rotation.x = -Math.PI / 2;
+        spear.position.set(0, 0, -1.12);
+        const halo1 = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 16), goldGlow);
+        halo1.position.set(0, 0, -0.62);
+        const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.03, 8, 16), goldGlow);
+        halo2.position.set(0, 0, -1.04);
+        apexGyroRefs.current.push(
+          { obj: halo1, rx: 0, ry: 0, rz: 5.4 },
+          { obj: halo2, rx: 0, ry: 0, rz: -7.2 }
+        );
+        apexPulseMats.current.push({ mat: goldGlow, base: 1.8, amp: 0.9, speed: 7.4, phase: 0.5 });
+        compGroup.add(housing, spear, halo1, halo2);
+      } else if (def.id === 'add_aegis_core') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.3 : chassisY + 0.22;
+        if (explodedView) explodeOffset.set(0, 0.65, 0.25);
+        const cyanGlow = new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 1.7 });
+        const hexFrame = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 6, 6), brassMat);
+        hexFrame.rotation.x = Math.PI / 2;
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), cyanGlow);
+        crystal.position.y = 0.14;
+        apexGyroRefs.current.push(
+          { obj: hexFrame, rx: 0, ry: 0, rz: 2.2 },
+          { obj: crystal, rx: 0.8, ry: 3.1, rz: 0 }
+        );
+        apexFloatRefs.current.push({ obj: crystal, baseY: 0.18, amp: 0.08, speed: 3.2, phase: 0 });
+        apexPulseMats.current.push({ mat: cyanGlow, base: 1.7, amp: 0.8, speed: 4.4, phase: 0 });
+        compGroup.add(hexFrame, crystal);
+      } else if (def.id === 'add_infinity_reactor') {
+        baseY = placed.slotId === 'slot_top' ? chassisY + deckY + 0.34 : chassisY + 0.24;
+        if (explodedView) explodeOffset.set(0, 0.72, 0.35);
+        const amberGlow = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 1.9 });
+        const violetGlow = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.8 });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 0.14, 12), darkRubberMat);
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), amberGlow);
+        core.position.y = 0.32;
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.04, 8, 24), brassMat);
+        r1.position.y = 0.32;
+        r1.rotation.x = Math.PI / 3;
+        const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.035, 8, 24), violetGlow);
+        r2.position.y = 0.32;
+        r2.rotation.y = Math.PI / 3;
+        apexGyroRefs.current.push(
+          { obj: r1, rx: 2.8, ry: 3.4, rz: 1.1 },
+          { obj: r2, rx: -3.2, ry: 2.1, rz: 4.2 }
+        );
+        apexPulseMats.current.push(
+          { mat: amberGlow, base: 1.9, amp: 0.85, speed: 6.0, phase: 0 },
+          { mat: violetGlow, base: 1.8, amp: 0.8, speed: 5.1, phase: Math.PI }
+        );
+        apexFloatRefs.current.push({ obj: core, baseY: 0.32, amp: 0.05, speed: 4.0, phase: 0 });
+        compGroup.add(base, core, r1, r2);
       } else if (def.shape === 'dome') {
         baseY = chassisY + deckY + 0.2;
         if (explodedView) explodeOffset.set(0, 0.55, 0);
@@ -1355,9 +1691,29 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
         compGroup.add(ring);
       }
 
-      const finalX = baseX + explodeOffset.x;
-      const finalY = baseY + explodeOffset.y;
-      const finalZ = baseZ + explodeOffset.z;
+      const slotTopItems = components.filter((c) => c.slotId === 'slot_top');
+      let stackOffsetX = 0;
+      let stackOffsetY = 0;
+      let stackOffsetZ = 0;
+      if (placed.slotId === 'slot_top' && slotTopItems.length > 1) {
+        const idxInTop = slotTopItems.findIndex((c) => c.instanceId === placed.instanceId);
+        if (def.id === 'sensor_radar_dish' || def.category === 'sensor') {
+          // Mount radar/sensor cleanly behind & slightly elevated so missile pods fire forward unobstructed
+          stackOffsetZ = 0.56;
+          stackOffsetX = 0.34;
+          stackOffsetY = 0.14;
+        } else if (def.id === 'weapon_missile_pod' || def.category === 'weapon') {
+          // Mount missile pod cleanly forward along the top deck
+          stackOffsetZ = -0.34;
+          stackOffsetX = -0.1;
+        } else if (idxInTop >= 0) {
+          stackOffsetZ = (idxInTop - (slotTopItems.length - 1) / 2) * 0.55;
+        }
+      }
+
+      const finalX = baseX + stackOffsetX + explodeOffset.x;
+      const finalY = baseY + stackOffsetY + explodeOffset.y;
+      const finalZ = baseZ + stackOffsetZ + explodeOffset.z;
 
       if (explodedView && explodeOffset.lengthSq() > 0.001) {
         const lineGeo = new THREE.BufferGeometry().setFromPoints([
@@ -1459,7 +1815,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       ref={mountRef}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
-      className={`w-full h-full relative cursor-grab active:cursor-grabbing ${className}`}
+      className={`w-full h-full relative ${lockCamera ? 'pointer-events-none select-none' : 'cursor-grab active:cursor-grabbing'} ${className}`}
       aria-label="Interactive 3D Robot Viewport"
     >
       {webglError && (

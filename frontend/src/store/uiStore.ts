@@ -213,7 +213,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     const timer = setTimeout(() => {
       toastTimers.delete(id);
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 3600);
+    }, 2000);
     toastTimers.set(id, timer);
   },
 

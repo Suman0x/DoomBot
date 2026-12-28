@@ -24,7 +24,6 @@ import {
   Power,
   Expand,
   Swords,
-  Sparkles,
 } from 'lucide-react';
 import {
   APPEARANCE_PRESETS,
@@ -35,8 +34,12 @@ import {
   COMPONENT_MAP,
   ComponentCategory,
   ComponentDefinition,
+  computeLevelFromXp,
+  isAdminEmail,
   PlacedComponent,
+  PREMIUM_PARTS_PACK_PRICE_INR,
   RobotAppearance,
+  xpRequiredForLevel,
 } from '@doombot/shared';
 import { AnimatedSelect } from '../components/ui/AnimatedSelect';
 import { useRobotStore } from '../store/robotStore';
@@ -47,16 +50,18 @@ import { Robot3DViewport } from '../components/Robot3DViewport';
 import { ComponentThumbnailSvg } from '../components/ComponentThumbnailSvg';
 import { RobotRadarChart } from '../components/RobotRadarChart';
 import { AnimatedTabs, Button, StatBar } from '../components/ui/Primitives';
-import { AiRobotBuilderModal } from '../components/AiRobotBuilderModal';
+import { api } from '../services/api';
+import { openRazorpayCheckout } from '../utils/razorpay';
 import { soundEngine } from '../utils/sound';
 
-const CATEGORY_TABS: { id: 'all' | ComponentCategory; label: string }[] = [
+const CATEGORY_TABS: { id: 'all' | 'premium' | ComponentCategory; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'weapon', label: 'Weapons' },
   { id: 'body', label: 'Body' },
   { id: 'movement', label: 'Drive' },
   { id: 'sensor', label: 'Sensor' },
   { id: 'additional', label: 'Extra' },
+  { id: 'premium', label: 'Apex Parts' },
 ];
 
 const EYE_STYLES: { id: RobotAppearance['eyeStyle']; label: string }[] = [
@@ -115,9 +120,15 @@ export const WorkshopPage: React.FC = () => {
   const [mobilePane, setMobilePane] = useState<'canvas' | 'parts' | 'stats'>('canvas');
   const [leftTab, setLeftTab] = useState<'parts' | 'layers'>('parts');
   const [rightTab, setRightTab] = useState<'build' | 'style'>('build');
-  const [category, setCategory] = useState<'all' | ComponentCategory>('all');
+  const [category, setCategory] = useState<'all' | 'premium' | ComponentCategory>('all');
+  const [showPremiumModal, setShowPremiumModal] = useState(false);
+  const [previewApexMap, setPreviewApexMap] = useState<Partial<Record<ComponentCategory, ComponentDefinition>>>({});
+  const [purchasingApex, setPurchasingApex] = useState(false);
+  const activePreviewList = useMemo(
+    () => Object.values(previewApexMap).filter(Boolean) as ComponentDefinition[],
+    [previewApexMap]
+  );
   const [search, setSearch] = useState('');
-  const [aiBuilderOpen, setAiBuilderOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [cameraView, setCameraView] = useState<'iso' | 'top' | 'front' | 'side'>('iso');
 
@@ -201,36 +212,109 @@ export const WorkshopPage: React.FC = () => {
     return CHASSIS_ATTACHMENT_POINTS[key] || CHASSIS_ATTACHMENT_POINTS['body_basic'];
   }, [activeRobot?.chassisType]);
 
-  const workshopCatalog = useMemo(
-    () =>
-      COMPONENT_CATALOG.filter(
-        (c) =>
-          ![
-            'body_lightweight',
-            'body_stealth',
-            'move_standard_wheel',
-            'move_omni_drive',
-            'sensor_touch',
-            'sensor_light',
-            'add_led_bar',
-            'add_hydraulic_ram',
-            'weapon_saw_blade',
-            'weapon_harpoon_winch',
-          ].includes(c.id)
-      ),
-    []
+  const workshopCatalog = COMPONENT_CATALOG;
+
+  const userXp = user?.xp ?? 0;
+  const levelInfo = useMemo(() => computeLevelFromXp(userXp), [userXp]);
+  const isAdmin = isAdminEmail(user?.email);
+  const hasPremiumPack = isAdmin || Boolean(user?.entitlements?.apexParts);
+  const freeCatalog = useMemo(() => workshopCatalog.filter((c) => !c.premium), [workshopCatalog]);
+  const premiumCatalog = useMemo(() => workshopCatalog.filter((c) => c.premium), [workshopCatalog]);
+  const isPartUnlocked = (comp: ComponentDefinition) =>
+    isAdmin || (comp.premium ? hasPremiumPack : levelInfo.level >= comp.unlockLevel);
+
+  const unlockedCount = useMemo(
+    () => (isAdmin ? freeCatalog.length : freeCatalog.filter((c) => levelInfo.level >= c.unlockLevel).length),
+    [freeCatalog, levelInfo.level, isAdmin]
   );
 
+  // Strict separation: Apex Parts appear ONLY in the Apex Parts tab, NEVER in All/Weapons/Body/etc.
   const filteredCatalog = useMemo(() => {
-    return workshopCatalog.filter((c) => {
-      if (category !== 'all' && c.category !== category) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return c.name.toLowerCase().includes(q) || c.statsSummary.toLowerCase().includes(q);
+    return workshopCatalog
+      .filter((c) => {
+        if (category === 'premium') return Boolean(c.premium);
+        if (c.premium) return false;
+        if (category !== 'all' && c.category !== category) return false;
+        if (search.trim()) {
+          const q = search.toLowerCase();
+          return c.name.toLowerCase().includes(q) || c.statsSummary.toLowerCase().includes(q);
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aUnlocked = isPartUnlocked(a) ? 0 : 1;
+        const bUnlocked = isPartUnlocked(b) ? 0 : 1;
+        if (aUnlocked !== bUnlocked) return aUnlocked - bUnlocked;
+        return a.unlockLevel - b.unlockLevel;
+      });
+  }, [workshopCatalog, category, search, levelInfo.level, hasPremiumPack]);
+
+  // Real Razorpay ₹99 Apex Parts Pack Checkout with server-side HMAC-SHA256 verification
+  const handlePurchaseApexPack = async () => {
+    if (!user) {
+      addToast({ title: 'Please log in to purchase Apex Parts.', variant: 'warning' });
+      navigate('/login');
+      return;
+    }
+    setPurchasingApex(true);
+    try {
+      const { data } = await api.post('/billing/order', { productType: 'apex_parts' });
+      const opened = await openRazorpayCheckout(
+        {
+          key: data.keyId,
+          amount: data.amountPaise,
+          currency: data.currency,
+          name: 'DoomBot',
+          description: data.description || 'Apex Parts Pack (10 Parts)',
+          order_id: data.orderId,
+          prefill: data.prefill,
+          theme: { color: '#E8BC4A' },
+          modal: {
+            ondismiss: () => setPurchasingApex(false),
+          },
+          handler: async (payment) => {
+            try {
+              const verifyRes = await api.post('/billing/verify', payment);
+              if (verifyRes.data?.verified) {
+                const current = useAuthStore.getState().user;
+                if (current) {
+                  useAuthStore.getState().setUser({
+                    ...current,
+                    entitlements: verifyRes.data.entitlements || {
+                      ...(current.entitlements || { proPass: false, supporter: false }),
+                      apexParts: true,
+                      apexPartsPurchasedAt: new Date().toISOString(),
+                    },
+                  });
+                }
+                setPreviewApexMap({});
+                setShowPremiumModal(false);
+                addToast({ title: 'Apex Parts Pack unlocked! All 10 parts ready to equip.', variant: 'success' });
+              }
+            } catch (err: any) {
+              addToast({ title: err?.response?.data?.message || 'Payment verification failed.', variant: 'error' });
+            } finally {
+              setPurchasingApex(false);
+            }
+          },
+        },
+        (msg) => {
+          setPurchasingApex(false);
+          addToast({ title: msg, variant: 'error' });
+        }
+      );
+      if (!opened) {
+        setPurchasingApex(false);
+        addToast({ title: 'Could not load Razorpay checkout. Please try again.', variant: 'error' });
       }
-      return true;
-    });
-  }, [workshopCatalog, category, search]);
+    } catch (err: any) {
+      setPurchasingApex(false);
+      addToast({
+        title: err?.response?.data?.message || 'Payment gateway unavailable. Configure Razorpay keys.',
+        variant: 'error',
+      });
+    }
+  };
 
   const selectedComponent = activeRobot?.components.find((c) => c.instanceId === selectedInstanceId) || null;
   const selectedDef = selectedComponent ? COMPONENT_MAP[selectedComponent.componentId] : null;
@@ -355,7 +439,7 @@ export const WorkshopPage: React.FC = () => {
   return (
     <div className="flex flex-col h-full overflow-hidden select-none px-3 pb-3 gap-2.5">
       {/* CLEAN FLOATING TOP WORKSPACE BAR */}
-      <header className="h-12 px-3 rounded-[22px] glass-pill flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+      <header className="relative z-30 h-12 px-3 rounded-[22px] glass-pill flex items-center justify-between gap-2 shrink-0 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <AnimatedSelect
             value={activeRobot.id}
@@ -465,14 +549,6 @@ export const WorkshopPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setAiBuilderOpen(true)}
-            title="Generate a robot build with AI"
-          >
-            <Sparkles className="h-3.5 w-3.5" /> <span className="hidden sm:inline">AI Build</span>
-          </Button>
           <Button variant="primary" size="sm" onClick={handleSave} disabled={saving}>
             <Save className="h-3.5 w-3.5" /> {saving ? 'Saving' : 'Save'}
           </Button>
@@ -480,8 +556,13 @@ export const WorkshopPage: React.FC = () => {
             variant="secondary"
             size="sm"
             onClick={async () => {
-              await saveActiveRobot().catch(() => { });
-              navigate('/app/arena');
+              try {
+                await saveActiveRobot();
+                navigate('/app/arena');
+              } catch (err: any) {
+                const msg = err?.response?.data?.message || 'Save failed — please fix errors before entering battle.';
+                addToast({ title: msg, variant: 'error' });
+              }
             }}
           >
             <Swords className="h-3.5 w-3.5 text-[var(--tone-red)]" /> <span className="hidden sm:inline">Battle</span>
@@ -508,9 +589,9 @@ export const WorkshopPage: React.FC = () => {
         {/* LEFT SIDEBAR: PARTS & LAYERS */}
         <aside
           className={`${mobilePane === 'parts' ? 'flex w-full' : 'hidden'
-            } lg:flex lg:w-72 border-r border-[var(--border-subtle)] bg-transparent flex-col min-h-0 shrink-0`}
+            } lg:flex lg:w-72 border-r border-[var(--border-subtle)] bg-transparent flex-col min-h-0 min-w-0 overflow-hidden shrink-0`}
         >
-          <div className="p-3 space-y-2 border-b border-[var(--border-subtle)]">
+          <div className="p-2 space-y-1.5 border-b border-[var(--border-subtle)]">
             <AnimatedTabs
               layoutId="workshop-left-tabs"
               activeId={leftTab}
@@ -523,24 +604,47 @@ export const WorkshopPage: React.FC = () => {
             />
             {leftTab === 'parts' && (
               <>
+                {/* Minimal XP Unlock Progress Strip */}
+                <div className="rounded-lg bg-[var(--bg-panel)] border border-[var(--border-subtle)] px-2 py-1.5 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono-tech leading-none">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      L{levelInfo.level} • {userXp.toLocaleString()} XP
+                    </span>
+                    <span className="text-[var(--text-secondary)]">
+                      {isAdmin
+                        ? 'Admin • All Unlocked'
+                        : `${unlockedCount}/${freeCatalog.length} • ${Math.max(0, levelInfo.nextLevelXp - levelInfo.currentLevelXp).toLocaleString()} to L${levelInfo.level + 1}`}
+                    </span>
+                  </div>
+                  <div className="h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#648CFF] to-[#34D399] transition-all duration-300"
+                      style={{ width: `${levelInfo.progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
                 <div className="relative">
-                  <Search className="h-3.5 w-3.5 text-[var(--text-secondary)] absolute left-3 top-2" />
+                  <Search className="h-3 w-3 text-[var(--text-secondary)] absolute left-2.5 top-2" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Filter hardware..."
-                    className="w-full h-7.5 pl-8 pr-3 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent-sky)]"
+                    className="w-full h-7 pl-7 pr-2.5 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-[11px] focus:outline-none focus:border-[var(--accent-sky)]"
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[var(--bg-panel)] border border-[var(--border-subtle)] p-1">
+                <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--bg-panel)] border border-[var(--border-subtle)] p-1 min-w-0 overflow-hidden">
                   {CATEGORY_TABS.map((t) => (
                     <button
                       key={t.id}
                       onClick={() => setCategory(t.id)}
-                      className={`px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer text-center truncate transition-colors ${category === t.id
-                        ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                      className={`min-w-0 px-1 py-1 rounded-lg text-[10px] font-medium cursor-pointer text-center truncate transition-colors ${t.id === 'premium' ? 'col-span-2' : ''
+                        } ${category === t.id
+                          ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] font-semibold shadow-xs'
+                          : t.id === 'premium'
+                            ? 'text-amber-300 hover:bg-amber-500/15'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                         }`}
                     >
                       {t.label}
@@ -551,51 +655,166 @@ export const WorkshopPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2.5 space-y-1.5">
             {leftTab === 'parts' ? (
-              filteredCatalog.map((comp) => {
-                const unlocked = (user?.level || 1) >= comp.unlockLevel || user?.unlockedComponents?.includes(comp.id);
-                const isActiveBody = comp.category === 'body' && activeRobot.chassisType === comp.id;
-                return (
-                  <div
-                    key={comp.id}
-                    draggable={unlocked}
-                    onMouseEnter={() => setHoveredPart(comp)}
-                    onMouseLeave={() => setHoveredPart(null)}
-                    onDragStart={() => setDraggingComp(comp)}
-                    onDragEnd={() => {
-                      setDraggingComp(null);
-                      setHoveredSlotId(null);
-                    }}
-                    onClick={() => unlocked && quickAttach(comp)}
-                    className={`rounded-xl border p-2.5 flex items-center gap-2.5 transition-all duration-150 ${!unlocked
-                      ? 'opacity-40 cursor-not-allowed border-transparent'
-                      : isActiveBody
-                        ? 'border-[#648CFF]/70 bg-[#648CFF]/12 cursor-pointer shadow-xs'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] cursor-pointer'
-                      }`}
-                  >
-                    <ComponentThumbnailSvg component={comp} size={34} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs truncate font-medium">{comp.name}</span>
-                        {!unlocked ? (
-                          <Lock className="h-3 w-3 text-[var(--text-secondary)] shrink-0" />
-                        ) : isActiveBody ? (
-                          <Check className="h-3.5 w-3.5 text-[var(--tone-lime)] shrink-0" />
-                        ) : (
-                          <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] shrink-0">
-                            {comp.weight}kg
-                          </span>
-                        )}
+              category === 'premium' ? (
+                (
+                  [
+                    { key: 'body', label: 'Chassis' },
+                    { key: 'movement', label: 'Drivetrain' },
+                    { key: 'weapon', label: 'Weapons' },
+                    { key: 'sensor', label: 'Sensors' },
+                    { key: 'additional', label: 'Modules' },
+                  ] as const
+                ).map((group) => {
+                  const groupItems = filteredCatalog.filter((c) => c.category === group.key);
+                  if (groupItems.length === 0) return null;
+                  return (
+                    <div key={group.key} className="space-y-1.5 pb-2">
+                      <div className="flex items-center justify-between px-1 pt-1 text-[10px] font-mono-tech uppercase tracking-widest text-amber-300/85">
+                        <span>{group.label}</span>
+                        <span className="text-zinc-500">{groupItems.length}</span>
                       </div>
-                      <div className="text-[10px] text-[var(--text-secondary)] truncate">
-                        {comp.statsSummary}
+                      {groupItems.map((comp) => {
+                        const unlocked = isPartUnlocked(comp);
+                        const isActiveBody = comp.category === 'body' && activeRobot.chassisType === comp.id;
+                        const isPreviewing = previewApexMap[comp.category]?.id === comp.id;
+                        return (
+                          <div
+                            key={comp.id}
+                            draggable={unlocked}
+                            onMouseEnter={() => setHoveredPart(comp)}
+                            onMouseLeave={() => setHoveredPart(null)}
+                            onDragStart={() => unlocked && setDraggingComp(comp)}
+                            onDragEnd={() => {
+                              setDraggingComp(null);
+                              setHoveredSlotId(null);
+                            }}
+                            onClick={() => {
+                              if (unlocked) {
+                                setPreviewApexMap({});
+                                quickAttach(comp);
+                              } else {
+                                setPreviewApexMap((prev) => {
+                                  if (prev[comp.category]?.id === comp.id) {
+                                    const next = { ...prev };
+                                    delete next[comp.category];
+                                    return next;
+                                  }
+                                  return { ...prev, [comp.category]: comp };
+                                });
+                              }
+                            }}
+                            className={`rounded-xl border p-2.5 flex items-center gap-2.5 min-w-0 overflow-hidden transition-all duration-150 cursor-pointer ${isPreviewing
+                                ? 'border-amber-300 bg-amber-500/20 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
+                                : !unlocked
+                                  ? 'border-amber-400/45 bg-gradient-to-r from-amber-500/10 via-purple-500/8 to-amber-500/8 hover:border-amber-300'
+                                  : isActiveBody
+                                    ? 'border-[#648CFF]/70 bg-[#648CFF]/12 shadow-xs'
+                                    : 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300'
+                              }`}
+                          >
+                            <div className="shrink-0 w-[34px] h-[34px] flex items-center justify-center overflow-hidden">
+                              <ComponentThumbnailSvg component={comp} size={34} />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-xs truncate font-medium text-amber-300">{comp.name}</span>
+                                {!unlocked ? (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[9px] font-mono-tech font-bold text-amber-200 shrink-0">
+                                    {isPreviewing ? 'ON' : `₹${comp.priceInr ?? PREMIUM_PARTS_PACK_PRICE_INR}`}
+                                  </span>
+                                ) : isActiveBody ? (
+                                  <Check className="h-3.5 w-3.5 text-[var(--tone-lime)] shrink-0" />
+                                ) : (
+                                  <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] shrink-0">
+                                    {comp.weight}kg
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-secondary)] truncate">{comp.statsSummary}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })
+              ) : (
+                filteredCatalog.map((comp) => {
+                  const unlocked = isPartUnlocked(comp);
+                  const requiredXp = xpRequiredForLevel(comp.unlockLevel);
+                  const xpShort = Math.max(0, requiredXp - userXp);
+                  const isActiveBody = comp.category === 'body' && activeRobot.chassisType === comp.id;
+                  return (
+                    <div
+                      key={comp.id}
+                      draggable={unlocked}
+                      onMouseEnter={() => setHoveredPart(comp)}
+                      onMouseLeave={() => setHoveredPart(null)}
+                      onDragStart={() => unlocked && setDraggingComp(comp)}
+                      onDragEnd={() => {
+                        setDraggingComp(null);
+                        setHoveredSlotId(null);
+                      }}
+                      onClick={() => {
+                        if (unlocked) {
+                          setPreviewApexMap({});
+                          quickAttach(comp);
+                        } else if (comp.premium) {
+                          setPreviewApexMap((prev) => ({ ...prev, [comp.category]: comp }));
+                        } else {
+                          addToast({
+                            title: `${comp.name} unlocks at LVL ${comp.unlockLevel} (${xpShort.toLocaleString()} more XP)`,
+                            variant: 'warning',
+                          });
+                        }
+                      }}
+                      className={`rounded-xl border p-2.5 flex items-center gap-2.5 min-w-0 overflow-hidden transition-all duration-150 ${comp.premium && !unlocked
+                        ? 'cursor-pointer border-amber-400/55 bg-gradient-to-r from-amber-500/12 via-purple-500/10 to-amber-500/10 hover:border-amber-300'
+                        : !unlocked
+                          ? 'opacity-65 cursor-pointer border-dashed border-[var(--border-subtle)] bg-[var(--bg-panel)]/50 hover:border-amber-400/50'
+                          : isActiveBody
+                            ? 'border-[#648CFF]/70 bg-[#648CFF]/12 cursor-pointer shadow-xs'
+                            : comp.premium
+                              ? 'border-amber-400/60 bg-amber-500/10 hover:border-amber-300 cursor-pointer'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] cursor-pointer'
+                        }`}
+                    >
+                      <div className={`shrink-0 w-[34px] h-[34px] flex items-center justify-center overflow-hidden ${!unlocked && !comp.premium ? 'grayscale opacity-70' : ''}`}>
+                        <ComponentThumbnailSvg component={comp} size={34} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`text-xs truncate font-medium ${comp.premium ? 'text-amber-300' : ''}`}>
+                            {comp.name}
+                          </span>
+                          {comp.premium && !unlocked ? (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[9px] font-mono-tech font-bold text-amber-200 shrink-0">
+                              ₹{comp.priceInr ?? PREMIUM_PARTS_PACK_PRICE_INR}
+                            </span>
+                          ) : !unlocked ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9px] font-mono-tech font-semibold text-amber-300 shrink-0">
+                              <Lock className="h-2.5 w-2.5" /> LVL {comp.unlockLevel}
+                            </span>
+                          ) : isActiveBody ? (
+                            <Check className="h-3.5 w-3.5 text-[var(--tone-lime)] shrink-0" />
+                          ) : (
+                            <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] shrink-0">
+                              {comp.weight}kg
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                          {unlocked || comp.premium
+                            ? comp.statsSummary
+                            : `Collect ${xpShort.toLocaleString()} more XP (${requiredXp.toLocaleString()} XP)`}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })
+              )
             ) : (
               <div className="space-y-2 text-xs">
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 flex items-center justify-between">
@@ -672,10 +891,64 @@ export const WorkshopPage: React.FC = () => {
           className={`${mobilePane === 'canvas' ? 'flex' : 'hidden'
             } lg:flex flex-1 relative min-w-0 min-h-0 bg-[#E8EEF7] dark:bg-[#08080A] transition-colors duration-200 overflow-hidden`}
         >
+          {/* Locked Apex Part Live Multi-Part Preview Banner */}
+          {activePreviewList.length > 0 && !hasPremiumPack && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 max-w-[calc(100%-1.5rem)] min-w-0 px-3 py-1.5 rounded-full bg-zinc-950/90 border border-amber-400/60 shadow-[0_8px_30px_rgba(245,158,11,0.35)] backdrop-blur-md">
+              <Lock className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+              <span className="text-[11px] font-mono-tech font-semibold text-amber-200 truncate min-w-0">
+                PREVIEW: {activePreviewList.length === 1 ? activePreviewList[0].name : `${activePreviewList.length} Apex Parts`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPremiumModal(true)}
+                className="px-2.5 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[10px] font-mono-tech font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                Unlock ₹{PREMIUM_PARTS_PACK_PRICE_INR}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewApexMap({})}
+                className="p-0.5 text-zinc-400 hover:text-white cursor-pointer shrink-0"
+                aria-label="Exit Apex preview"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {viewMode === '3d' ? (
+
             <Robot3DViewport
-              chassisType={activeRobot.chassisType}
-              components={activeRobot.components}
+              chassisType={previewApexMap.body ? previewApexMap.body.id : activeRobot.chassisType}
+              components={(() => {
+                if (activePreviewList.length === 0) return activeRobot.components;
+                const previewCats = new Set(activePreviewList.map((p) => p.category));
+                const base = activeRobot.components.filter((c) => {
+                  const existingDef = COMPONENT_MAP[c.componentId];
+                  if (previewCats.has('movement') && existingDef?.category === 'movement') return false;
+                  if (previewCats.has('weapon') && existingDef?.category === 'weapon') return false;
+                  if (previewCats.has('sensor') && existingDef?.category === 'sensor') return false;
+                  if (previewCats.has('additional') && existingDef?.category === 'additional') return false;
+                  return true;
+                });
+                const extras: PlacedComponent[] = [];
+                if (previewApexMap.movement) {
+                  extras.push(
+                    { instanceId: '__preview_wl', componentId: previewApexMap.movement.id, slotId: 'slot_wl', x: -58, y: 4, rotation: 0 },
+                    { instanceId: '__preview_wr', componentId: previewApexMap.movement.id, slotId: 'slot_wr', x: 58, y: 4, rotation: 0 }
+                  );
+                }
+                if (previewApexMap.weapon) {
+                  extras.push({ instanceId: '__preview_wpn', componentId: previewApexMap.weapon.id, slotId: 'slot_front', x: 0, y: -74, rotation: 0 });
+                }
+                if (previewApexMap.sensor) {
+                  extras.push({ instanceId: '__preview_sen', componentId: previewApexMap.sensor.id, slotId: 'slot_top', x: 0, y: -8, rotation: 0 });
+                }
+                if (previewApexMap.additional) {
+                  extras.push({ instanceId: '__preview_add', componentId: previewApexMap.additional.id, slotId: 'slot_rear', x: 0, y: 72, rotation: 0 });
+                }
+                return [...base, ...extras];
+              })()}
               appearance={activeRobot.appearance}
               selectedInstanceId={selectedInstanceId}
               draggingComp={draggingComp}
@@ -797,7 +1070,7 @@ export const WorkshopPage: React.FC = () => {
         {/* RIGHT INSPECTOR: BUILD & STYLE */}
         <aside
           className={`${mobilePane === 'stats' ? 'flex w-full' : 'hidden'
-            } lg:flex lg:w-72 border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex-col min-h-0 shrink-0`}
+            } lg:flex lg:w-72 border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex-col min-h-0 min-w-0 overflow-hidden shrink-0`}
         >
           <div className="p-3 border-b border-[var(--border-subtle)]">
             <AnimatedTabs
@@ -812,7 +1085,7 @@ export const WorkshopPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3.5 space-y-4">
             {rightTab === 'build' ? (
               <>
                 {selectedComponent && selectedDef && (
@@ -988,7 +1261,94 @@ export const WorkshopPage: React.FC = () => {
         </aside>
       </div>
 
-      <AiRobotBuilderModal open={aiBuilderOpen} onClose={() => setAiBuilderOpen(false)} />
+      {/* ₹99 Premium Parts Pack Modal */}
+      {showPremiumModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => setShowPremiumModal(false)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-2xl bg-[#0B0B0F] border border-white/12 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 sm:p-6 flex flex-col gap-5 min-h-0 flex-1">
+              <div className="flex items-start justify-between gap-4 shrink-0">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-display font-semibold tracking-tight text-white">
+                    Apex Parts Pack
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    10 animated hardware modules across chassis, drive, sensors, weapons, and cores.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPremiumModal(false)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer shrink-0 transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5">
+                {premiumCatalog.map((part) => {
+                  const catLabel =
+                    part.category === 'body'
+                      ? 'Chassis'
+                      : part.category === 'movement'
+                        ? 'Drive'
+                        : part.category === 'sensor'
+                          ? 'Sensor'
+                          : part.category === 'weapon'
+                            ? 'Weapon'
+                            : 'Core';
+                  return (
+                    <div
+                      key={part.id}
+                      className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.025] border border-white/[0.07] hover:border-white/20 min-w-0 overflow-hidden transition-colors"
+                    >
+                      <div className="shrink-0 w-[36px] h-[36px] flex items-center justify-center overflow-hidden">
+                        <ComponentThumbnailSvg component={part} size={36} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-white truncate">{part.name}</span>
+                          <span className="text-[9px] font-mono-tech uppercase tracking-wider text-zinc-500 shrink-0">
+                            {catLabel}
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono-tech text-zinc-400 truncate mt-0.5">
+                          {part.statsSummary}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.08] shrink-0">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-xl font-display font-semibold text-white">
+                    ₹{PREMIUM_PARTS_PACK_PRICE_INR}
+                  </span>
+                  <span className="text-[11px] font-mono-tech text-zinc-500">
+                    One-time · Secured by Razorpay
+                  </span>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={purchasingApex}
+                  onClick={handlePurchaseApexPack}
+                >
+                  {purchasingApex ? 'Processing...' : 'Unlock Pack'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

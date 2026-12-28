@@ -313,6 +313,38 @@ export function buildCombat3DRobot(opts: {
   hull.receiveShadow = true;
   bodyTilt.add(hull);
 
+  // Apex Sovereign & Void Phantom custom combat chassis armor
+  if (chassisType === 'body_apex_sovereign') {
+    const aGold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, emissive: 0x5a3d08, emissiveIntensity: 0.25, metalness: 0.88, roughness: 0.2 });
+    const aViolet = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.9 });
+    [-1, 1].forEach((side) => {
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.24, ch * 0.9, cl * 0.66), secondaryMat);
+      pauldron.position.set(side * (cw * 0.52), chassisY + 0.08, -0.02);
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.62, 4), aGold);
+      wing.position.set(side * (cw * 0.62), chassisY + 0.34, 0.16);
+      wing.rotation.z = side * -0.62;
+      bodyTilt.add(pauldron, wing);
+    });
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), aViolet);
+    gem.position.set(0, chassisY + 0.02, -cl * 0.54);
+    bodyTilt.add(gem);
+  } else if (chassisType === 'body_void_phantom') {
+    const vPlasma = new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xa855f7, emissiveIntensity: 2.0 });
+    [-1, 1].forEach((side) => {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, cl * 0.52), secondaryMat);
+      wing.position.set(side * (cw * 0.62), chassisY + 0.06, 0.1);
+      wing.rotation.y = side * -0.45;
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.03, 0.05), vPlasma);
+      edge.position.set(side * (cw * 0.62), chassisY + 0.08, -0.08);
+      edge.rotation.y = side * -0.45;
+      bodyTilt.add(wing, edge);
+    });
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(cw * 0.44, 0.025, 8, 24), vPlasma);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, chassisY + ch * 0.55 + 0.12, 0.08);
+    bodyTilt.add(halo);
+  }
+
   // Side armored cheek skirts & reinforced rails (detachable on heavy hull damage)
   [-1, 1].forEach((side) => {
     const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.08, ch * 0.52, cl * 0.72), secondaryMat);
@@ -572,7 +604,7 @@ export function buildCombat3DRobot(opts: {
         const skidBody = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 1.12), darkRubberMat);
         skidBody.castShadow = true;
         const magPlate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.98), secondaryMat);
-        magPlate.position.y = 0.05;
+        magPlate.position.y = 0.11;
         skidGroup.add(skidBody, magPlate);
         [-0.32, 0, 0.32].forEach((cz) => {
           const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 12), copperMat);
@@ -581,6 +613,41 @@ export function buildCombat3DRobot(opts: {
           skidGroup.add(coil);
         });
         bodyTilt.add(skidGroup);
+      } else if (def.id === 'move_quantum_treads') {
+        const trackGroup = new THREE.Group();
+        trackGroup.position.set(px, 0.22, pz);
+        const obs = new THREE.MeshStandardMaterial({ color: 0x1b1529, metalness: 0.65, roughness: 0.3 });
+        const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+        const vio = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.8 });
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 1.32), obs);
+        belt.castShadow = true;
+        const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 1.38), gold);
+        skirt.position.y = 0.15;
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 1.1), vio);
+        strip.position.y = 0.06;
+        trackGroup.add(belt, skirt, strip);
+        [-0.45, 0, 0.45].forEach((rz) => {
+          const rw = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.36, 12), vio);
+          rw.rotation.z = Math.PI / 2;
+          rw.position.set(0, -0.05, rz);
+          trackGroup.add(rw);
+          wheelMeshes.push(rw);
+        });
+        bodyTilt.add(trackGroup);
+      } else if (def.id === 'move_warp_thrusters') {
+        const pod = new THREE.Group();
+        pod.position.set(px, 0.24, pz);
+        const cGlow = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 1.8 });
+        const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.92), steelMat);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.96), gold);
+        trim.position.y = 0.11;
+        const jet = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.46, 8), cGlow);
+        jet.rotation.x = Math.PI / 2;
+        jet.position.set(0, 0, 0.62);
+        thrusterFlames.push(jet);
+        pod.add(hull, trim, jet);
+        bodyTilt.add(pod);
       } else if (def.shape === 'track') {
         const trackGroup = new THREE.Group();
         trackGroup.position.set(px, 0.22, pz);
@@ -657,6 +724,28 @@ export function buildCombat3DRobot(opts: {
           bodyTilt.add(motorCan);
         }
       }
+    } else if (def.id === 'sensor_quantum_eye') {
+      const turret = new THREE.Group();
+      turret.position.set(px + 0.16, chassisY + ch / 2 + 0.24, pz + 0.22);
+      const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+      const vio = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.9 });
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 1), vio);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 8, 20), gold);
+      ring.rotation.x = Math.PI / 3;
+      turret.add(core, ring);
+      bodyTilt.add(turret);
+      lidarTurret = turret;
+    } else if (def.id === 'sensor_chronos_lidar') {
+      const turret = new THREE.Group();
+      turret.position.set(px + 0.16, chassisY + ch / 2 + 0.2, pz + 0.22);
+      const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+      const amber = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 1.8 });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.028, 8, 20), amber);
+      ring.rotation.x = Math.PI / 2;
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.18, 8), gold);
+      turret.add(ring, core);
+      bodyTilt.add(turret);
+      lidarTurret = turret;
     } else if (def.id === 'sensor_camera' || def.id === 'sensor_radar_dish' || def.id === 'sensor_quantum_lidar') {
       const turret = new THREE.Group();
       turret.position.set(px, chassisY + ch / 2 + 0.14, pz);
@@ -693,7 +782,30 @@ export function buildCombat3DRobot(opts: {
       const slotY = placed.slotId === 'slot_top' ? chassisY + ch * 0.6 : chassisY + 0.14;
       wGrp.position.set(px, slotY, pz);
       wGrp.rotation.y = (-placed.rotation * Math.PI) / 180;
-      if (def.id === 'weapon_saw_blade') {
+      if (def.id === 'weapon_singularity_cannon') {
+        const obs = new THREE.MeshStandardMaterial({ color: 0x1b1529, metalness: 0.72, roughness: 0.28 });
+        const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+        const vio = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0x9333ea, emissiveIntensity: 2.1 });
+        const breech = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.48), obs);
+        [-0.2, 0.2].forEach((bx) => {
+          const prong = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.82), gold);
+          prong.position.set(bx, 0, -0.46);
+          wGrp.add(prong);
+        });
+        const orb = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.035, 8, 16), vio);
+        orb.position.set(0, 0, -0.58);
+        wGrp.add(breech, orb);
+      } else if (def.id === 'weapon_nova_lance') {
+        const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+        const glow = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.9 });
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.4), steelMat);
+        const spear = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.96, 6), gold);
+        spear.rotation.x = -Math.PI / 2;
+        spear.position.z = -0.62;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 8, 14), glow);
+        ring.position.z = -0.34;
+        wGrp.add(housing, spear, ring);
+      } else if (def.id === 'weapon_saw_blade') {
         const ring = new THREE.Mesh(
           new THREE.CylinderGeometry(0.42, 0.42, 0.06, 16),
           new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.45, metalness: 0.8 })
@@ -838,6 +950,27 @@ export function buildCombat3DRobot(opts: {
         plume.position.set(0, 0, 0.28);
         thrusterFlames.push(plume);
         modGrp.add(pod, plume);
+      } else if (def.id === 'add_aegis_core') {
+        const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+        const cyan = new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 1.8 });
+        const hex = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 6, 6), gold);
+        hex.rotation.x = Math.PI / 2;
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), cyan);
+        crystal.position.y = 0.08;
+        modGrp.add(hex, crystal);
+      } else if (def.id === 'add_infinity_reactor') {
+        const gold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, metalness: 0.88, roughness: 0.22 });
+        const amber = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 1.9 });
+        const vio = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.8 });
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), amber);
+        core.position.y = 0.16;
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.032, 8, 20), gold);
+        r1.position.y = 0.16;
+        r1.rotation.x = Math.PI / 3;
+        const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.028, 8, 20), vio);
+        r2.position.y = 0.16;
+        r2.rotation.y = Math.PI / 3;
+        modGrp.add(core, r1, r2);
       } else if (def.id === 'add_armor_plate' || def.id === 'add_plasma_shield' || def.id === 'add_hydraulic_ram') {
         const shield = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.22, 0.16), def.id === 'add_plasma_shield' ? new THREE.MeshStandardMaterial({ color: 0x475569, emissive: 0x38bdf8, emissiveIntensity: 0.25, metalness: 0.75 }) : steelMat);
         modGrp.add(shield);
@@ -1435,4 +1568,348 @@ export function buildDesignSummary(d?: RobotDesign): {
 } | null {
   if (!d) return null;
   return { chassisType: d.chassisType, components: d.components || [], appearance: d.appearance };
+}
+
+/**
+ * Custom colossal Final Boss 3D dreadnought rig for Level 11: Omega Overlord.
+ * Forward axis is -Z, floor contact sits precisely at Y = 0.
+ */
+export function buildOmegaOverlord3DRig(textures: ProceduralTextureSet): Combat3DRig {
+  const root = new THREE.Group();
+  const bodyTilt = new THREE.Group();
+  root.add(bodyTilt);
+
+  // Palette tuned for high contrast & regal threat inside The Obsidian Core
+  const obsidianMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#211B30'),
+    normalMap: textures.panelNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.armorRoughness,
+    roughness: 0.34,
+    metalness: 0.62,
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.32,
+    envMapIntensity: 1.45,
+  });
+
+  const darkPlateMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#15111F'),
+    roughness: 0.42,
+    metalness: 0.58,
+    envMapIntensity: 1.25,
+  });
+
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#E8BC4A'),
+    emissive: new THREE.Color('#5A3D08'),
+    emissiveIntensity: 0.22,
+    roughness: 0.22,
+    metalness: 0.88,
+    envMapIntensity: 1.6,
+  });
+
+  const violetGlowMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#D8B4FE'),
+    emissive: new THREE.Color('#A855F7'),
+    emissiveIntensity: 1.85,
+    roughness: 0.12,
+    metalness: 0.15,
+  });
+
+  const debrisParts: THREE.Object3D[] = [];
+  const wheelMeshes: THREE.Object3D[] = [];
+  const thrusterFlames: THREE.Mesh[] = [];
+  const reactorRings: THREE.Mesh[] = [];
+
+  const registerDebris = (obj: THREE.Object3D) => {
+    obj.userData.origPos = obj.position.clone();
+    obj.userData.origRot = obj.rotation.clone();
+    debrisParts.push(obj);
+  };
+
+  // --- 1. Colossal Dual Chain-Drive Armored Track Pods (bottom rests flush at Y = 0.00) ---
+  [-1, 1].forEach((sx) => {
+    const tx = sx * 1.16;
+
+    // Inner structural track frame beam
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 2.32), darkPlateMat);
+    frame.position.set(tx, 0.44, 0);
+    frame.castShadow = true;
+    frame.receiveShadow = true;
+    root.add(frame);
+
+    // Armored outer side skirt plate with gold trim & violet plasma vents
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 2.46), obsidianMat);
+    skirt.position.set(tx + sx * 0.28, 0.62, 0);
+    skirt.castShadow = true;
+    const skirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 2.52), goldMat);
+    skirtTrim.position.set(tx + sx * 0.28, 0.78, 0);
+    const ventStrip = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 1.88), violetGlowMat);
+    ventStrip.position.set(tx + sx * 0.28, 0.58, 0);
+    root.add(skirt, skirtTrim, ventStrip);
+
+    // Front & rear angled armored fender mudguards
+    [-1, 1].forEach((sz) => {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.54), obsidianMat);
+      guard.position.set(tx, 0.76, sz * 1.24);
+      guard.rotation.x = sz * 0.46;
+      guard.castShadow = true;
+      const gTrim = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.05, 0.12), goldMat);
+      gTrim.position.set(tx, 0.64, sz * 1.46);
+      root.add(guard, gTrim);
+
+      // Elevated front/rear toothed drive sprockets
+      const sprocket = new THREE.Group();
+      sprocket.position.set(tx, 0.46, sz * 1.18);
+      const spDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.54, 12), darkPlateMat);
+      spDrum.rotation.z = Math.PI / 2;
+      spDrum.castShadow = true;
+      const spRim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 8, 12), goldMat);
+      spRim.rotation.y = Math.PI / 2;
+      spRim.position.x = sx * 0.24;
+      const spHub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.58, 8), violetGlowMat);
+      spHub.rotation.z = Math.PI / 2;
+      sprocket.add(spDrum, spRim, spHub);
+      wheelMeshes.push(sprocket);
+      root.add(sprocket);
+    });
+
+    // 5 heavy armored road wheels per side (grounded smoothly on chain links)
+    [-0.86, -0.43, 0, 0.43, 0.86].forEach((wz) => {
+      const wheel = new THREE.Group();
+      wheel.position.set(tx, 0.31, wz);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 12), darkPlateMat);
+      tire.rotation.z = Math.PI / 2;
+      tire.castShadow = true;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.035, 6, 12), goldMat);
+      rim.rotation.y = Math.PI / 2;
+      rim.position.x = sx * 0.24;
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.56, 6), violetGlowMat);
+      hub.rotation.z = Math.PI / 2;
+      wheel.add(tire, rim, hub);
+      wheelMeshes.push(wheel);
+      root.add(wheel);
+    });
+
+    // Bottom chain-drive tread links resting flush at Y = 0.00 (center 0.04, height 0.08)
+    for (let z = -1.04; z <= 1.05; z += 0.26) {
+      const bLink = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 0.2), darkPlateMat);
+      bLink.position.set(tx, 0.04, z);
+      bLink.receiveShadow = true;
+      const bCleat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 0.06), goldMat);
+      bCleat.position.set(tx, 0.015, z);
+      root.add(bLink, bCleat);
+
+      // Top chain-drive return links
+      const tLink = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 0.2), darkPlateMat);
+      tLink.position.set(tx, 0.78, z);
+      root.add(tLink);
+    }
+
+    // Wrap-around front & rear curved chain links connecting bottom & top runs
+    [-1, 1].forEach((sz) => {
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 3) * Math.PI - Math.PI / 2;
+        const cz = sz * (1.18 + Math.cos(ang) * 0.34);
+        const cy = 0.42 - Math.sin(ang) * 0.36;
+        const link = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 0.22), darkPlateMat);
+        link.position.set(tx, cy, cz);
+        link.rotation.x = sz * (ang + Math.PI / 2);
+        root.add(link);
+      }
+    });
+  });
+
+  // Central Armored Axle Bridge & Front Siege Ramming Wedge connecting both track pods
+  const deckBridge = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.42, 2.08), darkPlateMat);
+  deckBridge.position.set(0, 0.56, 0);
+  deckBridge.castShadow = true;
+  deckBridge.receiveShadow = true;
+  const frontWedge = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.36, 0.58), obsidianMat);
+  frontWedge.position.set(0, 0.36, -1.16);
+  frontWedge.rotation.x = 0.48;
+  frontWedge.castShadow = true;
+  root.add(deckBridge, frontWedge);
+
+  // Golden siege ramming teeth along the front wedge
+  [-0.72, -0.36, 0, 0.36, 0.72].forEach((rx) => {
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.36, 4), goldMat);
+    tooth.position.set(rx, 0.24, -1.48);
+    tooth.rotation.x = -Math.PI / 2.15;
+    tooth.castShadow = true;
+    root.add(tooth);
+  });
+
+  // --- 2. Lower Pelvis & Heavy Dreadnought Torso (seated cleanly onto the track bridge) ---
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.88, 0.52, 8), darkPlateMat);
+  pelvis.position.set(0, 0.96, 0);
+  pelvis.castShadow = true;
+  const pelvisTrim = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.055, 8, 8), goldMat);
+  pelvisTrim.rotation.x = Math.PI / 2;
+  pelvisTrim.position.set(0, 0.82, 0);
+  bodyTilt.add(pelvis, pelvisTrim);
+
+  // Main upper chest armor hull
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.96, 1.38), obsidianMat);
+  chest.position.set(0, 1.66, -0.02);
+  chest.castShadow = true;
+  chest.receiveShadow = true;
+  bodyTilt.add(chest);
+
+  // Angled chest armor plates + golden ribs
+  [-0.58, 0.58].forEach((px) => {
+    const breastPlate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.76, 0.32), darkPlateMat);
+    breastPlate.position.set(px, 1.68, -0.68);
+    breastPlate.rotation.y = px < 0 ? 0.22 : -0.22;
+    breastPlate.castShadow = true;
+    const ribTrim = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.08, 0.34), goldMat);
+    ribTrim.position.set(px, 1.98, -0.68);
+    ribTrim.rotation.y = px < 0 ? 0.22 : -0.22;
+    bodyTilt.add(breastPlate, ribTrim);
+    registerDebris(breastPlate);
+  });
+
+  // Glowing Chest Reactor Core (faceted violet diamond crystal framed in gold)
+  const coreFrame = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), goldMat);
+  coreFrame.position.set(0, 1.64, -0.78);
+  coreFrame.scale.set(0.85, 1.15, 0.45);
+  const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), violetGlowMat);
+  chestCore.position.set(0, 1.64, -0.86);
+  chestCore.scale.set(0.8, 1.12, 0.45);
+  bodyTilt.add(coreFrame, chestCore);
+
+  // --- 3. Tiered Shoulder Pauldrons with Golden Wing Blades ---
+  [-1, 1].forEach((sx) => {
+    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.58, 1.16), obsidianMat);
+    pauldron.position.set(sx * 1.18, 1.96, 0.04);
+    pauldron.rotation.z = sx * -0.18;
+    pauldron.castShadow = true;
+    const pGold = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.09, 1.22), goldMat);
+    pGold.position.set(sx * 1.18, 2.24, 0.04);
+    pGold.rotation.z = sx * -0.18;
+    const wingBlade = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.95, 4), goldMat);
+    wingBlade.position.set(sx * 1.56, 2.48, 0.14);
+    wingBlade.rotation.z = sx * -0.58;
+    wingBlade.castShadow = true;
+    bodyTilt.add(pauldron, pGold, wingBlade);
+    registerDebris(pauldron);
+    registerDebris(wingBlade);
+  });
+
+  // --- 4. Horned Crowned Dreadnought Head ---
+  const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 1), obsidianMat);
+  head.position.set(0, 2.38, -0.26);
+  head.scale.set(0.95, 0.85, 1.12);
+  head.castShadow = true;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.24), violetGlowMat);
+  visor.position.set(0, 2.4, -0.68);
+  const centerCrown = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.56, 4), goldMat);
+  centerCrown.position.set(0, 2.86, -0.32);
+  bodyTilt.add(head, visor, centerCrown);
+
+  // Sweeping twin golden crown horns
+  [-1, 1].forEach((sx) => {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.78, 4), goldMat);
+    horn.position.set(sx * 0.34, 2.82, -0.24);
+    horn.rotation.z = sx * -0.42;
+    horn.rotation.x = -0.22;
+    horn.castShadow = true;
+    bodyTilt.add(horn);
+  });
+
+  // --- 5. Twin Colossal Shoulder-Mounted Siege Railguns (facing -Z forward) ---
+  [-1, 1].forEach((sx) => {
+    const gunMount = new THREE.Group();
+    gunMount.position.set(sx * 1.16, 2.48, -0.22);
+
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.92), darkPlateMat);
+    turret.castShadow = true;
+    const upperRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 1.75), obsidianMat);
+    upperRail.position.set(0, 0.11, -1.12);
+    const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 1.75), obsidianMat);
+    lowerRail.position.set(0, -0.11, -1.12);
+    const accelCore = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.65), violetGlowMat);
+    accelCore.position.set(0, 0, -1.08);
+    const muzzleGold = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.16), goldMat);
+    muzzleGold.position.set(0, 0, -1.96);
+    const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 1.35), goldMat);
+    sideTrim.position.set(0, 0.19, -0.92);
+
+    gunMount.add(turret, upperRail, lowerRail, accelCore, muzzleGold, sideTrim);
+    bodyTilt.add(gunMount);
+  });
+
+  // --- 6. Twin Dorsal Reactor Spires (massive silhouette on rear +Z) ---
+  [-0.58, 0.58].forEach((sx) => {
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 1.35, 6), obsidianMat);
+    spire.position.set(sx, 2.42, 0.72);
+    spire.rotation.x = 0.28;
+    spire.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.42, 6), goldMat);
+    cap.position.set(sx, 3.16, 0.94);
+    cap.rotation.x = 0.28;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 8, 16), violetGlowMat);
+    ring.position.set(sx, 2.62, 0.78);
+    ring.rotation.x = Math.PI / 2 + 0.28;
+    reactorRings.push(ring);
+
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.2, 0.75, 8),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.72 })
+    );
+    flame.position.set(sx, 1.56, 0.95);
+    flame.rotation.x = Math.PI * 0.85;
+    thrusterFlames.push(flame);
+
+    bodyTilt.add(spire, cap, ring, flame);
+  });
+
+  // Ground Status Aura Ring sized for the colossal dreadnought
+  const auraRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.75, 2.02, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xc084fc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    })
+  );
+  auraRing.rotation.x = -Math.PI / 2;
+  auraRing.position.y = 0.05;
+  root.add(auraRing);
+
+  // Shield bubble sized cleanly around the dreadnought
+  const shieldBubble = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(2.55, 1),
+    new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      wireframe: true,
+      transparent: true,
+      opacity: 0,
+    })
+  );
+  shieldBubble.position.y = 1.45;
+  root.add(shieldBubble);
+
+  // Store refs for subtle idle breathing & core pulse in ThreeBattleArena
+  root.userData.omegaParts = { chestCore, reactorRings };
+  // Give the boss an intimidating final-boss scale
+  root.scale.setScalar(1.28);
+
+  return {
+    root,
+    bodyTilt,
+    hullMat: obsidianMat,
+    baseHullColor: obsidianMat.color.clone(),
+    wheelMeshes,
+    coolingFans: [],
+    debrisParts,
+    lidarTurret: undefined,
+    spinnerWeapon: undefined,
+    pistonHead: undefined,
+    thrusterFlames,
+    shieldBubble,
+    auraRing,
+  };
 }

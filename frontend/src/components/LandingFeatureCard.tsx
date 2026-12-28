@@ -28,6 +28,7 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const [clipPath, setClipPath] = useState<string>('none');
   const [entered, setEntered] = useState(false);
+  const [nearViewport, setNearViewport] = useState(false);
 
   useEffect(() => {
     const el = panelRef.current;
@@ -44,6 +45,16 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
   useEffect(() => {
     const el = panelRef.current;
     if (!el) return;
+    const preIo = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setNearViewport(true);
+          preIo.disconnect();
+        }
+      },
+      { rootMargin: '220px' }
+    );
+    preIo.observe(el);
     const io = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -54,7 +65,10 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
       { threshold: 0.15 }
     );
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      preIo.disconnect();
+      io.disconnect();
+    };
   }, []);
 
   return (
@@ -80,19 +94,22 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
         className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[108%] h-[255px] sm:h-[270px] z-10 transition-transform duration-500 group-hover:-translate-y-2 group-hover:-rotate-1"
         style={{ transitionTimingFunction: 'cubic-bezier(0.2, 0.7, 0.2, 1)' }}
       >
-        <Suspense fallback={null}>
-          <Robot3DViewport
-            chassisType={chassisType}
-            components={components}
-            appearance={appearance}
-            autoRotate
-            interactive={false}
-            showGrid={false}
-            forceTheme={theme}
-            cameraView="iso"
-            globalScale={1.08}
-          />
-        </Suspense>
+        {nearViewport && (
+          <Suspense fallback={null}>
+            <Robot3DViewport
+              chassisType={chassisType}
+              components={components}
+              appearance={appearance}
+              autoRotate
+              interactive={false}
+              showGrid={false}
+              enableShadows={false}
+              forceTheme={theme}
+              cameraView="iso"
+              globalScale={1.08}
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* Title overlaps the lower edge of the 3D render */}

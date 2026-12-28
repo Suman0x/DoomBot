@@ -3,6 +3,8 @@ import {
   APPEARANCE_PRESETS,
   calculateRobotStats,
   createRobotSchema,
+  isAdminEmail,
+  PREMIUM_PART_IDS,
   RobotDesign,
   updateRobotSchema,
 } from '@doombot/shared';
@@ -144,6 +146,14 @@ export async function createRobot(req: AuthRequest, res: Response, next: NextFun
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     const parsed = createRobotSchema.parse(req.body);
+    const usesApexParts =
+      PREMIUM_PART_IDS.includes(parsed.chassisType) ||
+      parsed.components.some((c) => PREMIUM_PART_IDS.includes(c.componentId));
+    if (usesApexParts && !user.entitlements?.apexParts && !isAdminEmail(user.email)) {
+      return res.status(403).json({
+        message: 'Apex Parts Pack (₹99) required to save or equip premium parts.',
+      });
+    }
     const stats = calculateRobotStats(parsed.chassisType, parsed.components);
     const appearance = parsed.appearance || APPEARANCE_PRESETS[0].appearance;
     const program = parsed.program
@@ -201,6 +211,17 @@ export async function updateRobot(req: AuthRequest, res: Response, next: NextFun
     const { program: parsedProgram, ...restParsed } = parsed;
     const chassisType = parsed.chassisType ?? existing.chassisType;
     const components = parsed.components ?? existing.components;
+    const usesApexParts =
+      PREMIUM_PART_IDS.includes(chassisType) ||
+      components.some((c) => PREMIUM_PART_IDS.includes(c.componentId));
+    if (usesApexParts) {
+      const owner = await dataStore.findUserById(req.userId);
+      if (!owner?.entitlements?.apexParts && !isAdminEmail(owner?.email)) {
+        return res.status(403).json({
+          message: 'Apex Parts Pack (₹99) required to save or equip premium parts.',
+        });
+      }
+    }
     const stats = calculateRobotStats(chassisType, components);
 
     const patch: Partial<RobotDesign> = {

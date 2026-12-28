@@ -78,8 +78,8 @@ function buildMazePreset(): {
   program: { workspaceJson: Record<string, unknown>; compiled: CompiledRobotProgram };
 } {
   const components: PlacedComponent[] = [
-    { instanceId: 'ai_wl', componentId: 'move_standard_wheel', slotId: 'slot_wl', x: -58, y: 0, rotation: 0 },
-    { instanceId: 'ai_wr', componentId: 'move_standard_wheel', slotId: 'slot_wr', x: 58, y: 0, rotation: 0 },
+    { instanceId: 'ai_wl', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -58, y: 0, rotation: 0 },
+    { instanceId: 'ai_wr', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 58, y: 0, rotation: 0 },
     { instanceId: 'ai_us', componentId: 'sensor_ultrasonic', slotId: 'slot_front', x: 0, y: -64, rotation: 0 },
     { instanceId: 'ai_bat', componentId: 'add_battery_lipo', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
   ];

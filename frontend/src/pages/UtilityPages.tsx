@@ -22,6 +22,7 @@ import {
   ChallengeResultRecord,
   COMPONENT_CATALOG,
   computeLevelFromXp,
+  isAdminEmail,
   RANK_THRESHOLDS,
 } from '@doombot/shared';
 import { useAuthStore } from '../store/authStore';
@@ -214,7 +215,16 @@ export const ProfilePage: React.FC = () => {
           { label: 'Challenges', value: user.stats.challengesCompleted },
           { label: 'Best Efficiency', value: `${user.stats.bestEfficiency}%` },
           { label: 'Sim Time', value: `${Math.round(user.stats.simulationMinutes)}m` },
-          { label: 'Unlocked Parts', value: `${user.unlockedComponents.length}/${COMPONENT_CATALOG.length}` },
+          {
+            label: 'Unlocked Parts',
+            value: (() => {
+              const free = COMPONENT_CATALOG.filter((c) => !c.premium);
+              const unlocked = isAdminEmail(user.email)
+                ? free.length
+                : free.filter((c) => levelInfo.level >= c.unlockLevel).length;
+              return `${unlocked}/${free.length}`;
+            })(),
+          },
         ].map((item) => (
           <Panel key={item.label} className="p-3.5 text-center">
             <div className="text-[10px] font-mono-tech uppercase text-[var(--text-secondary)]">{item.label}</div>

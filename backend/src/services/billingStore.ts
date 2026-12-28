@@ -63,7 +63,12 @@ function serializeOrder(doc: any): BillingOrderRecord {
     id: String(doc._id || doc.id),
     razorpayOrderId: String(doc.razorpayOrderId),
     razorpayPaymentId: doc.razorpayPaymentId ? String(doc.razorpayPaymentId) : undefined,
-    productType: doc.productType === 'pro_pass' ? 'pro_pass' : 'support',
+    productType:
+      doc.productType === 'pro_pass'
+        ? 'pro_pass'
+        : doc.productType === 'apex_parts'
+          ? 'apex_parts'
+          : 'support',
     userId: doc.userId ? String(doc.userId) : undefined,
     userEmail: doc.userEmail ? String(doc.userEmail) : undefined,
     supporterName: doc.supporterName ? String(doc.supporterName) : undefined,

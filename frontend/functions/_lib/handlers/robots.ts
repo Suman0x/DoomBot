@@ -1,4 +1,4 @@
-import { APPEARANCE_PRESETS, calculateRobotStats, createRobotSchema, updateRobotSchema } from '@doombot/shared';
+import { APPEARANCE_PRESETS, calculateRobotStats, createRobotSchema, isAdminEmail, PREMIUM_PART_IDS, updateRobotSchema } from '@doombot/shared';
 import type { ApiContext } from '../types';
 import { awardXpAndCheckProgress } from '../gamification';
 import { HttpError, jsonResponse, readJsonBody } from '../http';
@@ -138,6 +138,12 @@ export async function handleCreateRobot(ctx: ApiContext): Promise<Response> {
 
   const body = await readJsonBody(ctx.request);
   const parsed = createRobotSchema.parse(body);
+  const usesApexParts =
+    PREMIUM_PART_IDS.includes(parsed.chassisType) ||
+    parsed.components.some((c) => PREMIUM_PART_IDS.includes(c.componentId));
+  if (usesApexParts && !user.entitlements?.apexParts && !isAdminEmail(user.email)) {
+    throw new HttpError(403, 'Apex Parts Pack (₹99) required to save or equip premium parts.');
+  }
   const stats = calculateRobotStats(parsed.chassisType, parsed.components);
   const appearance = parsed.appearance || APPEARANCE_PRESETS[0].appearance;
   const program = parsed.program
@@ -206,6 +212,16 @@ export async function handleUpdateRobot(ctx: ApiContext, id: string): Promise<Re
   const { program: parsedProgram, ...restParsed } = parsed;
   const chassisType = parsed.chassisType ?? existing.chassisType;
   const components = parsed.components ?? existing.components;
+  const usesApexParts =
+    PREMIUM_PART_IDS.includes(chassisType) ||
+    components.some((c) => PREMIUM_PART_IDS.includes(c.componentId));
+  if (usesApexParts) {
+    const ownerOid = toObjectId(ctx.userId);
+    const ownerDoc = ownerOid ? await ctx.db.collection('users').findOne({ _id: ownerOid }) : null;
+    if (!ownerDoc?.entitlements?.apexParts && !isAdminEmail(ownerDoc?.email)) {
+      throw new HttpError(403, 'Apex Parts Pack (₹99) required to save or equip premium parts.');
+    }
+  }
   const stats = calculateRobotStats(chassisType, components);
 
   const patch: Record<string, unknown> = {

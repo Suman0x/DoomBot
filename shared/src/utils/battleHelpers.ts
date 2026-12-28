@@ -497,6 +497,8 @@ const EXPLICIT_COMPONENT_WEAPONS: Record<string, BattleWeaponType> = {
   weapon_cluster_mortar: 'cluster_mortar',
   weapon_vulcan_gatling: 'vulcan_burst',
   weapon_sonic_repulsor: 'sonic_repulsor',
+  weapon_singularity_cannon: 'railgun_slug',
+  weapon_nova_lance: 'plasma_laser',
 };
 
 export function resolveRobotLoadout(

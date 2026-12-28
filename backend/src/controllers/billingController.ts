@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import {
+  APEX_PARTS_PRODUCT,
   BILLING_CURRENCY,
   cancelSubscriptionSchema,
   createBillingOrderSchema,
@@ -101,15 +102,23 @@ export async function createBillingOrder(req: AuthRequest, res: Response, next: 
     const userId = req.userId || undefined;
     const user = userId ? await dataStore.findUserById(userId) : null;
 
-    const amountPaise = Math.round(parsed.amountInr * 100);
-    const receipt = `db_sup_${crypto.randomBytes(6).toString('hex')}`;
+    if (parsed.productType === 'apex_parts' && !userId) {
+      return res.status(401).json({ message: 'Please log in to purchase the Apex Parts Pack.' });
+    }
+
+    // Server strictly enforces ₹99 (9900 paise) for apex_parts — client cannot tamper with price
+    const isApex = parsed.productType === 'apex_parts';
+    const amountPaise = isApex
+      ? APEX_PARTS_PRODUCT.amountPaise
+      : Math.round((parsed.amountInr ?? 49) * 100);
+    const receipt = `${isApex ? 'db_apx' : 'db_sup'}_${crypto.randomBytes(6).toString('hex')}`;
 
     const razorpayOrder = await createRazorpayOrder({
       amountPaise,
       currency: BILLING_CURRENCY,
       receipt,
       notes: {
-        productType: 'support',
+        productType: parsed.productType,
         userId: userId || 'guest',
         ...(parsed.supporterName ? { supporterName: parsed.supporterName.slice(0, 80) } : {}),
       },
@@ -117,7 +126,7 @@ export async function createBillingOrder(req: AuthRequest, res: Response, next: 
 
     const record = await billingStore.createOrder({
       razorpayOrderId: razorpayOrder.id,
-      productType: 'support',
+      productType: parsed.productType,
       userId,
       userEmail: user?.email || parsed.supporterEmail || undefined,
       supporterName: parsed.supporterName || user?.username || 'Supporter',
@@ -131,8 +140,8 @@ export async function createBillingOrder(req: AuthRequest, res: Response, next: 
       orderId: razorpayOrder.id,
       amountPaise: razorpayOrder.amount,
       currency: BILLING_CURRENCY,
-      productType: 'support',
-      description: 'Support DoomBot Development',
+      productType: parsed.productType,
+      description: isApex ? APEX_PARTS_PRODUCT.name : 'Support DoomBot Development',
       prefill: {
         name: user?.username || parsed.supporterName || '',
         email: user?.email || parsed.supporterEmail || '',
@@ -186,6 +195,11 @@ export async function verifyBillingOrder(req: AuthRequest, res: Response, next: 
         entitlements = await billingStore.grantEntitlementPatch(order.userId, {
           proPass: true,
           proPassPurchasedAt: new Date().toISOString(),
+        });
+      } else if (order.productType === 'apex_parts') {
+        entitlements = await billingStore.grantEntitlementPatch(order.userId, {
+          apexParts: true,
+          apexPartsPurchasedAt: new Date().toISOString(),
         });
       } else {
         entitlements = await billingStore.grantEntitlementPatch(

@@ -333,8 +333,8 @@ export const analyzeBattleSchema = z.object({
 });
 
 export const createBillingOrderSchema = z.object({
-  productType: z.literal('support'),
-  amountInr: z.number().finite().int().min(49).max(500000),
+  productType: z.enum(['support', 'apex_parts']),
+  amountInr: z.number().finite().int().min(49).max(500000).optional(),
   supporterName: z.string().trim().max(80).optional(),
   supporterEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
   supporterMessage: z.string().trim().max(300).optional(),

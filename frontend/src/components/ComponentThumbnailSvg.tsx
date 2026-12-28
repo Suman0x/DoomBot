@@ -552,6 +552,88 @@ export const ComponentThumbnailSvg: React.FC<Props> = ({ component, size = 40 })
             <path d="M -6 -14 Q 0 -20 6 -14" fill="none" stroke="#DDD6FE" strokeWidth="1.6" strokeLinecap="round" />
           </g>
         );
+      case 'body_apex_sovereign':
+        return (
+          <g>
+            <polygon points="0,-20 16,-8 14,14 0,20 -14,14 -16,-8" fill="#1D1829" stroke="#E8BC4A" strokeWidth="2" />
+            <polygon points="0,-9 6,0 0,9 -6,0" fill="#C084FC" stroke="#FDE68A" strokeWidth="1.2" />
+            <path d="M -16 -8 L -21 -16 M 16 -8 L 21 -16" stroke="#E8BC4A" strokeWidth="2" strokeLinecap="round" />
+          </g>
+        );
+      case 'body_void_phantom':
+        return (
+          <g>
+            <polygon points="0,-21 15,8 0,18 -15,8" fill="#181226" stroke="#A855F7" strokeWidth="2" />
+            <line x1="0" y1="-15" x2="0" y2="12" stroke="#E879F9" strokeWidth="2" />
+            <circle cx="0" cy="2" r="4" fill="#FDE047" />
+          </g>
+        );
+      case 'move_quantum_treads':
+        return (
+          <g>
+            <rect x="-11" y="-19" width="22" height="38" rx="6" fill="#15111F" stroke="#E8BC4A" strokeWidth="2" />
+            {[-12, -4, 4, 12].map((y) => (
+              <line key={y} x1="-10" y1={y} x2="10" y2={y} stroke="#A855F7" strokeWidth="2.2" />
+            ))}
+            <circle cx="0" cy="0" r="3.5" fill="#E8BC4A" />
+          </g>
+        );
+      case 'move_warp_thrusters':
+        return (
+          <g>
+            <rect x="-10" y="-16" width="20" height="24" rx="5" fill="#0F172A" stroke="#38BDF8" strokeWidth="2" />
+            <polygon points="-7,8 7,8 0,21" fill="#38BDF8" />
+            <circle cx="0" cy="-4" r="4.5" fill="#E8BC4A" />
+          </g>
+        );
+      case 'sensor_quantum_eye':
+        return (
+          <g>
+            <circle cx="0" cy="0" r="14" fill="#1E1B2E" stroke="#E8BC4A" strokeWidth="2" />
+            <circle cx="0" cy="0" r="8" fill="#A855F7" stroke="#F5D0FE" strokeWidth="1.5" />
+            <circle cx="0" cy="0" r="3" fill="#09090B" />
+          </g>
+        );
+      case 'sensor_chronos_lidar':
+        return (
+          <g>
+            <circle cx="0" cy="0" r="14" fill="none" stroke="#F59E0B" strokeWidth="1.8" strokeDasharray="5 3" />
+            <circle cx="0" cy="0" r="9" fill="#1E1B2E" stroke="#38BDF8" strokeWidth="1.8" />
+            <circle cx="0" cy="0" r="3.5" fill="#FACC15" />
+          </g>
+        );
+      case 'weapon_singularity_cannon':
+        return (
+          <g>
+            <rect x="-10" y="-18" width="5" height="30" rx="2" fill="#211B30" stroke="#E8BC4A" strokeWidth="1.4" />
+            <rect x="5" y="-18" width="5" height="30" rx="2" fill="#211B30" stroke="#E8BC4A" strokeWidth="1.4" />
+            <circle cx="0" cy="-4" r="6" fill="#09090B" stroke="#C084FC" strokeWidth="2" />
+            <rect x="-12" y="10" width="24" height="8" rx="2" fill="#15111F" stroke="#E8BC4A" strokeWidth="1.4" />
+          </g>
+        );
+      case 'weapon_nova_lance':
+        return (
+          <g>
+            <polygon points="0,-21 -5,2 0,18 5,2" fill="#E8BC4A" stroke="#FEF08A" strokeWidth="1.2" />
+            <circle cx="0" cy="-2" r="4" fill="#FFFBEB" />
+            <path d="M -11 4 L 11 4" stroke="#F59E0B" strokeWidth="2.5" strokeLinecap="round" />
+          </g>
+        );
+      case 'add_aegis_core':
+        return (
+          <g>
+            <polygon points="0,-16 14,-8 14,8 0,16 -14,8 -14,-8" fill="#0F172A" stroke="#E8BC4A" strokeWidth="2" />
+            <polygon points="0,-9 8,-4.5 8,4.5 0,9 -8,4.5 -8,-4.5" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="1.2" />
+          </g>
+        );
+      case 'add_infinity_reactor':
+        return (
+          <g>
+            <ellipse cx="0" cy="0" rx="15" ry="7" fill="none" stroke="#E8BC4A" strokeWidth="2" transform="rotate(35)" />
+            <ellipse cx="0" cy="0" rx="15" ry="7" fill="none" stroke="#C084FC" strokeWidth="2" transform="rotate(-35)" />
+            <circle cx="0" cy="0" r="5" fill="#FDE047" />
+          </g>
+        );
       default:
         return <rect x="-14" y="-14" width="28" height="28" rx="4" fill={defaultColor} />;
     }

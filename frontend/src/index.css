@@ -601,3 +601,36 @@ html {
 .partner-beam-rotor {
   animation: partnerBeamSpin 6.5s linear infinite;
 }
+
+/* Collector Victory Card holographic prismatic glint */
+@keyframes doombot-holo-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.42;
+  }
+  52% {
+    opacity: 0.16;
+  }
+  72% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.victory-holo-sweep {
+  animation: doombot-holo-sweep 5.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .victory-holo-sweep {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

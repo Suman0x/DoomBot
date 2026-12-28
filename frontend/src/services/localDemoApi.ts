@@ -93,7 +93,7 @@ function makeDefaultProgram() {
 
 function buildInitialDb(): StandaloneDb {
   const now = new Date().toISOString();
-  const allComponents = COMPONENT_CATALOG.map((c) => c.id);
+  const demoLvl = computeLevelFromXp(1250);
   const demoUser: StandaloneUser = {
     id: 'local_user_kael',
     username: 'kael_robotics',
@@ -102,8 +102,8 @@ function buildInitialDb(): StandaloneDb {
     avatarColor: '#648CFF',
     bio: 'Autonomous pathfinding & combat robotics engineer.',
     xp: 1250,
-    ...computeLevelFromXp(1250),
-    unlockedComponents: allComponents,
+    ...demoLvl,
+    unlockedComponents: COMPONENT_CATALOG.filter((c) => c.unlockLevel <= demoLvl.level).map((c) => c.id),
     achievements: ['ach_first_robot', 'ach_first_program'],
     stats: { totalRobots: 1, challengesCompleted: 2, battleVictories: 3, simulationMinutes: 40, bestEfficiency: 92 },
     createdAt: now,
@@ -261,7 +261,7 @@ export async function handleLocalDemoRequest(config: AxiosRequestConfig): Promis
       level: 1,
       rank: 'Rookie Engineer',
       elo: 1000,
-      unlockedComponents: COMPONENT_CATALOG.map((c) => c.id),
+      unlockedComponents: COMPONENT_CATALOG.filter((c) => c.unlockLevel <= 1).map((c) => c.id),
       achievements: [],
       stats: { totalRobots: 0, challengesCompleted: 0, battleVictories: 0, simulationMinutes: 0, bestEfficiency: 0 },
       createdAt: now,

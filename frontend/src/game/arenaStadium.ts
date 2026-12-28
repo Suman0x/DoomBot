@@ -37,10 +37,10 @@ function makeVolumetricMat(hexColor: number, baseOpacity: number): THREE.ShaderM
       varying vec3 vViewPos;
       varying vec2 vUv;
       void main() {
-        float fresnel = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 2.4);
+        float fresnel = pow(max(abs(dot(normalize(vNormalView), normalize(vViewPos))), 0.0001), 2.4);
         float bottomFade = smoothstep(0.02, 0.52, vUv.y);
         float topFade = smoothstep(1.0, 0.88, vUv.y);
-        float alpha = uOpacity * fresnel * bottomFade * topFade;
+        float alpha = clamp(uOpacity * fresnel * bottomFade * topFade, 0.0, 1.0);
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -71,9 +71,9 @@ function makeForcefieldShader(colorHex: number): THREE.ShaderMaterial {
       void main() {
         float scan = 0.5 + 0.5 * sin(vUv.y * 42.0 - uTime * 3.5);
         float grid = smoothstep(0.86, 0.96, sin(vUv.x * 55.0 + vUv.y * 14.0));
-        float edge = pow(1.0 - abs(vUv.y - 0.5) * 2.0, 0.45);
-        float alpha = (0.14 + 0.14 * scan + 0.22 * grid) * edge;
-        gl_FragColor = vec4(uColor * (1.1 + 0.35 * grid), alpha);
+        float edge = pow(max(1.0 - abs(vUv.y - 0.5) * 2.0, 0.0001), 0.45);
+        float alpha = clamp((0.14 + 0.14 * scan + 0.22 * grid) * edge, 0.0, 1.0);
+        gl_FragColor = vec4(clamp(uColor * (1.1 + 0.35 * grid), 0.0, 4.0), alpha);
       }
     `,
     transparent: true,
@@ -98,8 +98,8 @@ function makeAtmosphereLimbShader(): THREE.ShaderMaterial {
       varying vec3 vNormal;
       varying vec3 vView;
       void main() {
-        float rim = pow(clamp(1.0 - dot(vNormal, vView), 0.0, 1.0), 3.1);
-        gl_FragColor = vec4(vec3(0.32, 0.68, 1.0) * 1.25, rim * 0.82);
+        float rim = pow(clamp(1.0 - dot(vNormal, vView), 0.0001, 1.0), 3.1);
+        gl_FragColor = vec4(vec3(0.32, 0.68, 1.0) * 1.25, clamp(rim * 0.82, 0.0, 1.0));
       }
     `,
     transparent: true,
@@ -656,16 +656,16 @@ export function buildArenaStadium(
   orbitRing.rotation.set(Math.PI * 0.48, 0.12, 0.08);
   orbitalGroup.add(orbitRing);
 
-  // Heavy Floating Titanium Deck Apron & Docking Rim (with Perimeter Beacon Strips)
-  const orbDeckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, bumpMap: textures.brushedBump, bumpScale: 0.015, roughness: 0.36, metalness: 0.84 });
-  const orbApron = new THREE.Mesh(new THREE.BoxGeometry(pitW + 3.8, 0.85, pitD + 3.4), orbDeckMat);
-  orbApron.position.y = -0.59;
+  // Heavy Floating Titanium Deck Apron & Docking Rim (with Perimeter Beacon Strips — cleanly separated from floorMesh to prevent Z-fighting)
+  const orbDeckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, bumpMap: textures.brushedBump, bumpScale: 0.015, roughness: 0.36, metalness: 0.78 });
+  const orbApron = new THREE.Mesh(new THREE.BoxGeometry(pitW + 3.8, 0.82, pitD + 3.4), orbDeckMat);
+  orbApron.position.y = -0.74;
   orbApron.receiveShadow = true;
   const orbRimGlow = new THREE.Mesh(
-    new THREE.BoxGeometry(pitW + 3.9, 0.08, pitD + 3.5),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 })
+    new THREE.BoxGeometry(pitW + 4.15, 0.06, pitD + 3.75),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5, depthWrite: false })
   );
-  orbRimGlow.position.y = -0.2;
+  orbRimGlow.position.y = -0.35;
   orbitalGroup.add(orbApron, orbRimGlow);
 
   // Single-Quad Translucent Plasma Containment Forcefields (zero 6-face Box overdraw!)
@@ -706,7 +706,7 @@ export function buildArenaStadium(
     wing.add(mast);
     [-3.2, 3.2].forEach((wz) => {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.08, 4.4), solarPanelMat);
-      panel.position.set(side * 5.2, 0.05, wz);
+      panel.position.set(side * 5.2, 0.16, wz);
       panel.rotation.x = side * 0.12;
       wing.add(panel);
     });
@@ -1102,8 +1102,8 @@ export function buildArenaStadium(
       floorMat.map = textures.orbitalFloorMap;
       floorMat.bumpMap = textures.orbitalFloorBump;
       floorMat.roughnessMap = textures.orbitalFloorRoughness;
-      floorMat.roughness = 0.4;
-      floorMat.metalness = 0.84;
+      floorMat.roughness = 0.48;
+      floorMat.metalness = 0.62;
     } else if (theme === 'overgrown_ruin') {
       floorMat.map = textures.ruinFloorMap;
       floorMat.bumpMap = textures.ruinFloorBump;

@@ -60,7 +60,7 @@ import {
   WeaponSpec,
 } from '@doombot/shared';
 import { createProceduralTextureSet } from './robot3dMaterials';
-import { buildCombat3DRobot, Combat3DRig, getBossVisualSpec } from './robot3dBuilder';
+import { buildCombat3DRobot, buildOmegaOverlord3DRig, Combat3DRig, getBossVisualSpec } from './robot3dBuilder';
 import {
   ARENA_SCALE,
   arenaAngleToThreeY,
@@ -149,6 +149,12 @@ export interface BattleHudState {
   enemyDistancePx?: number;
   enemyAngleDeg?: number;
   losBlocked?: boolean;
+  bossPhase?: 1 | 2 | 3;
+  bossShieldActive?: boolean;
+  bossPylonsRemaining?: number;
+  bossPylonsTotal?: number;
+  bossStaggerSec?: number;
+  bossIntroSec?: number;
 }
 
 export interface BattleResultPayload {
@@ -1000,20 +1006,25 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       const p2Loadout = resolveRobotLoadout(oppSpec.chassisType, oppSpec.components);
       const p2Weapon = p2Loadout.primary;
       const p2Ability = resolveRobotAbility(oppSpec.chassisType, oppSpec.components);
-      const p2Rig = buildCombat3DRobot({
-        chassisType: oppSpec.chassisType,
-        components: oppSpec.components,
-        appearance: oppSpec.appearance,
-        weaponType: p2Weapon.type,
-        textures,
-        fallbackPrimary: '#27272A',
-        fallbackLed: '#F87171',
-      });
+      const p2Rig = !oppDesign && (opponent?.aiStyle === 'boss' || opponent?.name.includes('Omega'))
+        ? buildOmegaOverlord3DRig(textures)
+        : buildCombat3DRobot({
+            chassisType: oppSpec.chassisType,
+            components: oppSpec.components,
+            appearance: oppSpec.appearance,
+            weaponType: p2Weapon.type,
+            textures,
+            fallbackPrimary: '#27272A',
+            fallbackLed: '#F87171',
+          });
       scene.add(p2Rig.root);
 
       // Floating world-space HP bars
       const p1HpBar = createWorldHpBar(0x6ce99e);
       const p2HpBar = createWorldHpBar(0xf87171);
+      if (!oppDesign && (opponent?.aiStyle === 'boss' || opponent?.name.includes('Omega'))) {
+        p2HpBar.group.visible = false;
+      }
       scene.add(p1HpBar.group, p2HpBar.group);
       const mpHpBars = new Map<string, WorldHpBarHandle>();
 
@@ -1183,6 +1194,160 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       let liveBannerText: string | null = null;
       let liveBannerTimer = 0;
       const aiStyle = opponent?.aiStyle || (opponent?.name.includes('Omega') ? 'boss' : 'skirmisher');
+      const isBossFight = aiStyle === 'boss';
+
+      // --- Level 11 Final Boss Encounter State & 3D Entities ---
+      let bossPhase: 1 | 2 | 3 = 1;
+      let bossPhase2Triggered = false;
+      let bossPhase3Triggered = false;
+      let bossShieldActive = false;
+      let bossStaggerSec = 0;
+      let bossIntroSec = 0;
+      let bossCorePulseTimer = 13;
+      let bossCoreTelegraphSec = 0;
+      let bossOverchargeTimer = 11;
+      let bossLaserTelegraphSec = 0;
+      let bossVictoryBurstTimer = 0;
+
+      interface BossPylon {
+        x: number;
+        y: number;
+        hp: number;
+        maxHp: number;
+        active: boolean;
+        group: THREE.Group;
+        crystal: THREE.Mesh;
+      }
+
+      const bossShieldDome = isBossFight
+        ? new THREE.Mesh(
+            new THREE.IcosahedronGeometry(3.2, 2),
+            new THREE.MeshBasicMaterial({
+              color: 0xa855f7,
+              transparent: true,
+              opacity: 0.2,
+              wireframe: false,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          )
+        : null;
+      if (bossShieldDome) {
+        bossShieldDome.position.y = 1.65;
+        bossShieldDome.visible = false;
+        p2.rig.root.add(bossShieldDome);
+      }
+
+      const bossLaserLine = isBossFight
+        ? new THREE.Mesh(
+            new THREE.BoxGeometry(18, 0.06, 0.08),
+            new THREE.MeshBasicMaterial({
+              color: 0xef4444,
+              transparent: true,
+              opacity: 0.85,
+              depthWrite: false,
+            })
+          )
+        : null;
+      if (bossLaserLine) {
+        bossLaserLine.visible = false;
+        scene.add(bossLaserLine);
+      }
+
+      const bossCoreRing = isBossFight
+        ? new THREE.Mesh(
+            new THREE.RingGeometry(0.8, 1.15, 48),
+            new THREE.MeshBasicMaterial({
+              color: 0xc084fc,
+              transparent: true,
+              opacity: 0,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          )
+        : null;
+      if (bossCoreRing) {
+        bossCoreRing.rotation.x = -Math.PI / 2;
+        bossCoreRing.position.y = 0.08;
+        bossCoreRing.visible = false;
+        scene.add(bossCoreRing);
+      }
+
+      const bossPylons: BossPylon[] = [];
+      if (isBossFight) {
+        const pylonCoords: Array<[number, number]> = [
+          [ARENA_CENTER_X - 240, ARENA_CENTER_Y - 125],
+          [ARENA_CENTER_X + 240, ARENA_CENTER_Y - 125],
+          [ARENA_CENTER_X, ARENA_CENTER_Y + 150],
+        ];
+        pylonCoords.forEach(([px, py]) => {
+          const g = new THREE.Group();
+          const base = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.68, 0.82, 0.35, 8),
+            new THREE.MeshStandardMaterial({ color: 0x1e1b2e, metalness: 0.75, roughness: 0.3 })
+          );
+          base.position.y = 0.17;
+          const crystal = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.55, 0),
+            new THREE.MeshStandardMaterial({
+              color: 0xc084fc,
+              emissive: 0xa855f7,
+              emissiveIntensity: 1.5,
+              metalness: 0.3,
+              roughness: 0.15,
+            })
+          );
+          crystal.position.y = 1.25;
+          g.add(base, crystal);
+          g.position.set(toWorldX(px), 0, toWorldZ(py));
+          g.visible = false;
+          scene.add(g);
+          bossPylons.push({ x: px, y: py, hp: 32, maxHp: 32, active: false, group: g, crystal });
+        });
+      }
+
+      let bossCellPos: { x: number; y: number } | null = null;
+      const bossCellMesh = isBossFight
+        ? new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.42, 0),
+            new THREE.MeshStandardMaterial({
+              color: 0x34d399,
+              emissive: 0x10b981,
+              emissiveIntensity: 1.4,
+              metalness: 0.25,
+              roughness: 0.2,
+            })
+          )
+        : null;
+      if (bossCellMesh) {
+        bossCellMesh.visible = false;
+        scene.add(bossCellMesh);
+      }
+
+      const resetBossState = () => {
+        bossPhase = 1;
+        bossPhase2Triggered = false;
+        bossPhase3Triggered = false;
+        bossShieldActive = false;
+        bossStaggerSec = 0;
+        bossIntroSec = 0;
+        bossCorePulseTimer = 13;
+        bossCoreTelegraphSec = 0;
+        bossOverchargeTimer = 11;
+        bossLaserTelegraphSec = 0;
+        bossVictoryBurstTimer = 0;
+        bossCellPos = null;
+        if (bossShieldDome) bossShieldDome.visible = false;
+        if (bossLaserLine) bossLaserLine.visible = false;
+        if (bossCoreRing) bossCoreRing.visible = false;
+        if (bossCellMesh) bossCellMesh.visible = false;
+        bossPylons.forEach((py) => {
+          py.active = false;
+          py.hp = py.maxHp;
+          py.group.visible = false;
+        });
+      };
+
       const pushBanner = (msg: string, dur = 1.8) => {
         liveBannerText = msg;
         liveBannerTimer = dur;
@@ -1201,7 +1366,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
 
       const buildStatusTags = (b: SimBot): string[] => {
         const tags: string[] = [];
-        if (b.phaseTwoTriggered) tags.push('PHASE 2');
+        if (isBossFight && b === p2) {
+          tags.push(`PHASE ${bossPhase}`);
+          if (bossShieldActive) tags.push('PYLON SHIELD');
+          if (bossStaggerSec > 0) tags.push('STAGGERED');
+        } else if (b.phaseTwoTriggered) {
+          tags.push('PHASE 2');
+        }
         if (b.overchargeSec > 0) tags.push('OVERCHARGE');
         if (b.comboCount >= 3) tags.push(`MOMENTUM x${b.comboCount}`);
         if (b.abilityActiveSec > 0 && b.ability.type === 'kinetic_brace') tags.push('SHIELD');
@@ -1264,6 +1435,16 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           enemyDistancePx: Math.round(dEnemy),
           enemyAngleDeg: Math.round(bearingEnemy),
           losBlocked,
+          ...(isBossFight
+            ? {
+                bossPhase,
+                bossShieldActive,
+                bossPylonsRemaining: bossPylons.filter((py) => py.active).length,
+                bossPylonsTotal: bossPylons.length,
+                bossStaggerSec: Number(bossStaggerSec.toFixed(1)),
+                bossIntroSec: Number(bossIntroSec.toFixed(2)),
+              }
+            : {}),
         });
       };
 
@@ -1283,6 +1464,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         elapsedSec = 0;
         currentSumoRadius = SUMO_INITIAL_RADIUS;
         suddenDeath = false;
+        if (isBossFight) resetBossState();
         flagPos = { x: ARENA_CENTER_X, y: ARENA_CENTER_Y };
         repairCratePos = null;
         crateGroup.visible = false;
@@ -1482,6 +1664,15 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         if (target.ability.type === 'kinetic_brace' && target.abilityActiveSec > 0) {
           dmg *= Math.min(0.9, 0.5 * shieldBreakMult);
         }
+        if (isBossFight && target === p2) {
+          if (bossShieldActive) {
+            dmg *= 0.3;
+            vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y) - 0.85, 'SHIELDED!', '#C084FC');
+          } else if (bossStaggerSec > 0) {
+            dmg *= 1.5;
+            vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y) - 0.85, 'STAGGER +50%!', '#FACC15');
+          }
+        }
         dmg = Math.max(4, dmg);
         target.hp = Math.max(0, target.hp - dmg);
         target.lastDamagedSec = 0;
@@ -1540,6 +1731,19 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         actor.pistonAnimSec = 0.24;
         actor.energy = Math.max(0, actor.energy - effectiveCost);
         const rad = (actor.angle * Math.PI) / 180;
+
+        // Allow every player weapon attack to damage nearby/aimed Boss Energy Pylons in Phase 2
+        if (isPlayer && isBossFight && bossShieldActive) {
+          bossPylons.forEach((py) => {
+            if (!py.active) return;
+            const dPy = Math.hypot(py.x - actor.x, py.y - actor.y);
+            const bearing = Math.abs(relativeBearingDeg(actor.x, actor.y, actor.angle, py.x, py.y));
+            if (dPy <= Math.max(220, wSpec.rangePx) && bearing <= 45) {
+              py.hp -= Math.max(14, wSpec.baseDamage * 0.9);
+              vfx.spawnSparks(toWorldX(py.x), toWorldZ(py.y), 0x38bdf8, 5);
+            }
+          });
+        }
 
         if (wSpec.recoilSpeed) {
           const massScale = 18 / Math.max(15, actor.weightStat);
@@ -2095,6 +2299,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         startBattle: () => {
           if (finished || concluding) resetLocalBattle();
           running = true;
+          if (isBossFight) {
+            bossIntroSec = 2.4;
+            pushBanner('FINAL BOSS // OMEGA OVERLORD', 2.4);
+          }
           soundEngine.playCountdown(true);
           logMsg(`3D Combat engaged: ${p1.name} [${p1.weapon.label}] vs ${p2.name}!`);
         },
@@ -2339,24 +2547,222 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           return;
         }
 
+        // Boss cinematic intro pan freezes combat cleanly for 2.4s
+        if (isBossFight && bossIntroSec > 0) {
+          bossIntroSec = Math.max(0, bossIntroSec - dt);
+          if (liveBannerTimer > 0) liveBannerTimer = Math.max(0, liveBannerTimer - dt);
+          return;
+        }
+
         elapsedSec += dt;
         if (collisionCooldown > 0) collisionCooldown -= dt;
         if (liveBannerTimer > 0) liveBannerTimer = Math.max(0, liveBannerTimer - dt);
 
-        // Omega Overlord Boss Phase 2 Enrage below 45% HP
-        if (aiStyle === 'boss' && !p2.phaseTwoTriggered && p2.hp > 0 && p2.hp <= 45) {
-          p2.phaseTwoTriggered = true;
-          p2.overchargeSec = Math.max(p2.overchargeSec, 4.5);
-          p2.strikeCooldownSec = 0;
-          p2.secondaryStrikeCooldownSec = 0;
-          p2.energy = 100;
-          p2.passives = { ...p2.passives, cooldownMult: Math.max(0.55, p2.passives.cooldownMult * 0.82) };
-          soundEngine.playEmp();
-          vfx.shakeIntensity = 0.42;
-          vfx.spawnShockwave(toWorldX(p2.x), toWorldZ(p2.y), 0xc084fc, 9.5);
-          vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y) - 0.5, 'PHASE 2 ENRAGED!', '#C084FC');
-          pushBanner('OMEGA PHASE 2: ENRAGED!', 2.4);
-          logMsg('OMEGA OVERLORD entered Phase 2 Enrage!');
+        // --- Level 11 Omega Overlord: True 3-Phase Boss Mechanics ---
+        if (isBossFight) {
+          // Phase 2 at 65% HP: Pylon Shield Online!
+          if (!bossPhase2Triggered && p2.hp > 0 && p2.hp <= p2MaxHp * 0.65) {
+            bossPhase2Triggered = true;
+            bossPhase = 2;
+            p2.phaseTwoTriggered = true;
+            bossShieldActive = true;
+            if (bossShieldDome) bossShieldDome.visible = true;
+            bossPylons.forEach((py) => {
+              py.active = true;
+              py.hp = py.maxHp;
+              py.group.visible = true;
+            });
+            soundEngine.playEmp();
+            vfx.shakeIntensity = 0.44;
+            vfx.spawnShockwave(toWorldX(p2.x), toWorldZ(p2.y), 0xa855f7, 10.5);
+            vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y) - 0.7, 'PHASE II: PYLON SHIELD!', '#C084FC');
+            pushBanner('PHASE II: DESTROY 3 ENERGY PYLONS!', 3.2);
+            logMsg('OMEGA PHASE II: Energy dome raised! Destroy the 3 glowing pylons!');
+          }
+
+          // Phase 3 at 30% HP: Core Overdrive!
+          if (!bossPhase3Triggered && p2.hp > 0 && p2.hp <= p2MaxHp * 0.30) {
+            bossPhase3Triggered = true;
+            bossPhase = 3;
+            p2.phaseTwoTriggered = true;
+            bossShieldActive = false;
+            if (bossShieldDome) bossShieldDome.visible = false;
+            bossPylons.forEach((py) => {
+              py.active = false;
+              py.group.visible = false;
+            });
+            p2.overchargeSec = Math.max(p2.overchargeSec, 6.0);
+            p2.energy = 100;
+            p2.strikeCooldownSec = 0;
+            p2.passives = { ...p2.passives, cooldownMult: Math.max(0.5, p2.passives.cooldownMult * 0.78) };
+            bossCorePulseTimer = Math.min(bossCorePulseTimer, 4.5);
+            soundEngine.playEmp();
+            vfx.shakeIntensity = 0.56;
+            vfx.spawnShockwave(toWorldX(p2.x), toWorldZ(p2.y), 0xf43f5e, 12.0);
+            vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y) - 0.7, 'PHASE III: OVERDRIVE!', '#F43F5E');
+            pushBanner('PHASE III: CORE OVERDRIVE!', 3.0);
+            logMsg('OMEGA PHASE III: Core Overdrive unleashed!');
+          }
+
+          // Stagger countdown
+          if (bossStaggerSec > 0) {
+            bossStaggerSec = Math.max(0, bossStaggerSec - dt);
+            if (Math.random() < 0.28) {
+              vfx.spawnSparks(toWorldX(p2.x), toWorldZ(p2.y), 0xfacc15, 2);
+            }
+          }
+
+          // Animate shield dome & pylon crystals + player ram/bump destruction
+          if (p2.rig.root.userData.omegaParts) {
+            const { chestCore, reactorRings } = p2.rig.root.userData.omegaParts as {
+              chestCore: THREE.Mesh;
+              reactorRings: THREE.Mesh[];
+            };
+            const pulse = 1 + Math.sin(elapsedSec * (bossPhase === 3 ? 9 : 4.2)) * 0.14;
+            chestCore.scale.set(0.8 * pulse, 1.12 * pulse, 0.45 * pulse);
+            reactorRings.forEach((r, idx) => {
+              r.rotation.z += dt * (bossPhase === 3 ? 5.2 : 2.1) * (idx === 0 ? 1 : -1);
+            });
+          }
+          if (bossShieldDome && bossShieldDome.visible) {
+            bossShieldDome.rotation.y += dt * 0.9;
+            bossShieldDome.scale.setScalar(1 + Math.sin(elapsedSec * 4.5) * 0.04);
+          }
+
+          if (bossShieldActive) {
+            let aliveCount = 0;
+            bossPylons.forEach((py) => {
+              if (!py.active) return;
+              py.crystal.rotation.y += dt * 2.4;
+              py.crystal.position.y = 1.25 + Math.sin(elapsedSec * 3.8 + py.x) * 0.14;
+              // Check player ram/bump against pylon
+              const dPlayer = Math.hypot(p1.x - py.x, p1.y - py.y);
+              if (dPlayer < 48) {
+                const ramDmg = 28 * dt + (p1.boosting ? 24 : 12) * dt;
+                py.hp -= ramDmg;
+                if (Math.random() < 0.18) {
+                  vfx.spawnSparks(toWorldX(py.x), toWorldZ(py.y), 0xc084fc, 3);
+                }
+              }
+              if (py.hp <= 0) {
+                py.active = false;
+                py.group.visible = false;
+                soundEngine.playExplosion();
+                vfx.shakeIntensity = 0.34;
+                vfx.spawnShockwave(toWorldX(py.x), toWorldZ(py.y), 0xc084fc, 5.5);
+                vfx.spawnPopup(toWorldX(py.x), toWorldZ(py.y) - 0.5, 'PYLON DOWN!', '#38BDF8');
+                const rem = bossPylons.filter((item) => item.active).length;
+                pushBanner(`PYLON DESTROYED! (${bossPylons.length - rem}/${bossPylons.length})`, 2.0);
+                logMsg(`Energy pylon destroyed! ${rem} remaining.`);
+              } else {
+                aliveCount++;
+              }
+            });
+            if (aliveCount === 0) {
+              bossShieldActive = false;
+              if (bossShieldDome) bossShieldDome.visible = false;
+              bossStaggerSec = 3.0;
+              soundEngine.playEmp();
+              vfx.shakeIntensity = 0.48;
+              vfx.spawnShockwave(toWorldX(p2.x), toWorldZ(p2.y), 0xfacc15, 9.5);
+              vfx.spawnPopup(toWorldX(p2.x), toWorldZ(p2.y) - 0.8, 'SHIELD SHATTERED!', '#FACC15');
+              pushBanner('SHIELD SHATTERED! STAGGERED +50% DMG!', 2.6);
+              logMsg('All pylons destroyed! Omega Overlord is STAGGERED!');
+            }
+          }
+
+          // Railgun lock-on laser telegraph before Omega fires
+          if (bossLaserLine) {
+            if (bossStaggerSec <= 0 && p2.hp > 0 && p2.strikeCooldownSec > 0 && p2.strikeCooldownSec < 1.05) {
+              bossLaserTelegraphSec = p2.strikeCooldownSec;
+              const rad = (p2.angle * Math.PI) / 180;
+              bossLaserLine.visible = true;
+              bossLaserLine.position.set(
+                toWorldX(p2.x) + Math.cos(rad) * 9,
+                0.52,
+                toWorldZ(p2.y) + Math.sin(rad) * 9
+              );
+              bossLaserLine.rotation.y = -rad;
+              const mat = bossLaserLine.material as THREE.MeshBasicMaterial;
+              if (bossLaserTelegraphSec < 0.3) {
+                mat.color.setHex(0xfacc15);
+                mat.opacity = 0.95;
+              } else {
+                mat.color.setHex(0xef4444);
+                mat.opacity = 0.45 + Math.sin(elapsedSec * 28) * 0.2;
+              }
+            } else {
+              bossLaserLine.visible = false;
+            }
+          }
+
+          // Interactive Core Pulse Shockwave from center of The Obsidian Core
+          bossCorePulseTimer -= dt;
+          if (bossCoreTelegraphSec > 0) {
+            bossCoreTelegraphSec = Math.max(0, bossCoreTelegraphSec - dt);
+            if (bossCoreRing) {
+              bossCoreRing.visible = true;
+              const pct = bossCoreTelegraphSec / 2.0;
+              const sc = 1.2 + pct * 6.5;
+              bossCoreRing.scale.set(sc, sc, 1);
+              const rMat = bossCoreRing.material as THREE.MeshBasicMaterial;
+              rMat.color.setHex(bossPhase === 3 ? 0xf43f5e : 0xc084fc);
+              rMat.opacity = 0.4 + (1 - pct) * 0.5;
+            }
+            if (bossCoreTelegraphSec <= 0) {
+              if (bossCoreRing) bossCoreRing.visible = false;
+              soundEngine.playEmp();
+              vfx.shakeIntensity = 0.38;
+              vfx.spawnShockwave(0, 0, bossPhase === 3 ? 0xf43f5e : 0xc084fc, 13.5);
+              // Hit player if not dashing/boosting/shielded
+              const dCenter = Math.hypot(p1.x - ARENA_CENTER_X, p1.y - ARENA_CENTER_Y);
+              if (dCenter < 310 && !p1.boosting && p1.abilityActiveSec <= 0) {
+                p1.hp = Math.max(0, p1.hp - (bossPhase === 3 ? 12 : 9));
+                const angOut = Math.atan2(p1.y - ARENA_CENTER_Y, p1.x - ARENA_CENTER_X);
+                p1.vx += Math.cos(angOut) * 260;
+                p1.vy += Math.sin(angOut) * 260;
+                vfx.spawnPopup(toWorldX(p1.x), toWorldZ(p1.y) - 0.5, 'CORE PULSE!', '#F43F5E');
+              } else if (dCenter < 310) {
+                vfx.spawnPopup(toWorldX(p1.x), toWorldZ(p1.y) - 0.5, 'DODGED!', '#34D399');
+              }
+            }
+          } else if (bossCorePulseTimer <= 0 && p2.hp > 0) {
+            bossCoreTelegraphSec = 2.0;
+            bossCorePulseTimer = bossPhase === 3 ? 10 : 15;
+            pushBanner('WARNING: CORE PULSE CHARGING!', 2.0);
+          }
+
+          // Overcharge Repair Cell pickup on outer ring
+          if (!bossCellPos) {
+            bossOverchargeTimer -= dt;
+            if (bossOverchargeTimer <= 0 && p1.hp < 95) {
+              const ang = Math.random() * Math.PI * 2;
+              bossCellPos = {
+                x: ARENA_CENTER_X + Math.cos(ang) * 290,
+                y: ARENA_CENTER_Y + Math.sin(ang) * 165,
+              };
+              if (bossCellMesh) {
+                bossCellMesh.position.set(toWorldX(bossCellPos.x), 0.72, toWorldZ(bossCellPos.y));
+                bossCellMesh.visible = true;
+              }
+              logMsg('Overcharge Repair Cell spawned on the outer ring!');
+            }
+          } else {
+            if (bossCellMesh) {
+              bossCellMesh.rotation.y += dt * 2.8;
+              bossCellMesh.position.y = 0.72 + Math.sin(elapsedSec * 4) * 0.14;
+            }
+            if (Math.hypot(p1.x - bossCellPos.x, p1.y - bossCellPos.y) < 44) {
+              p1.hp = Math.min(100, p1.hp + 18);
+              p1.overchargeSec = Math.max(p1.overchargeSec, 2.5);
+              bossCellPos = null;
+              bossOverchargeTimer = 14;
+              if (bossCellMesh) bossCellMesh.visible = false;
+              soundEngine.playParry();
+              vfx.spawnPopup(toWorldX(p1.x), toWorldZ(p1.y) - 0.5, '+18 HP OVERCHARGE!', '#34D399');
+              pushBanner('OVERCHARGE CELL COLLECTED (+18 HP)', 1.8);
+            }
+          }
         }
 
         for (let i = 0; i < 2; i++) {
@@ -3310,7 +3716,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
               if (part.visible) vfx.detachArmorPart(part);
             }
             koFocusBot.rig.root.visible = false;
-            koSlowMoTimer = 0.85;
+            koSlowMoTimer = isBossFight && koFocusBot === p2 ? 1.65 : 0.85;
+            if (isBossFight && bossLaserLine) bossLaserLine.visible = false;
+            if (isBossFight && bossShieldDome) bossShieldDome.visible = false;
+            if (isBossFight && bossCoreRing) bossCoreRing.visible = false;
             stadium.updateJumbotron({
               ...jumbotronNamesRef.current,
               p1Hp: p1.hp,
@@ -3782,6 +4191,17 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
         } else if (concluding && koSlowMoTimer > 0) {
           koSlowMoTimer = Math.max(0, koSlowMoTimer - dt);
+          if (isBossFight && koFocusBot === p2) {
+            bossVictoryBurstTimer -= dt;
+            if (bossVictoryBurstTimer <= 0) {
+              bossVictoryBurstTimer = 0.24;
+              const ox = toWorldX(p2.x) + (Math.random() - 0.5) * 2.2;
+              const oz = toWorldZ(p2.y) + (Math.random() - 0.5) * 2.2;
+              vfx.spawnShockwave(ox, oz, Math.random() < 0.5 ? 0xc084fc : 0xfacc15, 4.2);
+              vfx.spawnSparks(ox, oz, 0xfacc15, 8);
+              vfx.shakeIntensity = Math.max(vfx.shakeIntensity, 0.28);
+            }
+          }
           const slowDt = dt * 0.22;
           [p1, p2].forEach((b) => {
             if (!b.rig.root.visible) return;
@@ -3970,6 +4390,16 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           if (koFocusBot && koSlowMoTimer > 0) {
             desiredCamPos.set(toWorldX(koFocusBot.x) + 3.2, 3.6, toWorldZ(koFocusBot.y) + 4.0);
             camTarget.set(toWorldX(koFocusBot.x), 0.35, toWorldZ(koFocusBot.y));
+          } else if (isBossFight && bossIntroSec > 0) {
+            const prog = 1 - bossIntroSec / 2.4;
+            const bx = toWorldX(p2.x);
+            const bz = toWorldZ(p2.y);
+            desiredCamPos.set(
+              THREE.MathUtils.lerp(bx + 5.5, bx + 2.8, prog),
+              THREE.MathUtils.lerp(5.2, 2.8, prog),
+              THREE.MathUtils.lerp(bz + 7.5, bz + 5.2, prog)
+            );
+            camTarget.set(bx, 0.9, bz);
           } else if (cameraModeRef.current === 'chase') {
             const rad = (p1.angle * Math.PI) / 180;
             desiredCamPos.set(

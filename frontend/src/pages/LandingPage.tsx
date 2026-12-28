@@ -14,14 +14,17 @@ import {
   ArrowRight,
   ChevronDown,
   Crosshair,
+  Crown,
   Flame,
   Layers,
   Moon,
   Play,
   Plus,
   Shield,
+  Star,
   Sun,
   Swords,
+  Trophy,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -31,6 +34,7 @@ import {
   COMPONENT_MAP,
   PlacedComponent,
   resolveRobotWeapon,
+  STORY_LEVELS,
 } from '@doombot/shared';
 import { DoomBotEmblem, DoomBotStencilText } from '../components/DoomBotWordmark';
 import { LandingFeatureCard } from '../components/LandingFeatureCard';
@@ -51,6 +55,36 @@ import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
 
+const FEATURE_APPEARANCES = [
+  {
+    primaryColor: '#E2E8F0',
+    secondaryColor: '#334155',
+    ledColor: '#38BDF8',
+    eyeStyle: 'cyclops' as const,
+    skin: 'brushed_titanium' as const,
+    accessory: 'none' as const,
+    visualEffect: 'none' as const,
+  },
+  {
+    primaryColor: '#2563EB',
+    secondaryColor: '#E2E8F0',
+    ledColor: '#7DD3FC',
+    eyeStyle: 'tactical' as const,
+    skin: 'matte_carbon' as const,
+    accessory: 'spoiler' as const,
+    visualEffect: 'thruster_trail' as const,
+  },
+  {
+    primaryColor: '#DC2626',
+    secondaryColor: '#1E293B',
+    ledColor: '#FBBF24',
+    eyeStyle: 'dual_optics' as const,
+    skin: 'matte_carbon' as const,
+    accessory: 'roll_cage' as const,
+    visualEffect: 'overdrive_glow' as const,
+  },
+];
+
 const FEATURE_CARDS: Array<{
   title: string;
   description: string;
@@ -66,7 +100,7 @@ const FEATURE_CARDS: Array<{
     components: [
       { instanceId: 'f1_wl', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -54, y: 12, rotation: 0 },
       { instanceId: 'f1_wr', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 54, y: 12, rotation: 0 },
-      { instanceId: 'f1_wpn', componentId: 'weapon_saw_blade', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+      { instanceId: 'f1_wpn', componentId: 'weapon_flamethrower', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
       { instanceId: 'f1_top', componentId: 'sensor_camera', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
     ],
   },
@@ -85,7 +119,7 @@ const FEATURE_CARDS: Array<{
   {
     title: 'Climb the Ranks',
     description: 'Score arena knockouts, unlock rare hardware, and top the board.',
-    chassisType: 'body_stealth',
+    chassisType: 'body_interceptor',
     appearanceIdx: 2,
     components: [
       { instanceId: 'f3_wl', componentId: 'move_hover_thruster', slotId: 'slot_wl', x: -52, y: 10, rotation: 0 },
@@ -135,11 +169,11 @@ const REVEAL_LINES = [
 const CHASSIS_CHOICES = [
   { id: 'body_racing', label: 'Aero Striker' },
   { id: 'body_juggernaut', label: 'Fortress Titan' },
-  { id: 'body_stealth', label: 'Stealth Wing' },
+  { id: 'body_interceptor', label: 'Interceptor' },
 ] as const;
 
 const WORKSHOP_WEAPON_IDS = [
-  'weapon_saw_blade',
+  'weapon_flamethrower',
   'weapon_plasma_cannon',
   'weapon_railgun',
   'weapon_missile_pod',
@@ -245,6 +279,7 @@ export const LandingPage: React.FC = () => {
   const [weaponId, setWeaponId] = useState<string>('weapon_plasma_cannon');
   const [presetIdx, setPresetIdx] = useState<number>(0);
   const [explodedView, setExplodedView] = useState<boolean>(false);
+  const [storyActFilter, setStoryActFilter] = useState<0 | 1 | 2 | 3>(0);
   const [communityRobots, setCommunityRobots] = useState<any[]>(FALLBACK_MARQUEE_BOTS);
 
   // Global top progress bar + Hero scroll parallax & bottom tab tuck (#1, #6, #8)
@@ -396,6 +431,12 @@ export const LandingPage: React.FC = () => {
     () => resolveRobotWeapon(chassisId, workshopComponents),
     [chassisId, workshopComponents]
   );
+
+  const finalBossLevel = STORY_LEVELS[STORY_LEVELS.length - 1];
+  const filteredStoryLevels = useMemo(() => {
+    if (storyActFilter === 0) return STORY_LEVELS.slice(0, 10);
+    return STORY_LEVELS.filter((lvl) => lvl.act === storyActFilter && !lvl.isFinalBoss);
+  }, [storyActFilter]);
 
   const scrollToSection = (id: string) => {
     setMenuOpen(false);
@@ -604,6 +645,7 @@ export const LandingPage: React.FC = () => {
                 >
                   {[
                     { label: 'Overview', id: 'features' },
+                    { label: 'Story Mode', id: 'story' },
                     { label: 'Battle Simulation', id: 'arena' },
                     { label: 'Community Fighters', id: 'marquee' },
                     { label: '3D Workshop', id: 'workshop' },
@@ -672,7 +714,7 @@ export const LandingPage: React.FC = () => {
                 transition={{ duration: 0.25, delay: 0.08, ease: [0.2, 0.7, 0.2, 1] }}
                 className="mt-3 px-3.5 py-1 rounded-full bg-[#0F1B24]/75 text-white text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em]"
               >
-                Build • Program • Battle 1v1
+                Build • Story Mode • 1v1 PvP
               </motion.p>
             </motion.div>
 
@@ -767,8 +809,196 @@ export const LandingPage: React.FC = () => {
                 description={card.description}
                 chassisType={card.chassisType}
                 components={card.components}
-                appearance={APPEARANCE_PRESETS[card.appearanceIdx].appearance}
+                appearance={FEATURE_APPEARANCES[idx]}
               />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2.5: STORY MODE CAMPAIGN SHOWCASE */}
+      <section id="story" className="px-[var(--design-inset)] pt-24 sm:pt-32">
+        <div className="max-w-[1360px] mx-auto">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
+            <div className="max-w-2xl">
+              <p className="text-[14px] font-medium text-[#0F1B24]/70 dark:text-[#648CFF] mb-2">
+                Single-player campaign • 11 levels
+              </p>
+              <MaskedHeading>
+                <h2 className="font-display text-[36px] sm:text-[52px] font-bold uppercase leading-none tracking-[-0.025em] text-[#0F1B24] dark:text-[#FFFFFF]">
+                  CONQUER STORY MODE
+                </h2>
+              </MaskedHeading>
+              <p className="mt-3 text-[15px] leading-relaxed text-[#334155] dark:text-[#A1A1AA]">
+                Fight through 3 escalating acts against 11 unique opponent robots with custom 3D rigs,
+                scaling combat AI, and earn up to 3 stars per bout before facing Omega Overlord inside
+                The Obsidian Core.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                to={user ? '/app/arena' : '/register'}
+                className="px-5 py-2.5 rounded-[10px] bg-[#0F1B24] hover:bg-[#1A2B38] dark:bg-[#FFFFFF] dark:hover:brightness-95 text-white dark:text-[#09090B] text-[14px] font-semibold inline-flex items-center gap-2 transition-all"
+              >
+                Play Story Mode <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Final Boss Spotlight Card */}
+          {finalBossLevel && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.55, ease: [0.2, 0.7, 0.2, 1] }}
+              className="relative rounded-[24px] overflow-hidden border border-[#CBD5E1] dark:border-[#2A2038] bg-[#0B0912] min-h-[280px] sm:min-h-[340px] flex items-end mb-6 group"
+            >
+              <img
+                src={`/story/level-${finalBossLevel.level}.jpg`}
+                alt={`${finalBossLevel.opponent.name} — Level ${finalBossLevel.level} Final Boss`}
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-t from-[#09080E]/95 via-[#09080E]/55 to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-r from-[#09080E]/90 via-[#09080E]/35 to-transparent"
+              />
+
+              <div className="relative z-10 w-full p-6 sm:p-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
+                <div className="max-w-xl">
+                  <div className="inline-flex flex-wrap items-center gap-2 mb-3">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-mono-tech font-semibold uppercase tracking-wider">
+                      <Crown className="w-3.5 h-3.5" /> Level {finalBossLevel.level} • Final Boss
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-white/90 text-[11px] font-mono-tech uppercase tracking-wider">
+                      The Obsidian Core
+                    </span>
+                  </div>
+                  <h3 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight text-white">
+                    {finalBossLevel.opponent.name}
+                  </h3>
+                  <p className="mt-2 text-sm sm:text-[15px] text-white/80 leading-relaxed">
+                    {finalBossLevel.briefing}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
+                  {[
+                    { icon: Trophy, label: 'Reward', value: `${finalBossLevel.xpReward} XP` },
+                    { icon: Star, label: 'Mastery', value: '3 Stars' },
+                    { icon: Shield, label: 'Acts', value: '3 Acts' },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-xl bg-black/50 border border-white/15 px-3.5 py-2.5 text-center"
+                    >
+                      <item.icon className="w-4 h-4 text-amber-300 mx-auto mb-1" />
+                      <div className="text-xs sm:text-sm font-mono-tech font-bold text-white whitespace-nowrap">
+                        {item.value}
+                      </div>
+                      <div className="text-[10px] uppercase tracking-wider text-white/60">
+                        {item.label}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* Act Filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[12px] bg-[#EEF2F7] border border-[#CBD5E1] dark:bg-[#131317] dark:border-[#202026]">
+              {[
+                { id: 0 as const, label: 'All Acts' },
+                { id: 1 as const, label: 'Act I — The Pit' },
+                { id: 2 as const, label: 'Act II — Proving Grounds' },
+                { id: 3 as const, label: 'Act III — Core Breach' },
+              ].map((tab) => {
+                const active = storyActFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStoryActFilter(tab.id)}
+                    className={`relative px-3.5 py-1.5 rounded-[9px] text-xs font-medium cursor-pointer transition-colors ${
+                      active
+                        ? 'text-white dark:text-[#09090B] font-semibold'
+                        : 'text-[#334155] dark:text-[#8A8A94] hover:text-[#0F1B24] dark:hover:text-[#FFFFFF]'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="landing-story-act-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-[9px] bg-[#0F1B24] dark:bg-[#FFFFFF]"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-xs font-mono-tech text-[#334155] dark:text-[#8A8A94]">
+              Plus live <span className="font-semibold text-[#0F1B24] dark:text-[#FFFFFF]">1v1 PvP Multiplayer</span> in the same Arena Hub
+            </div>
+          </div>
+
+          {/* Campaign Roster Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+            {filteredStoryLevels.map((lvl) => (
+              <motion.div
+                key={lvl.level}
+                layout
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25 }}
+                className="group relative rounded-[16px] overflow-hidden border border-[#CBD5E1] dark:border-[#202026] bg-[#F1F5F9] dark:bg-[#131317] flex flex-col transition-transform duration-200 hover:-translate-y-1"
+              >
+                <div className="relative aspect-[4/3] overflow-hidden bg-[#0D1117]">
+                  <img
+                    src={`/story/level-${lvl.level}.jpg`}
+                    alt={`${lvl.opponent.name} — Level ${lvl.level}`}
+                    loading="lazy"
+                    className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25"
+                  />
+                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/65 border border-white/15 text-[10px] font-mono-tech font-semibold text-white">
+                    LVL {lvl.level}
+                  </span>
+                  {lvl.isBoss && (
+                    <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-amber-500/85 text-[10px] font-mono-tech font-bold uppercase text-black">
+                      Boss
+                    </span>
+                  )}
+                </div>
+                <div className="p-3 flex flex-col gap-1 flex-1">
+                  <div className="text-[13px] font-semibold text-[#0F1B24] dark:text-[#FFFFFF] truncate">
+                    {lvl.opponent.name}
+                  </div>
+                  <div className="text-[11px] text-[#475569] dark:text-[#8A8A94] truncate">
+                    {lvl.opponent.role}
+                  </div>
+                  <div className="mt-auto pt-2 flex items-center justify-between text-[10px] font-mono-tech">
+                    <span className="px-1.5 py-0.5 rounded bg-[#E2E8F0] dark:bg-[#1E1E24] text-[#0F1B24] dark:text-[#D4D4D8] font-medium">
+                      {lvl.opponent.difficulty}
+                    </span>
+                    <span className="text-[#0F1B24]/75 dark:text-[#6CE99E] font-semibold">
+                      +{lvl.xpReward} XP
+                    </span>
+                  </div>
+                </div>
+              </motion.div>
             ))}
           </div>
         </div>

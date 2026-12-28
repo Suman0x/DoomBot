@@ -4,7 +4,7 @@ const PaymentOrderSchema = new Schema(
   {
     razorpayOrderId: { type: String, required: true, unique: true, index: true },
     razorpayPaymentId: { type: String, sparse: true, index: true },
-    productType: { type: String, enum: ['pro_pass', 'support'], required: true },
+    productType: { type: String, enum: ['pro_pass', 'apex_parts', 'support'], required: true },
     userId: { type: String, index: true },
     userEmail: { type: String },
     supporterName: { type: String },

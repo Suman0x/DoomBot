@@ -64,6 +64,23 @@ export const SUPPORT_TIER_PRESETS: SupportTierPreset[] = [
   },
 ];
 
+export const APEX_PARTS_PRODUCT = {
+  id: 'apex_parts' as const,
+  name: 'Apex Parts Pack (10 Parts)',
+  tagline: 'One-time unlock · 10 animated premium robot parts',
+  amountInr: 99,
+  amountPaise: 9900,
+  currency: BILLING_CURRENCY,
+  billingType: 'one_time' as const,
+  features: [
+    '2 Dreadnought Chassis: Apex Sovereign & Void Phantom',
+    '2 Drivetrains: Quantum Treads & Warp Thrusters',
+    '2 Sensors: Quantum Eye & Chronos LiDAR',
+    '2 Apex Weapons: Singularity Cannon & Nova Lance',
+    '2 Cores: Aegis Core & Infinity Reactor',
+  ],
+};
+
 export const PRO_PASS_PRODUCT: BillingProductDefinition = {
   id: 'pro_pass',
   name: 'DoomBot Pro Pass (Lifetime)',

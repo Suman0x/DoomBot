@@ -276,10 +276,10 @@ function buildSeedData(): LocalDbSchema {
       users[2],
       'Ion Feather Eco',
       'Ultra-lightweight endurance chassis tuned for 95%+ Battery Efficiency runs.',
-      'body_lightweight',
+      'body_racing',
       [
-        { instanceId: 'i1', componentId: 'move_standard_wheel', slotId: 'slot_wl', x: -48, y: 6, rotation: 0 },
-        { instanceId: 'i2', componentId: 'move_standard_wheel', slotId: 'slot_wr', x: 48, y: 6, rotation: 0 },
+        { instanceId: 'i1', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -48, y: 6, rotation: 0 },
+        { instanceId: 'i2', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 48, y: 6, rotation: 0 },
         { instanceId: 'i3', componentId: 'sensor_infrared', slotId: 'slot_front', x: 0, y: -58, rotation: 0 },
         { instanceId: 'i4', componentId: 'add_battery_lipo', slotId: 'slot_rear', x: 0, y: 56, rotation: 0 },
         { instanceId: 'i5', componentId: 'add_led_bar', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },

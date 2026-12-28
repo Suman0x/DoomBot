@@ -50,6 +50,8 @@ export interface ComponentDefinition {
   height: number;
   defaultColor: string;
   statsSummary: string;
+  premium?: boolean;
+  priceInr?: number;
 }
 
 export interface PlacedComponent {
@@ -542,6 +544,8 @@ export interface ActivityItem {
 export interface UserEntitlements {
   proPass: boolean;
   proPassPurchasedAt?: string;
+  apexParts?: boolean;
+  apexPartsPurchasedAt?: string;
   supporter: boolean;
   totalSupportedInr?: number;
   activeSubscriptionPlanId?: 'pro_monthly' | 'pro_yearly';
@@ -565,7 +569,7 @@ export interface BillingOrderRecord {
   id: string;
   razorpayOrderId: string;
   razorpayPaymentId?: string;
-  productType: 'pro_pass' | 'support';
+  productType: 'pro_pass' | 'apex_parts' | 'support';
   userId?: string;
   userEmail?: string;
   supporterName?: string;

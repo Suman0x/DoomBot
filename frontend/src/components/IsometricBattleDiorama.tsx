@@ -524,6 +524,15 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
     let shockActive = false;
     let lastEventStage = -1;
     let rafId = 0;
+    let isVisible = true;
+    let renderedFirstFrame = false;
+    const visibilityObserver = new IntersectionObserver(
+      ([entry]) => {
+        isVisible = entry.isIntersecting;
+      },
+      { rootMargin: '140px' }
+    );
+    visibilityObserver.observe(container);
 
     const triggerShockwave = (pos: THREE.Vector3, colorHex: number) => {
       shockwave.position.set(pos.x, 0.18, pos.z);
@@ -536,6 +545,7 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       if (contextLost) return;
+      if (!isVisible && renderedFirstFrame) return;
       const dt = Math.min(0.05, clock.getDelta());
       const elapsed = clock.elapsedTime;
       cycleTime = (cycleTime + dt) % 7.5;
@@ -675,12 +685,14 @@ export const IsometricBattleDiorama: React.FC<IsometricBattleDioramaProps> = ({
       }
 
       renderer.render(scene, camera);
+      renderedFirstFrame = true;
     };
 
     animate();
 
     return () => {
       cancelAnimationFrame(rafId);
+      visibilityObserver.disconnect();
       hitTimers.forEach((tid) => window.clearTimeout(tid));
       hitTimers.clear();
       setHits([]);

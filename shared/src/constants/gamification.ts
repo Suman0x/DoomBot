@@ -10,6 +10,12 @@ export const RANK_THRESHOLDS: { minLevel: number; title: RankTitle }[] = [
   { minLevel: 20, title: 'Legendary Engineer' },
 ];
 
+export function xpRequiredForLevel(level: number): number {
+  if (level <= 1) return 0;
+  const prev = level - 1;
+  return Math.floor(150 * prev * level * 0.65);
+}
+
 export function computeLevelFromXp(xp: number): {
   level: number;
   rank: RankTitle;

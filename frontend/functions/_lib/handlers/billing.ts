@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import {
+  APEX_PARTS_PRODUCT,
   BILLING_CURRENCY,
   cancelSubscriptionSchema,
   createBillingOrderSchema,
@@ -68,7 +69,12 @@ function serializeOrder(doc: any): BillingOrderRecord {
     id: String(doc._id),
     razorpayOrderId: String(doc.razorpayOrderId),
     razorpayPaymentId: doc.razorpayPaymentId ? String(doc.razorpayPaymentId) : undefined,
-    productType: doc.productType === 'pro_pass' ? 'pro_pass' : 'support',
+    productType:
+      doc.productType === 'pro_pass'
+        ? 'pro_pass'
+        : doc.productType === 'apex_parts'
+          ? 'apex_parts'
+          : 'support',
     userId: doc.userId ? String(doc.userId) : undefined,
     userEmail: doc.userEmail ? String(doc.userEmail) : undefined,
     supporterName: doc.supporterName ? String(doc.supporterName) : undefined,
@@ -167,6 +173,10 @@ export async function handleCreateBillingOrder(ctx: ApiContext): Promise<Respons
   const body = await readJsonBody(ctx.request);
   const parsed = createBillingOrderSchema.parse(body);
 
+  if (parsed.productType === 'apex_parts' && !ctx.userId) {
+    throw new HttpError(401, 'Please log in to purchase the Apex Parts Pack.');
+  }
+
   let user: any = null;
   if (ctx.userId) {
     user = await ctx.db.collection('users').findOne(userQuery(ctx.userId), {
@@ -174,15 +184,19 @@ export async function handleCreateBillingOrder(ctx: ApiContext): Promise<Respons
     });
   }
 
-  const amountPaise = Math.round(parsed.amountInr * 100);
-  const receipt = `db_sup_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  // Server strictly enforces ₹99 (9900 paise) for apex_parts — client cannot tamper with price
+  const isApex = parsed.productType === 'apex_parts';
+  const amountPaise = isApex
+    ? APEX_PARTS_PRODUCT.amountPaise
+    : Math.round((parsed.amountInr ?? 49) * 100);
+  const receipt = `${isApex ? 'db_apx' : 'db_sup'}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
   const razorpayOrder = await createRazorpayOrder(ctx.env, {
     amountPaise,
     currency: BILLING_CURRENCY,
     receipt,
     notes: {
-      productType: 'support',
+      productType: parsed.productType,
       userId: ctx.userId || 'guest',
     },
   });
@@ -190,7 +204,7 @@ export async function handleCreateBillingOrder(ctx: ApiContext): Promise<Respons
   const now = new Date();
   const doc = {
     razorpayOrderId: razorpayOrder.id,
-    productType: 'support',
+    productType: parsed.productType,
     userId: ctx.userId || undefined,
     userEmail: user?.email || parsed.supporterEmail || undefined,
     supporterName: parsed.supporterName || user?.username || 'Supporter',
@@ -209,8 +223,8 @@ export async function handleCreateBillingOrder(ctx: ApiContext): Promise<Respons
       orderId: razorpayOrder.id,
       amountPaise: razorpayOrder.amount,
       currency: BILLING_CURRENCY,
-      productType: 'support',
-      description: 'Support DoomBot Development',
+      productType: parsed.productType,
+      description: isApex ? APEX_PARTS_PRODUCT.name : 'Support DoomBot Development',
       prefill: {
         name: user?.username || parsed.supporterName || '',
         email: user?.email || parsed.supporterEmail || '',
@@ -269,6 +283,11 @@ export async function handleVerifyBillingOrder(ctx: ApiContext): Promise<Respons
       entitlements = await updateUserEntitlements(ctx, finalDoc.userId, {
         proPass: true,
         proPassPurchasedAt: new Date().toISOString(),
+      });
+    } else if (finalDoc.productType === 'apex_parts') {
+      entitlements = await updateUserEntitlements(ctx, finalDoc.userId, {
+        apexParts: true,
+        apexPartsPurchasedAt: new Date().toISOString(),
       });
     } else {
       entitlements = await updateUserEntitlements(
@@ -479,6 +498,11 @@ export async function handleRazorpayWebhook(ctx: ApiContext): Promise<Response> 
             await updateUserEntitlements(ctx, updated.userId, {
               proPass: true,
               proPassPurchasedAt: new Date().toISOString(),
+            });
+          } else if (updated.productType === 'apex_parts') {
+            await updateUserEntitlements(ctx, updated.userId, {
+              apexParts: true,
+              apexPartsPurchasedAt: new Date().toISOString(),
             });
           } else {
             await updateUserEntitlements(
