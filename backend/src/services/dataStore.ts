@@ -457,60 +457,8 @@ export async function seedMongoCatalogIfConnected() {
       ),
     ]);
 
-    // Seed initial showcase users, community robots & records if MongoDB database is fresh
-    const existingUsers = await UserModel.countDocuments();
-    if (existingUsers === 0) {
-      const seed = buildSeedData();
-      const idMap = new Map<string, string>();
-      const robotIdMap = new Map<string, string>();
-
-      for (const u of seed.users) {
-        const doc = await UserModel.create({
-          username: u.username,
-          email: u.email.toLowerCase(),
-          passwordHash: u.passwordHash,
-          avatarColor: u.avatarColor,
-          bio: u.bio,
-          xp: u.xp,
-          level: u.level,
-          rank: u.rank,
-          elo: u.elo ?? 1000,
-          unlockedComponents: u.unlockedComponents,
-          achievements: u.achievements,
-          stats: u.stats,
-        });
-        idMap.set(u.id, String(doc._id));
-      }
-
-      for (const r of seed.robots) {
-        const mappedOwnerId = idMap.get(r.ownerId) || r.ownerId;
-        const { id: oldRobotId, createdAt: _c, updatedAt: _u, ...rest } = r;
-        const doc = await RobotModel.create({
-          ...rest,
-          ownerId: mappedOwnerId,
-        });
-        robotIdMap.set(oldRobotId, String(doc._id));
-      }
-
-      for (const cr of seed.challengeResults) {
-        const { id: _ignored, createdAt: _c, ...rest } = cr;
-        await ChallengeResultModel.create({
-          ...rest,
-          userId: idMap.get(cr.userId) || cr.userId,
-          robotId: robotIdMap.get(cr.robotId) || cr.robotId,
-        });
-      }
-
-      for (const bt of seed.battles) {
-        const { id: _ignored, createdAt: _c, ...rest } = bt;
-        await BattleModel.create({
-          ...rest,
-          playerUserId: idMap.get(bt.playerUserId) || bt.playerUserId,
-          playerRobotId: robotIdMap.get(bt.playerRobotId) || bt.playerRobotId,
-        });
-      }
-      console.log('[DB] Seeded DoomBot catalog, starter engineers, and community blueprints into MongoDB.');
-    }
+    // Showcase/demo user seeding disabled so leaderboards only show real players.
+    console.log('[DB] Synced DoomBot catalog into MongoDB.');
   } catch (err) {
     console.warn('[DB] Seed warning:', (err as Error).message);
   }

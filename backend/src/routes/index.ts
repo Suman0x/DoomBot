@@ -29,6 +29,16 @@ import {
   handleRazorpayWebhook,
   verifyBillingOrder,
 } from '../controllers/billingController';
+import {
+  deleteAdminRobot,
+  deleteAdminUser,
+  getAdminOverview,
+  listAdminBattles,
+  listAdminRobots,
+  listAdminUsers,
+  updateAdminRobot,
+  updateAdminUser,
+} from '../controllers/adminController';
 import { optionalAuth, requireAuth } from '../middleware/authMiddleware';
 import { COMPONENT_CATALOG } from '@doombot/shared';
 import { getMongoStatus } from '../config/db';
@@ -136,5 +146,15 @@ router.get('/billing/status', requireAuth, getBillingStatus);
 router.post('/billing/order', billingLimiter, optionalAuth, createBillingOrder);
 router.post('/billing/verify', billingLimiter, optionalAuth, verifyBillingOrder);
 router.post('/billing/webhook', handleRazorpayWebhook);
+
+// Admin Command Center (strictly restricted to sumanbera6719@gmail.com)
+router.get('/admin/overview', requireAuth, getAdminOverview);
+router.get('/admin/users', requireAuth, listAdminUsers);
+router.patch('/admin/users/:id', requireAuth, updateAdminUser);
+router.delete('/admin/users/:id', requireAuth, deleteAdminUser);
+router.get('/admin/robots', requireAuth, listAdminRobots);
+router.patch('/admin/robots/:id', requireAuth, updateAdminRobot);
+router.delete('/admin/robots/:id', requireAuth, deleteAdminRobot);
+router.get('/admin/battles', requireAuth, listAdminBattles);
 
 export default router;

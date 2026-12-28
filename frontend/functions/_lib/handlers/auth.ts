@@ -80,6 +80,9 @@ export async function handleLogin(ctx: ApiContext): Promise<Response> {
   if (!doc) {
     throw new HttpError(401, 'Invalid email or password');
   }
+  if (doc.isSuspended) {
+    throw new HttpError(403, 'This account has been suspended by an administrator.');
+  }
 
   const user = mapMongoUser(doc);
   const valid = await verifyPassword(parsed.password, user.passwordHash);
@@ -173,6 +176,9 @@ export async function handleGoogleAuth(ctx: ApiContext): Promise<Response> {
   const existingDoc = await usersCol.findOne({ email: profile.email });
 
   if (existingDoc) {
+    if (existingDoc.isSuspended) {
+      throw new HttpError(403, 'This account has been suspended by an administrator.');
+    }
     const existing = mapMongoUser(existingDoc);
     if (existingDoc.googleId && String(existingDoc.googleId) !== profile.sub) {
       throw new HttpError(403, 'Google account does not match the linked account for this email');
@@ -233,6 +239,9 @@ export async function handleGetMe(ctx: ApiContext): Promise<Response> {
 
   const doc = await ctx.db.collection('users').findOne({ _id: oid });
   if (!doc) throw new HttpError(404, 'User not found');
+  if (doc.isSuspended) {
+    throw new HttpError(403, 'This account has been suspended by an administrator.');
+  }
   return jsonResponse({ user: sanitizeUser(mapMongoUser(doc)) });
 }
 

@@ -21,9 +21,12 @@ import {
   Menu,
   X,
   Plus,
+  ShieldCheck,
 } from 'lucide-react';
+import { isAdminEmail } from '@doombot/shared';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
+import { api } from '../services/api';
 import { CommandPalette } from '../components/CommandPalette';
 import { DoomBotEmblem } from '../components/DoomBotWordmark';
 import { EngineerAvatar } from '../components/EngineerAvatar';
@@ -86,6 +89,51 @@ export const AppShell: React.FC = () => {
   }, [notifOpen]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const isAdmin = isAdminEmail(user?.email);
+  const isOnAdmin = location.pathname.startsWith('/app/admin');
+  const [banner, setBanner] = useState<{ text: string; tone: 'info' | 'warning' | 'success'; maintenance: boolean } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadConfig = () => {
+      api
+        .get('/platform-config')
+        .then((res) => {
+          if (!active || !res.data?.settings) return;
+          const s = res.data.settings;
+          if (s.maintenanceMode) {
+            setBanner({
+              text: s.announcementText || 'DoomBot is currently under scheduled maintenance.',
+              tone: 'warning',
+              maintenance: true,
+            });
+          } else if (s.announcementText) {
+            setBanner({ text: s.announcementText, tone: s.announcementTone || 'info', maintenance: false });
+          } else {
+            setBanner(null);
+          }
+        })
+        .catch(() => undefined);
+    };
+    loadConfig();
+    window.addEventListener('doombot:platform-config-updated', loadConfig);
+    return () => {
+      active = false;
+      window.removeEventListener('doombot:platform-config-updated', loadConfig);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const onAltA = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        navigate(location.pathname.startsWith('/app/admin') ? '/app/overview' : '/app/admin');
+      }
+    };
+    window.addEventListener('keydown', onAltA);
+    return () => window.removeEventListener('keydown', onAltA);
+  }, [isAdmin, location.pathname, navigate]);
 
   return (
     <div className="h-screen flex flex-col app-canvas text-[var(--text-primary)] overflow-hidden">
@@ -144,7 +192,36 @@ export const AppShell: React.FC = () => {
         </nav>
 
         {/* Right Connected Utility Pill */}
-        <div className="flex items-center gap-1.5 p-1 rounded-full glass-pill shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Animated Admin Dashboard Switch (strictly visible only to sumanbera6719@gmail.com) */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate(isOnAdmin ? '/app/overview' : '/app/admin')}
+              aria-pressed={isOnAdmin}
+              title={isOnAdmin ? 'Switch back to App Dashboard' : 'Switch to Admin Dashboard'}
+              className={`hidden sm:inline-flex items-center gap-1.5 h-9 pl-1 pr-2.5 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors ${
+                isOnAdmin
+                  ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--tone-blue)]'
+                  : 'border-[var(--border-subtle)] glass-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <motion.span
+                layout
+                transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+                className={`h-7 w-7 rounded-full flex items-center justify-center transition-colors ${
+                  isOnAdmin
+                    ? 'bg-[var(--accent-primary)] text-white shadow-xs'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+              </motion.span>
+              <span className="whitespace-nowrap">{isOnAdmin ? 'Admin On' : 'Admin'}</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-1.5 p-1 rounded-full glass-pill shrink-0">
           {/* Sponsored Partners Mini Logo Strip + Add Slot */}
           <div
             className="hidden lg:flex items-center gap-1 h-8 pl-2 pr-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
@@ -254,6 +331,7 @@ export const AppShell: React.FC = () => {
             />
             <span className="hidden md:inline text-xs font-medium">{user?.username}</span>
           </NavLink>
+          </div>
         </div>
       </header>
 
@@ -406,6 +484,22 @@ export const AppShell: React.FC = () => {
                         </NavLink>
                       );
                     })}
+                    {isAdmin && (
+                      <NavLink
+                        to="/app/admin"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={({ isActive }) =>
+                          `flex items-center gap-3 px-3.5 py-2.5 rounded-full text-xs font-medium transition-colors ${
+                            isActive
+                              ? 'bg-[var(--accent-primary)] text-white'
+                              : 'text-[var(--tone-blue)] bg-[var(--accent-primary)]/10 hover:bg-[var(--accent-primary)]/20'
+                          }`
+                        }
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        <span>Admin Dashboard</span>
+                      </NavLink>
+                    )}
                   </div>
                 </div>
 
@@ -435,6 +529,31 @@ export const AppShell: React.FC = () => {
 
         {/* MAIN WORKSPACE CONTENT */}
         <main className="flex-1 min-w-0 min-h-0 overflow-y-auto">
+          {banner && (
+            <div
+              className={`px-4 py-2 text-center text-xs font-medium border-b flex items-center justify-center gap-2 ${
+                banner.maintenance
+                  ? 'bg-[#281313] text-[#F08078] border-[#ED6A60]/40 light:bg-red-50 light:text-red-800 light:border-red-200'
+                  : banner.tone === 'warning'
+                    ? 'bg-[#262010] text-[#FBE178] border-[#FBE178]/35 light:bg-amber-50 light:text-amber-900 light:border-amber-200'
+                    : banner.tone === 'success'
+                      ? 'bg-[#12261B] text-[#6CE99E] border-[#6CE99E]/35 light:bg-emerald-50 light:text-emerald-900 light:border-emerald-200'
+                      : 'bg-[#13192C] text-[#8FAFFF] border-[#648CFF]/35 light:bg-blue-50 light:text-blue-900 light:border-blue-200'
+              }`}
+            >
+              <span>{banner.text}</span>
+              {!banner.maintenance && (
+                <button
+                  type="button"
+                  onClick={() => setBanner(null)}
+                  aria-label="Dismiss announcement"
+                  className="opacity-70 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
           <motion.div
             key={location.pathname}
             initial={{ opacity: 0, y: 4 }}

@@ -41,6 +41,22 @@ import {
   handleRazorpayWebhook,
   handleVerifyBillingOrder,
 } from '../_lib/handlers/billing';
+import {
+  handleAdminDeleteRobot,
+  handleAdminDeleteUser,
+  handleAdminGetSettings,
+  handleAdminGrantOrder,
+  handleAdminListAudit,
+  handleAdminListBattles,
+  handleAdminListBilling,
+  handleAdminListRobots,
+  handleAdminListUsers,
+  handleAdminOverview,
+  handleAdminUpdateRobot,
+  handleAdminUpdateSettings,
+  handleAdminUpdateUser,
+  handleGetPlatformConfig,
+} from '../_lib/handlers/admin';
 import { handleApiError, HttpError, jsonResponse } from '../_lib/http';
 import { withMongoDb } from '../_lib/mongo';
 import type { ApiContext, PagesEnv } from '../_lib/types';
@@ -182,6 +198,7 @@ function isProtectedRoute(method: string, path: string): boolean {
   if (method === 'POST' && path === '/story/submit') return true;
 
   if (method === 'GET' && path === '/billing/status') return true;
+  if (path.startsWith('/admin/')) return true;
 
   return false;
 }
@@ -251,6 +268,30 @@ async function dispatchRoute(method: string, path: string, ctx: ApiContext): Pro
   if (method === 'POST' && path === '/billing/order') return handleCreateBillingOrder(ctx);
   if (method === 'POST' && path === '/billing/verify') return handleVerifyBillingOrder(ctx);
   if (method === 'POST' && path === '/billing/webhook') return handleRazorpayWebhook(ctx);
+
+  if (method === 'GET' && path === '/platform-config') return handleGetPlatformConfig(ctx);
+
+  // Admin routes (strictly enforced by requireAdmin -> sumanbera6719@gmail.com)
+  if (method === 'GET' && path === '/admin/overview') return handleAdminOverview(ctx);
+  if (method === 'GET' && path === '/admin/users') return handleAdminListUsers(ctx);
+  const adminUserMatch = path.match(/^\/admin\/users\/([^/]+)$/);
+  if (adminUserMatch) {
+    if (method === 'PATCH') return handleAdminUpdateUser(ctx, adminUserMatch[1]);
+    if (method === 'DELETE') return handleAdminDeleteUser(ctx, adminUserMatch[1]);
+  }
+  if (method === 'GET' && path === '/admin/robots') return handleAdminListRobots(ctx);
+  const adminRobotMatch = path.match(/^\/admin\/robots\/([^/]+)$/);
+  if (adminRobotMatch) {
+    if (method === 'PATCH') return handleAdminUpdateRobot(ctx, adminRobotMatch[1]);
+    if (method === 'DELETE') return handleAdminDeleteRobot(ctx, adminRobotMatch[1]);
+  }
+  if (method === 'GET' && path === '/admin/battles') return handleAdminListBattles(ctx);
+  if (method === 'GET' && path === '/admin/billing') return handleAdminListBilling(ctx);
+  const adminGrantMatch = path.match(/^\/admin\/billing\/([^/]+)\/grant$/);
+  if (method === 'POST' && adminGrantMatch) return handleAdminGrantOrder(ctx, adminGrantMatch[1]);
+  if (method === 'GET' && path === '/admin/settings') return handleAdminGetSettings(ctx);
+  if (method === 'PATCH' && path === '/admin/settings') return handleAdminUpdateSettings(ctx);
+  if (method === 'GET' && path === '/admin/audit') return handleAdminListAudit(ctx);
 
   throw new HttpError(404, `Route not found: ${method} ${path}`);
 }

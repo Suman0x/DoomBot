@@ -16,6 +16,9 @@ const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then((m) 
 const ExplorePage = React.lazy(() => import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 const LeaderboardPage = React.lazy(() => import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })));
 const ProfilePage = React.lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const AdminDashboardPage = React.lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
 const PublicProfilePage = React.lazy(() =>
   import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
 );
@@ -114,6 +117,7 @@ const AnimatedRoutes: React.FC = () => {
             <Route path="billing" element={<Navigate to="/support" replace />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="admin" element={<AdminDashboardPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
