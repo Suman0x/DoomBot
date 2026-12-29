@@ -10,10 +10,11 @@ export const RANK_THRESHOLDS: { minLevel: number; title: RankTitle }[] = [
   { minLevel: 20, title: 'Legendary Engineer' },
 ];
 
+export const XP_PER_LEVEL = 1500;
+
 export function xpRequiredForLevel(level: number): number {
   if (level <= 1) return 0;
-  const prev = level - 1;
-  return Math.floor(150 * prev * level * 0.65);
+  return (level - 1) * XP_PER_LEVEL;
 }
 
 export function computeLevelFromXp(xp: number): {
@@ -23,18 +24,13 @@ export function computeLevelFromXp(xp: number): {
   nextLevelXp: number;
   progressPct: number;
 } {
-  // Progressive curve: advancing past level L requires floor(150 * L * (L + 1) * 0.65) total XP
-  let level = 1;
-  while (level < 50) {
-    const nextThreshold = Math.floor(150 * level * (level + 1) * 0.65);
-    if (xp < nextThreshold) break;
-    level++;
-  }
-  const prevThreshold = level === 1 ? 0 : Math.floor(150 * (level - 1) * level * 0.65);
-  const nextThreshold = Math.floor(150 * level * (level + 1) * 0.65);
-  const span = Math.max(1, nextThreshold - prevThreshold);
-  const currentLevelXp = xp - prevThreshold;
-  const progressPct = Math.min(100, Math.max(0, Math.round((currentLevelXp / span) * 100)));
+  // Linear progression: each level unlocks every 1,500 XP
+  const safeXp = Math.max(0, xp);
+  const level = Math.min(50, Math.floor(safeXp / XP_PER_LEVEL) + 1);
+  const prevThreshold = xpRequiredForLevel(level);
+  const currentLevelXp = safeXp - prevThreshold;
+  const progressPct =
+    level >= 50 ? 100 : Math.min(100, Math.max(0, Math.round((currentLevelXp / XP_PER_LEVEL) * 100)));
 
   let rank: RankTitle = 'Rookie Engineer';
   for (const r of RANK_THRESHOLDS) {
@@ -45,7 +41,7 @@ export function computeLevelFromXp(xp: number): {
     level,
     rank,
     currentLevelXp,
-    nextLevelXp: span,
+    nextLevelXp: XP_PER_LEVEL,
     progressPct,
   };
 }
