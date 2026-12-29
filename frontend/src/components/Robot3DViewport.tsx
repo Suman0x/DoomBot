@@ -36,6 +36,7 @@ interface Robot3DViewportProps {
   poweredOn?: boolean;
   globalScale?: number;
   enableShadows?: boolean;
+  lightweight?: boolean;
   preserveDrawingBuffer?: boolean;
   onSelectComponent?: (instanceId: string | null) => void;
   onSelectSlot?: (slot: AttachmentPoint) => void;
@@ -90,6 +91,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   poweredOn = true,
   globalScale = 1,
   enableShadows = true,
+  lightweight = false,
   preserveDrawingBuffer = false,
   onSelectComponent,
   onSelectSlot,
@@ -173,7 +175,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     setWebglError(null);
     rendererRef.current = renderer;
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, enableShadows ? 1.5 : 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, lightweight ? 1.15 : enableShadows ? 1.5 : 1.25));
     renderer.shadowMap.enabled = enableShadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -193,13 +195,16 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    // Real studio IBL reflections (RoomEnvironment)
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // Real studio IBL reflections (RoomEnvironment) — skipped for lightweight preview cards to avoid slow HDR convolution
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    if (!lightweight) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envRT.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
 
     const textures = createProceduralTextureSet();
     texturesRef.current = textures;
@@ -215,12 +220,19 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     controls.autoRotateSpeed = 1.1;
     controlsRef.current = controls;
 
-    // 3-Point Robotics Lab Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, isLightMode ? 0xe2e8f0 : 0x08080a, isLightMode ? 1.55 : 0.45);
+    // 3-Point Robotics Lab Studio Lighting (boosted in lightweight mode to compensate for skipped HDR PMREM)
+    const hemiLight = new THREE.HemisphereLight(
+      0xffffff,
+      isLightMode ? 0xe2e8f0 : lightweight ? 0x64748b : 0x08080a,
+      isLightMode ? 1.55 : lightweight ? 1.95 : 0.45
+    );
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, isLightMode ? lightIntensity * 1.35 : lightIntensity);
+    const keyLight = new THREE.DirectionalLight(
+      0xfff7ed,
+      isLightMode ? lightIntensity * 1.35 : lightweight ? lightIntensity * 1.85 : lightIntensity
+    );
     keyLight.position.set(5.5, 9.5, 5.5);
     keyLight.castShadow = enableShadows;
     if (enableShadows) {
@@ -237,12 +249,18 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     scene.add(keyLight);
     keyLightRef.current = keyLight;
 
-    const rimLight = new THREE.DirectionalLight(isLightMode ? 0xe0f2fe : 0x60a5fa, isLightMode ? 1.35 : 1.05);
+    const rimLight = new THREE.DirectionalLight(
+      isLightMode ? 0xe0f2fe : lightweight ? 0xdbeafe : 0x60a5fa,
+      isLightMode ? 1.35 : lightweight ? 1.65 : 1.05
+    );
     rimLight.position.set(-6.5, 4.5, -5.5);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
 
-    const fillLight = new THREE.DirectionalLight(isLightMode ? 0xffffff : 0x648cff, isLightMode ? 0.95 : 0.42);
+    const fillLight = new THREE.DirectionalLight(
+      isLightMode ? 0xffffff : lightweight ? 0xf1f5f9 : 0x648cff,
+      isLightMode ? 0.95 : lightweight ? 1.45 : 0.42
+    );
     fillLight.position.set(0, 3.2, 6.5);
     scene.add(fillLight);
     fillLightRef.current = fillLight;
@@ -450,7 +468,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
-      envRT.dispose();
+      envRT?.dispose();
       textures.dispose();
       disposeObject(scene);
       renderer.dispose();
@@ -471,9 +489,13 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
 
   useEffect(() => {
     if (keyLightRef.current) {
-      keyLightRef.current.intensity = isLightMode ? lightIntensity * 1.35 : lightIntensity;
+      keyLightRef.current.intensity = isLightMode
+        ? lightIntensity * 1.35
+        : lightweight
+          ? lightIntensity * 1.85
+          : lightIntensity;
     }
-  }, [lightIntensity, isLightMode]);
+  }, [lightIntensity, isLightMode, lightweight]);
 
   useEffect(() => {
     if (gridRef.current) gridRef.current.visible = showGrid && !isLightMode;
@@ -488,7 +510,7 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       scene.fog = new THREE.FogExp2(isLightMode ? 0xf8fafc : 0x08080a, isLightMode ? 0.008 : 0.026);
     }
     if (rendererRef.current) {
-      rendererRef.current.toneMappingExposure = isLightMode ? 1.32 : 1.08;
+      rendererRef.current.toneMappingExposure = isLightMode ? 1.32 : lightweight ? 1.38 : 1.08;
     }
     if (workbenchFloorRef.current && textures) {
       const mat = workbenchFloorRef.current.material as THREE.MeshStandardMaterial;
@@ -498,17 +520,27 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       mat.needsUpdate = true;
     }
     if (hemiLightRef.current) {
-      hemiLightRef.current.intensity = isLightMode ? 1.55 : 0.45;
-      hemiLightRef.current.groundColor.setHex(isLightMode ? 0xe2e8f0 : 0x08080a);
+      hemiLightRef.current.intensity = isLightMode ? 1.55 : lightweight ? 1.95 : 0.45;
+      hemiLightRef.current.groundColor.setHex(
+        isLightMode ? 0xe2e8f0 : lightweight ? 0x64748b : 0x08080a
+      );
     }
     if (rimLightRef.current) {
-      rimLightRef.current.color.setHex(isLightMode ? 0xe0f2fe : 0x60a5fa);
-      rimLightRef.current.intensity = isLightMode ? 1.35 : 1.05;
+      rimLightRef.current.color.setHex(
+        isLightMode ? 0xe0f2fe : lightweight ? 0xdbeafe : 0x60a5fa
+      );
+      rimLightRef.current.intensity = isLightMode ? 1.35 : lightweight ? 1.65 : 1.05;
     }
     if (fillLightRef.current) {
-      fillLightRef.current.color.setHex(isLightMode ? 0xffffff : 0x648cff);
-      fillLightRef.current.intensity = isLightMode ? 0.95 : 0.42;
-      fillLightRef.current.position.set(0, isLightMode ? 3.2 : 2.5, isLightMode ? 6.5 : -7);
+      fillLightRef.current.color.setHex(
+        isLightMode ? 0xffffff : lightweight ? 0xf1f5f9 : 0x648cff
+      );
+      fillLightRef.current.intensity = isLightMode ? 0.95 : lightweight ? 1.45 : 0.42;
+      fillLightRef.current.position.set(
+        0,
+        isLightMode || lightweight ? 3.2 : 2.5,
+        isLightMode || lightweight ? 6.5 : -7
+      );
     }
     if (shadowFloorRef.current) {
       (shadowFloorRef.current.material as THREE.ShadowMaterial).opacity = isLightMode ? 0.22 : 0.42;

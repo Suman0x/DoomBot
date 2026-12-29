@@ -649,41 +649,19 @@ export const ActVictoryCard: React.FC<ActVictoryCardProps> = ({
   clearedAt,
 }) => {
   const meta = VICTORY_CARD_META[tier];
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, sx: 50, sy: 50 });
   const clearDateLabel = formatClearDate(clearedAt);
 
   const spdVal = Math.round(robot.stats?.speed ?? 0);
   const armVal = Math.round(robot.stats?.durability ?? 0);
   const pwrVal = Math.round(robot.stats?.performanceScore ?? 0);
 
-  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
-    setTilt({
-      rx: (0.5 - py) * 14,
-      ry: (px - 0.5) * 16,
-      sx: px * 100,
-      sy: py * 100,
-    });
-  };
-
-  const handleLeave = () => setTilt({ rx: 0, ry: 0, sx: 50, sy: 50 });
-
   return (
     <motion.div
-      ref={cardRef}
-      onMouseMove={handleMove}
-      onMouseLeave={handleLeave}
       initial={{ scale: 0.86, opacity: 0, y: 24, rotateY: -18 }}
-      animate={{ scale: 1, opacity: 1, y: 0, rotateX: tilt.rx, rotateY: tilt.ry }}
+      animate={{ scale: 1, opacity: 1, y: 0, rotateY: 0 }}
       transition={{ type: 'spring', stiffness: 260, damping: 22 }}
       style={{
         perspective: 1100,
-        transformStyle: 'preserve-3d',
         boxShadow: `0 28px 72px -18px ${meta.glowRgba}, 0 0 0 1px rgba(255,255,255,0.2), inset 0 1px 0 rgba(255,255,255,0.35)`,
       }}
       className="relative w-[300px] sm:w-[324px] rounded-[28px] p-[9px] bg-gradient-to-br from-zinc-400/35 via-zinc-800/50 to-zinc-500/25 select-none"
@@ -693,15 +671,6 @@ export const ActVictoryCard: React.FC<ActVictoryCardProps> = ({
         className="relative rounded-[22px] overflow-hidden bg-[#0e0e12] flex flex-col"
         style={{ border: `1.5px solid ${meta.borderHex}77` }}
       >
-        {/* Dynamic pointer-reactive holographic specular sheen */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-30 opacity-30 transition-opacity duration-200"
-          style={{
-            background: `radial-gradient(circle at ${tilt.sx}% ${tilt.sy}%, rgba(255,255,255,0.48), transparent 56%)`,
-          }}
-        />
-
         {/* Top Metallic 3D Robot Stage — vivid saturated tier color */}
         <div className="relative h-[248px] overflow-hidden" style={{ background: meta.gradient }}>
           {/* Subtle corner vignette only — keeps background color bright and punchy */}

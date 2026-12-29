@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
+import { ArenaControlsHint } from '../components/ArenaControlsHint';
+import { CombatLogFeed } from '../components/CombatLogFeed';
 import {
   ArrowLeft,
   Award,
+  Bot,
   Camera,
   Check,
   ChevronLeft,
@@ -15,6 +18,7 @@ import {
   Download,
   Flame,
   Gamepad2,
+  Lightbulb,
   Lock,
   Play,
   Radio,
@@ -422,6 +426,11 @@ export const StoryModePage: React.FC = () => {
   const navigate = useNavigate();
   const { activeRobot, robots, fetchMyRobots, selectRobot } = useRobotStore();
   const { user, setUser, fetchMe } = useAuthStore();
+  // Only show robots that currently exist in My Builds (robots list) on Reward Cards
+  const rewardCardRobot = useMemo(
+    () => (activeRobot ? robots.find((r) => r.id === activeRobot.id) || null : null) || robots[0] || null,
+    [activeRobot, robots]
+  );
   const { addToast, pushNotification, theme } = useUiStore();
   const isLight = theme === 'light';
   const isAdmin = isAdminEmail(user?.email);
@@ -443,7 +452,7 @@ export const StoryModePage: React.FC = () => {
   const [showRadarModal, setShowRadarModal] = useState(false);
   const [hoveredDialLvl, setHoveredDialLvl] = useState<number | null>(null);
   const [progressView, setProgressView] = useState<'dial' | 'radar'>('dial');
-  const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('pit');
+  const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('chase');
   const [combatLogs, setCombatLogs] = useState<string[]>([]);
   const [outcome, setOutcome] = useState<StoryOutcomeState | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -798,56 +807,151 @@ export const StoryModePage: React.FC = () => {
     const lowHp = hud.running && hud.playerHp > 0 && hud.playerHp <= 25;
 
     return (
-      <div className="h-[calc(100vh-7rem)] relative flex flex-col bg-[#070709] overflow-hidden rounded-3xl mx-2 md:mx-4 mb-2 border border-white/10">
+      <div className="fixed inset-0 z-50 flex flex-col bg-[#070709] overflow-hidden">
         {lowHp && (
           <div className="pointer-events-none absolute inset-0 z-10 animate-pulse shadow-[inset_0_0_95px_rgba(239,68,68,0.5)]" />
         )}
 
-        {/* Pre-Fight Intro Splash */}
+        {/* Pre-Fight Intro Splash — Minimal Cinematic */}
         <AnimatePresence>
-          {introSplash && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md pointer-events-none"
-            >
+          {introSplash && (() => {
+            const isFinal = Boolean(selectedLevel.isFinalBoss);
+            const isBoss = Boolean(selectedLevel.isBoss);
+            const accentLine = isFinal
+              ? 'via-purple-400/80'
+              : isBoss
+                ? 'via-amber-400/80'
+                : 'via-white/60';
+            const accentDot = isFinal
+              ? 'bg-purple-400 shadow-[0_0_10px_rgba(192,132,252,0.85)]'
+              : isBoss
+                ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]'
+                : 'bg-white/80 shadow-[0_0_8px_rgba(255,255,255,0.5)]';
+            const accentGlow = isFinal
+              ? 'bg-purple-500/15'
+              : isBoss
+                ? 'bg-amber-500/12'
+                : 'bg-white/[0.06]';
+            const accentLabel = isFinal
+              ? 'text-purple-200/85'
+              : isBoss
+                ? 'text-amber-200/85'
+                : 'text-zinc-300/85';
+            const showDistinctOpponent =
+              selectedLevel.opponent.name.trim().toLowerCase() !==
+              selectedLevel.title.trim().toLowerCase();
+
+            return (
               <motion.div
-                initial={{ scale: 0.88, y: 12 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 1.06, opacity: 0 }}
-                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="text-center px-8 py-6 rounded-3xl border border-white/25 bg-zinc-950/90 shadow-[0_0_70px_rgba(255,255,255,0.12)]"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/68 backdrop-blur-md pointer-events-none overflow-hidden px-6"
               >
-                <p className="text-[11px] font-mono-tech tracking-[0.28em] uppercase text-zinc-400">
-                  {selectedLevel.isFinalBoss ? 'FINAL BOSS ENCOUNTER' : `LEVEL ${selectedLevel.level} // ${selectedLevel.actTitle.toUpperCase()}`}
-                </p>
-                <h2 className="text-3xl md:text-5xl font-display font-extrabold tracking-tight text-white mt-1">
-                  {selectedLevel.title}
-                </h2>
-                <p className="text-sm text-zinc-400 font-mono-tech mt-2">
-                  VS <span className="font-bold text-white">{selectedLevel.opponent.name}</span>
-                </p>
-                {BOSS_DIALOGUE[selectedLevel.level] && (
+                {/* Soft radial ambient glow */}
+                <motion.div
+                  aria-hidden
+                  initial={{ scale: 0.7, opacity: 0 }}
+                  animate={{ scale: 1.05, opacity: 1 }}
+                  exit={{ scale: 1.25, opacity: 0 }}
+                  transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                  className={`absolute h-72 w-72 md:h-96 md:w-96 rounded-full blur-3xl ${accentGlow}`}
+                />
+
+                <div className="relative z-10 flex flex-col items-center text-center max-w-xl w-full">
+                  {/* Micro encounter eyebrow */}
                   <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.16, duration: 0.28 }}
-                    className={`mt-4 mx-auto max-w-md text-left px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 border-l-2 ${
-                      selectedLevel.isFinalBoss ? 'border-l-purple-400' : selectedLevel.isBoss ? 'border-l-amber-400' : 'border-l-zinc-400'
-                    }`}
+                    initial={{ opacity: 0, y: 6, letterSpacing: '0.42em' }}
+                    animate={{ opacity: 1, y: 0, letterSpacing: '0.28em' }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                    className={`inline-flex items-center gap-2 text-[10px] font-mono-tech uppercase ${accentLabel}`}
                   >
-                    <p className="text-[9px] font-mono-tech uppercase tracking-[0.22em] text-zinc-400 mb-1">
-                      Signal Intercepted • {selectedLevel.opponent.name}
-                    </p>
-                    <p className="font-display text-sm sm:text-base font-semibold tracking-[-0.01em] text-white/95 leading-snug">
-                      &ldquo;{BOSS_DIALOGUE[selectedLevel.level].taunt}&rdquo;
-                    </p>
+                    <motion.span
+                      animate={{ opacity: [0.4, 1, 0.4], scale: [0.85, 1.15, 0.85] }}
+                      transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+                      className={`h-1.5 w-1.5 rounded-full ${accentDot}`}
+                    />
+                    <span>
+                      {isFinal
+                        ? 'Final Boss Encounter'
+                        : `Level ${selectedLevel.level} · ${selectedLevel.actTitle}`}
+                    </span>
                   </motion.div>
-                )}
+
+                  {/* Expanding top hairline */}
+                  <motion.div
+                    aria-hidden
+                    initial={{ scaleX: 0, opacity: 0 }}
+                    animate={{ scaleX: 1, opacity: 1 }}
+                    exit={{ scaleX: 0, opacity: 0 }}
+                    transition={{ delay: 0.08, duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                    className={`relative mt-4 h-px w-48 sm:w-72 bg-gradient-to-r from-transparent ${accentLine} to-transparent overflow-hidden`}
+                  >
+                    <motion.span
+                      initial={{ x: '-120%' }}
+                      animate={{ x: '220%' }}
+                      transition={{ delay: 0.25, duration: 0.9, ease: 'easeInOut' }}
+                      className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white to-transparent"
+                    />
+                  </motion.div>
+
+                  {/* Main title */}
+                  <motion.h2
+                    initial={{ opacity: 0, y: 14, scale: 0.96, filter: 'blur(6px)' }}
+                    animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                    exit={{ opacity: 0, y: -8, scale: 1.04, filter: 'blur(4px)' }}
+                    transition={{ delay: 0.1, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                    className="mt-4 text-4xl sm:text-5xl md:text-6xl font-display font-extrabold tracking-[-0.03em] text-white drop-shadow-[0_6px_30px_rgba(0,0,0,0.65)]"
+                  >
+                    {selectedLevel.title}
+                  </motion.h2>
+
+                  {/* Only show VS line when opponent name differs from title */}
+                  {showDistinctOpponent && (
+                    <motion.p
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ delay: 0.18, duration: 0.3 }}
+                      className="mt-2 text-xs font-mono-tech tracking-[0.22em] uppercase text-zinc-400"
+                    >
+                      vs <span className="text-white/95 font-semibold">{selectedLevel.opponent.name}</span>
+                    </motion.p>
+                  )}
+
+                  {/* Expanding bottom hairline */}
+                  <motion.div
+                    aria-hidden
+                    initial={{ scaleX: 0, opacity: 0 }}
+                    animate={{ scaleX: 1, opacity: 1 }}
+                    exit={{ scaleX: 0, opacity: 0 }}
+                    transition={{ delay: 0.16, duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                    className={`mt-5 h-px w-36 sm:w-52 bg-gradient-to-r from-transparent ${accentLine} to-transparent`}
+                  />
+
+                  {/* Frameless boss taunt */}
+                  {BOSS_DIALOGUE[selectedLevel.level] && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ delay: 0.28, duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                      className="mt-5 max-w-md"
+                    >
+                      <p className="text-sm sm:text-[15px] font-display font-medium tracking-[-0.005em] text-white/85 leading-relaxed">
+                        &ldquo;{BOSS_DIALOGUE[selectedLevel.level].taunt}&rdquo;
+                      </p>
+                      <p className="mt-2 text-[9px] font-mono-tech uppercase tracking-[0.24em] text-zinc-500">
+                        Signal Intercepted · {selectedLevel.opponent.name}
+                      </p>
+                    </motion.div>
+                  )}
+                </div>
               </motion.div>
-            </motion.div>
-          )}
+            );
+          })()}
         </AnimatePresence>
 
         {/* Animated Post-Match Callout: Cinematic K.O. / DEFEATED / DRAW */}
@@ -1215,15 +1319,12 @@ export const StoryModePage: React.FC = () => {
           />
         </div>
 
+        {/* Bottom Controls Hint */}
+        <ArenaControlsHint className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20" />
+
         {/* Bottom Cooldown Bar */}
         <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-3 pointer-events-none">
-          <div className="hidden md:flex flex-col gap-1 max-w-sm">
-            {combatLogs.slice(-3).map((line, i) => (
-              <div key={i} className="text-[11px] font-mono-tech px-2.5 py-1 rounded-lg bg-zinc-950/75 text-zinc-300 border border-white/10 backdrop-blur-sm">
-                {line}
-              </div>
-            ))}
-          </div>
+          <CombatLogFeed logs={combatLogs} maxItems={3} className="hidden md:flex max-w-sm" />
           <div className="pointer-events-auto flex items-center gap-2 ml-auto">
                 <button
                   type="button"
@@ -1261,8 +1362,8 @@ export const StoryModePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Outcome Modal — Unified Cinematic Results Card */}
-        <ModalShell open={Boolean(outcome)} maxWidth="max-w-md">
+        {/* Outcome Modal — Minimal Animated Results Card */}
+        <ModalShell open={Boolean(outcome)} maxWidth="max-w-sm">
           {outcome && (() => {
             const isWin = outcome.winner === 'player';
             const isDraw = outcome.winner === 'draw';
@@ -1277,25 +1378,58 @@ export const StoryModePage: React.FC = () => {
                   ? 'from-zinc-400 via-zinc-200 to-zinc-400'
                   : 'from-rose-500 via-red-400 to-rose-600';
             const titleColor = outcome.isFinalBossClear
-              ? 'text-amber-200'
+              ? 'text-amber-200 light:text-amber-700'
               : isWin
-                ? 'text-emerald-300'
+                ? 'text-emerald-300 light:text-emerald-700'
                 : isDraw
-                  ? 'text-zinc-200'
-                  : 'text-rose-400';
+                  ? 'text-zinc-200 light:text-zinc-800'
+                  : 'text-rose-400 light:text-rose-700';
+            const ambientGlow = outcome.isFinalBossClear
+              ? 'bg-amber-400/12'
+              : isWin
+                ? 'bg-emerald-400/12'
+                : isDraw
+                  ? 'bg-zinc-400/10'
+                  : 'bg-rose-500/12';
 
             return (
-              <div className="relative overflow-hidden rounded-3xl bg-zinc-950/95 border border-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
-                {/* Semantic top accent bar */}
-                <div className={`h-1 w-full bg-gradient-to-r ${accentStripe}`} />
+              <motion.div
+                initial={{ opacity: 0, y: 16, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                className="relative overflow-hidden rounded-2xl bg-[#0B0B0F]/95 border border-white/[0.1] backdrop-blur-xl shadow-[0_24px_80px_rgba(0,0,0,0.75)] light:bg-white/95 light:border-zinc-200 light:shadow-[0_24px_70px_rgba(15,23,42,0.16)]"
+              >
+                {/* Soft top ambient radial tint */}
+                <div
+                  aria-hidden
+                  className={`pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 h-40 w-64 rounded-full blur-3xl ${ambientGlow}`}
+                />
 
-                <div className="p-5 sm:p-6 space-y-4">
-                  {/* Header */}
-                  <div className="text-center space-y-1.5">
-                    <p className="text-[10px] font-mono-tech uppercase tracking-[0.26em] text-zinc-400">
-                      {outcome.level.actTitle} • Level {outcome.level.level}
-                    </p>
-                    <h2 className={`text-2xl sm:text-3xl font-display font-black uppercase tracking-tight ${titleColor}`}>
+                {/* Expanding razor-thin semantic accent line */}
+                <motion.div
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                  className={`relative h-[2px] w-full origin-center bg-gradient-to-r ${accentStripe}`}
+                />
+
+                <div className="relative p-5 sm:p-6 space-y-5">
+                  {/* Minimal Header */}
+                  <div className="text-center space-y-1">
+                    <motion.p
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.06, duration: 0.3 }}
+                      className="text-[9.5px] font-mono-tech uppercase tracking-[0.26em] text-zinc-500 light:text-zinc-500"
+                    >
+                      {outcome.level.actTitle} · Level {outcome.level.level}
+                    </motion.p>
+                    <motion.h2
+                      initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                      transition={{ delay: 0.1, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                      className={`text-3xl font-display font-black uppercase tracking-[-0.02em] ${titleColor}`}
+                    >
                       {outcome.isFinalBossClear
                         ? 'Campaign Complete'
                         : isWin
@@ -1303,134 +1437,189 @@ export const StoryModePage: React.FC = () => {
                           : isDraw
                             ? 'Draw'
                             : 'Defeated'}
-                    </h2>
-                    <div className="flex items-center justify-center gap-2 pt-0.5">
-                      {isWin && <StarRow count={outcome.earnedStars} size="md" />}
-                      {outcome.isNewBest && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono-tech font-bold text-amber-300">
-                          NEW BEST
-                        </span>
-                      )}
-                    </div>
+                    </motion.h2>
+                    {(isWin || outcome.isNewBest) && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.9 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ delay: 0.18, duration: 0.28 }}
+                        className="flex items-center justify-center gap-2 pt-1"
+                      >
+                        {isWin && <StarRow count={outcome.earnedStars} size="md" />}
+                        {outcome.isNewBest && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[9.5px] font-mono-tech font-bold text-amber-300 light:bg-amber-100 light:border-amber-300 light:text-amber-800">
+                            NEW BEST
+                          </span>
+                        )}
+                      </motion.div>
+                    )}
                   </div>
 
-                  {/* Opponent Portrait + How Close You Were */}
-                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-zinc-900/85 border border-white/10">
+                  {/* Opponent Row — Frameless */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.16, duration: 0.32 }}
+                    className="flex items-center gap-3.5 pt-4 border-t border-white/[0.07] light:border-zinc-200/90"
+                  >
                     <img
                       src={`/story/level-${outcome.level.level}.jpg`}
                       alt={outcome.level.opponent.name}
-                      className="h-14 w-14 rounded-xl object-cover object-top border border-white/15 shrink-0"
+                      className="h-11 w-11 rounded-lg object-cover object-top ring-1 ring-white/15 light:ring-zinc-300 shrink-0"
                     />
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-display font-bold text-white truncate">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[13px] font-display font-semibold text-white light:text-zinc-900 truncate">
                           {outcome.level.opponent.name}
                         </span>
-                        <span className={`text-[11px] font-mono-tech font-bold shrink-0 ${isWin ? 'text-emerald-400' : 'text-rose-300'}`}>
+                        <span className={`text-[10px] font-mono-tech font-semibold tracking-wide shrink-0 ${isWin ? 'text-emerald-400 light:text-emerald-700' : 'text-rose-400 light:text-rose-700'}`}>
                           {isWin ? 'ELIMINATED' : `${rivalHpLeft}% HP LEFT`}
                         </span>
                       </div>
-                      <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${isWin ? 'bg-zinc-700' : 'bg-gradient-to-r from-rose-500 to-orange-400'}`}
-                          style={{ width: `${rivalHpLeft}%` }}
+                      <div className="h-1 rounded-full bg-white/[0.08] light:bg-zinc-200 overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${rivalHpLeft}%` }}
+                          transition={{ delay: 0.24, duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                          className={`h-full rounded-full ${isWin ? 'bg-zinc-700 light:bg-zinc-300' : 'bg-gradient-to-r from-rose-500 to-amber-400'}`}
                         />
                       </div>
-                      <p className="text-[10px] font-mono-tech text-zinc-400">
+                      <p className="text-[10px] font-mono-tech text-zinc-500 light:text-zinc-600">
                         {isWin
                           ? `Your HP remaining: ${Math.round(outcome.healthRemaining)}%`
                           : outcome.level.opponent.role}
                       </p>
                     </div>
-                  </div>
+                  </motion.div>
 
                   {outcome.isFinalBossClear && (
-                    <div className="p-3.5 rounded-2xl bg-purple-500/15 border border-amber-300/40 text-center space-y-1">
-                      <Crown className="h-7 w-7 text-amber-300 mx-auto" />
-                      <p className="font-display font-bold text-sm text-white uppercase tracking-wider">
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.96 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: 0.22, duration: 0.3 }}
+                      className="py-3 border-t border-white/[0.07] light:border-zinc-200/90 text-center space-y-1"
+                    >
+                      <Crown className="h-6 w-6 text-amber-300 light:text-amber-600 mx-auto" />
+                      <p className="font-display font-bold text-xs text-white light:text-zinc-900 uppercase tracking-[0.16em]">
                         Omega Overlord Destroyed
                       </p>
-                      <p className="text-[11px] text-amber-100/80">
+                      <p className="text-[11px] text-amber-200/75 light:text-amber-800">
                         Champion of DoomBot — Overlord Slayer badge unlocked.
                       </p>
-                    </div>
+                    </motion.div>
                   )}
 
-                  {/* Unified Telemetry Strip: Score Bar + Duration + XP */}
-                  <div className="p-3.5 rounded-2xl bg-zinc-900/75 border border-white/10 space-y-3">
+                  {/* Minimal Telemetry — Hairline separated */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.22, duration: 0.32 }}
+                    className="pt-4 border-t border-white/[0.07] light:border-zinc-200/90 space-y-4"
+                  >
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-mono-tech">
-                        <span className="text-white font-bold">YOU {Math.round(outcome.playerScore)}</span>
-                        <span className="text-zinc-500 text-[10px] uppercase tracking-wider">Match Score</span>
-                        <span className="text-zinc-300 font-semibold">{Math.round(outcome.opponentScore)} RIVAL</span>
+                      <div className="flex items-center justify-between text-[10px] font-mono-tech tracking-wider">
+                        <span className="text-white light:text-zinc-900 font-semibold">YOU {Math.round(outcome.playerScore)}</span>
+                        <span className="text-zinc-600 light:text-zinc-400 text-[9px] uppercase tracking-[0.18em]">Score</span>
+                        <span className="text-zinc-400 light:text-zinc-600 font-medium">{Math.round(outcome.opponentScore)} RIVAL</span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-rose-500/45 overflow-hidden flex">
-                        <div className="h-full bg-emerald-400" style={{ width: `${playerSharePct}%` }} />
+                      <div className="h-1 rounded-full bg-rose-500/35 light:bg-rose-200 overflow-hidden flex">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${playerSharePct}%` }}
+                          transition={{ delay: 0.3, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                          className="h-full rounded-full bg-emerald-400 light:bg-emerald-600"
+                        />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-center">
-                      <div>
-                        <p className="text-[10px] font-mono-tech uppercase text-zinc-500">Duration</p>
-                        <p className="text-base font-display font-bold text-white">{Math.round(outcome.durationSec)}s</p>
+                    <div className="grid grid-cols-2 text-center">
+                      <div className="pr-3">
+                        <p className="text-[9px] font-mono-tech uppercase tracking-[0.2em] text-zinc-500">Duration</p>
+                        <p className="mt-0.5 text-lg font-display font-bold text-white light:text-zinc-900 tabular-nums">
+                          {Math.round(outcome.durationSec)}s
+                        </p>
                       </div>
-                      <div className="border-l border-white/10">
-                        <p className="text-[10px] font-mono-tech uppercase text-zinc-500">XP Earned</p>
-                        <p className="text-base font-display font-bold text-emerald-300">+{outcome.xpEarned}</p>
+                      <div className="pl-3 border-l border-white/[0.08] light:border-zinc-200">
+                        <p className="text-[9px] font-mono-tech uppercase tracking-[0.2em] text-zinc-500">XP Earned</p>
+                        <p className="mt-0.5 text-lg font-display font-bold text-emerald-400 light:text-emerald-700 tabular-nums">
+                          +{outcome.xpEarned}
+                        </p>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
 
-                  {/* Boss Defeat Quote on Victory */}
+                  {/* Frameless Boss Defeat Quote on Victory */}
                   {isWin && BOSS_DIALOGUE[outcome.level.level] && (
-                    <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] border-l-2 border-l-emerald-400/80 text-left">
-                      <p className="text-[9px] font-mono-tech uppercase tracking-[0.2em] text-emerald-300/85 mb-0.5">
-                        Final Transmission • {outcome.level.opponent.name}
+                    <motion.div
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.28, duration: 0.32 }}
+                      className="pl-3 border-l-2 border-emerald-400/75 light:border-emerald-600 text-left"
+                    >
+                      <p className="text-[9px] font-mono-tech uppercase tracking-[0.2em] text-emerald-400/85 light:text-emerald-700 mb-0.5">
+                        Final Transmission
                       </p>
-                      <p className="font-display text-[13px] font-medium tracking-[-0.005em] text-zinc-100 leading-snug">
+                      <p className="font-display text-xs font-medium text-zinc-200 light:text-zinc-800 leading-snug">
                         &ldquo;{BOSS_DIALOGUE[outcome.level.level].defeat}&rdquo;
                       </p>
-                    </div>
+                    </motion.div>
                   )}
 
-                  {/* Clear 3-Star Mastery Checklist */}
+                  {/* Minimal 3-Star Checklist */}
                   {isWin && (
-                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono-tech text-center">
+                    <div className="flex items-center justify-center gap-2 flex-wrap">
                       {[
                         { label: 'Win', ok: true },
                         { label: '≥50% HP', ok: outcome.healthRemaining >= 50 },
                         { label: `≤${Math.round(outcome.level.timeLimitSec * 0.5)}s`, ok: outcome.durationSec <= outcome.level.timeLimitSec * 0.5 },
-                      ].map((obj) => (
-                        <div
+                      ].map((obj, idx) => (
+                        <motion.span
                           key={obj.label}
-                          className={`px-2 py-1.5 rounded-lg border ${
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ delay: 0.32 + idx * 0.05, duration: 0.24 }}
+                          className={`px-2.5 py-1 rounded-full text-[9.5px] font-mono-tech border ${
                             obj.ok
-                              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                              : 'bg-zinc-900/60 border-white/10 text-zinc-500'
+                              ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300 light:bg-emerald-50 light:border-emerald-300 light:text-emerald-800'
+                              : 'bg-transparent border-white/[0.08] text-zinc-500 light:border-zinc-200 light:text-zinc-500'
                           }`}
                         >
                           {obj.ok ? '★ ' : '☆ '}
                           {obj.label}
-                        </div>
+                        </motion.span>
                       ))}
                     </div>
                   )}
 
                   {/* Tactical Counter Tip on Defeat / Draw */}
                   {!isWin && (
-                    <div className="p-3 rounded-xl bg-zinc-900/80 border border-white/10 border-l-2 border-l-amber-400 flex items-start gap-2.5 text-xs text-zinc-200">
-                      <Sparkles className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="text-[10px] font-mono-tech uppercase tracking-wider text-amber-300 block mb-0.5">
-                          Counter Tip • {outcome.level.opponent.name}
-                        </span>
-                        <span className="text-zinc-300 leading-relaxed">{outcome.level.opponent.counterTip}</span>
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.28, duration: 0.3 }}
+                      className="p-3 rounded-xl bg-amber-400/[0.06] border border-amber-400/20 light:bg-amber-50 light:border-amber-200 flex items-start gap-3"
+                    >
+                      <div className="h-8 w-8 rounded-lg bg-amber-400/15 border border-amber-400/30 text-amber-300 light:bg-amber-100 light:border-amber-300 light:text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+                        <Lightbulb className="h-4 w-4 stroke-[2.2]" />
                       </div>
-                    </div>
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="block text-[9.5px] font-mono-tech font-semibold uppercase tracking-[0.2em] text-amber-300 light:text-amber-800">
+                          Counter Tip
+                        </span>
+                        <p className="text-[11.5px] text-zinc-300 light:text-zinc-700 leading-relaxed">
+                          {outcome.level.opponent.counterTip}
+                        </p>
+                      </div>
+                    </motion.div>
                   )}
 
-                  {/* Clear Primary Button Hierarchy */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {/* Clean Action Footer */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.34, duration: 0.28 }}
+                    className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-white/[0.07] light:border-zinc-200/90"
+                  >
                     <Button variant="ghost" size="sm" onClick={handleExitBattle} disabled={submitting}>
                       Story Hub
                     </Button>
@@ -1485,18 +1674,18 @@ export const StoryModePage: React.FC = () => {
                         </Button>
                       )}
                     </div>
-                  </div>
+                  </motion.div>
                 </div>
-              </div>
+              </motion.div>
             );
           })()}
         </ModalShell>
 
         <ActVictoryCardModal
-          open={Boolean(rewardCardModal)}
+          open={Boolean(rewardCardModal && rewardCardRobot)}
           tier={rewardCardModal?.tier ?? null}
           user={user}
-          robot={activeRobot}
+          robot={rewardCardRobot}
           score={rewardCardModal?.score}
           stars={rewardCardModal?.stars}
           onClose={() => setRewardCardModal(null)}
@@ -2220,19 +2409,6 @@ export const StoryModePage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Compact Tactical Tip */}
-                    <div
-                      className={`w-full px-3 py-2 rounded-xl border text-[11px] leading-snug flex gap-2 ${
-                        isLight
-                          ? 'bg-zinc-50 border-zinc-200 text-zinc-600'
-                          : 'bg-[#0b0b0d] border-white/[0.08] text-zinc-400'
-                      }`}
-                    >
-                      <Sparkles className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${isLight ? 'text-zinc-700' : 'text-zinc-300'}`} />
-                      <span className="line-clamp-2">
-                        {isLockedMystery ? selectedLevel.lockedTeaser : selectedLevel.recommendedTip}
-                      </span>
-                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -2373,13 +2549,23 @@ export const StoryModePage: React.FC = () => {
                         !unlocked ? 'blur-[3px] grayscale-[60%] opacity-50 pointer-events-none select-none' : ''
                       }`}
                     >
-                      <ActVictoryCard
-                        tier={sidebarCardTier}
-                        user={user}
-                        robot={activeRobot}
-                        score={cardScore}
-                        stars={cardStars}
-                      />
+                      {rewardCardRobot ? (
+                        <ActVictoryCard
+                          tier={sidebarCardTier}
+                          user={user}
+                          robot={rewardCardRobot}
+                          score={cardScore}
+                          stars={cardStars}
+                        />
+                      ) : (
+                        <div className="w-[320px] h-[420px] rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] flex flex-col items-center justify-center p-6 text-center gap-2">
+                          <Bot className="h-7 w-7 text-[var(--text-secondary)] opacity-70" />
+                          <div className="text-xs font-semibold">No Builds Yet</div>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            Create a robot in Workshop to preview your reward card.
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     {!unlocked && (
@@ -2406,13 +2592,14 @@ export const StoryModePage: React.FC = () => {
                   <div className="flex items-center gap-1.5 pt-1">
                     <button
                       type="button"
-                      disabled={!unlocked}
+                      disabled={!unlocked || !rewardCardRobot}
                       onClick={async () => {
+                        if (!rewardCardRobot) return;
                         const webglCanvas = sidebarCardWrapRef.current?.querySelector('canvas') ?? null;
                         const ok = await downloadVictoryCardPng({
                           tier: sidebarCardTier,
                           user,
-                          robot: activeRobot,
+                          robot: rewardCardRobot,
                           score: cardScore,
                           stars: cardStars,
                           webglCanvas,
@@ -2443,15 +2630,16 @@ export const StoryModePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      disabled={!unlocked}
+                      disabled={!unlocked || !rewardCardRobot}
                       title="Copy Share Image"
                       aria-label="Copy Share Image"
                       onClick={async () => {
+                        if (!rewardCardRobot) return;
                         const webglCanvas = sidebarCardWrapRef.current?.querySelector('canvas') ?? null;
                         const ok = await copyVictoryCardToClipboard({
                           tier: sidebarCardTier,
                           user,
-                          robot: activeRobot,
+                          robot: rewardCardRobot,
                           score: cardScore,
                           stars: cardStars,
                           webglCanvas,
@@ -2559,10 +2747,10 @@ export const StoryModePage: React.FC = () => {
         </div>
       </ModalShell>
       <ActVictoryCardModal
-        open={Boolean(rewardCardModal)}
+        open={Boolean(rewardCardModal && rewardCardRobot)}
         tier={rewardCardModal?.tier ?? null}
         user={user}
-        robot={activeRobot}
+        robot={rewardCardRobot}
         score={rewardCardModal?.score}
         stars={rewardCardModal?.stars}
         onClose={() => setRewardCardModal(null)}

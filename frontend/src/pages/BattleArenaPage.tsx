@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useOnboardingStore } from '../store/onboardingStore';
 import { AnimatePresence, motion } from 'framer-motion';
+import { ArenaControlsHint } from '../components/ArenaControlsHint';
+import { CombatLogFeed } from '../components/CombatLogFeed';
 import {
   Swords,
   Play,
@@ -258,7 +260,7 @@ export const BattleArenaPage: React.FC = () => {
   const [controlMode, setControlMode] = useState<'autonomous' | 'manual'>('manual');
   const [autoAimAssist, setAutoAimAssist] = useState(false);
   const [debugSensors, setDebugSensors] = useState(false);
-  const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('pit');
+  const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('chase');
   const [arenaTheme, setArenaTheme] = useState<ArenaTheme>('battlebox');
   const [arenaLayout, setArenaLayout] = useState<ArenaLayoutPreset>('standard');
   const [combatLogs, setCombatLogs] = useState<string[]>([]);
@@ -1454,13 +1456,12 @@ export const BattleArenaPage: React.FC = () => {
 
               {/* Collapsible Live Combat Feed */}
               {showLogFeed && combatLogs.length > 0 && (
-                <div className="pointer-events-none absolute top-16 right-3 z-20 w-64 max-w-[44vw] rounded-xl bg-[#0B0B0F]/80 border border-[#24242B] backdrop-blur-sm p-2 space-y-0.5 text-[10px] font-mono-tech shadow-lg">
-                  {combatLogs.slice(-4).map((line, i) => (
-                    <div key={`${i}-${line.slice(0, 12)}`} className="text-[#CBD5E1] truncate">
-                      • {line}
-                    </div>
-                  ))}
-                </div>
+                <CombatLogFeed
+                  logs={combatLogs}
+                  maxItems={4}
+                  align="right"
+                  className="absolute top-16 right-3 z-20 max-w-[44vw]"
+                />
               )}
 
               {/* Optional Virtual Touch / Mouse Pilot D-Pad */}
@@ -1539,7 +1540,10 @@ export const BattleArenaPage: React.FC = () => {
 
               {/* Bottom Controls: Slim Combat Action Bar in Fullscreen vs Camera Quick Pill in Setup */}
               {inCombatFullscreen ? (
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 w-max max-w-[calc(100%-1.5rem)] overflow-x-auto px-2.5 py-1.5 rounded-xl bg-[#131317] border border-[#24242B] shadow-2xl whitespace-nowrap">
+                <>
+                  {/* Minimal Animated Keycap Controls Hint */}
+                  <ArenaControlsHint className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20" />
+                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 w-max max-w-[calc(100%-1.5rem)] overflow-x-auto px-2.5 py-1.5 rounded-xl bg-[#131317] border border-[#24242B] shadow-2xl whitespace-nowrap">
                   <button
                     onClick={(e) => {
                       e.currentTarget.blur();
@@ -1623,6 +1627,7 @@ export const BattleArenaPage: React.FC = () => {
                     <Minimize2 className="h-3 w-3 shrink-0" />
                   </button>
                 </div>
+                </>
               ) : (
               <div className="absolute bottom-3 left-3 z-10 flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-panel)] border border-[var(--border-strong)] shadow-lg">
                 {(['pit', 'chase', 'top'] as const).map((cam, idx) => (

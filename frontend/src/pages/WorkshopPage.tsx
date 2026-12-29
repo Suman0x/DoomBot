@@ -1308,20 +1308,20 @@ export const WorkshopPage: React.FC = () => {
       {/* ₹99 Premium Parts Pack Modal */}
       {showPremiumModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 light:bg-slate-900/40 backdrop-blur-[6px] p-4"
           onClick={() => setShowPremiumModal(false)}
         >
           <div
-            className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-2xl bg-[#0B0B0F] border border-white/12 shadow-2xl overflow-hidden"
+            className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-2xl bg-[var(--bg-panel)] border border-[var(--border-strong)] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-5 sm:p-6 flex flex-col gap-5 min-h-0 flex-1">
               <div className="flex items-start justify-between gap-4 shrink-0">
                 <div className="min-w-0">
-                  <h2 className="text-lg font-display font-semibold tracking-tight text-white">
+                  <h2 className="text-lg font-display font-semibold tracking-tight text-[var(--text-primary)]">
                     Apex Parts Pack
                   </h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                     10 animated hardware modules across chassis, drive, sensors, weapons, and cores.
                   </p>
                 </div>
@@ -1329,13 +1329,13 @@ export const WorkshopPage: React.FC = () => {
                   type="button"
                   onClick={() => setShowPremiumModal(false)}
                   aria-label="Close"
-                  className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer shrink-0 transition-colors"
+                  className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer shrink-0 transition-colors"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5 scrollbar-sleek">
                 {premiumCatalog.map((part) => {
                   const catLabel =
                     part.category === 'body'
@@ -1350,19 +1350,21 @@ export const WorkshopPage: React.FC = () => {
                   return (
                     <div
                       key={part.id}
-                      className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.025] border border-white/[0.07] hover:border-white/20 min-w-0 overflow-hidden transition-colors"
+                      className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] min-w-0 overflow-hidden transition-colors"
                     >
-                      <div className="shrink-0 w-[36px] h-[36px] flex items-center justify-center overflow-hidden">
-                        <ComponentThumbnailSvg component={part} size={36} />
+                      <div className="shrink-0 w-[36px] h-[36px] rounded-lg bg-[var(--bg-panel)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden">
+                        <ComponentThumbnailSvg component={part} size={32} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-white truncate">{part.name}</span>
-                          <span className="text-[9px] font-mono-tech uppercase tracking-wider text-zinc-500 shrink-0">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                            {part.name}
+                          </span>
+                          <span className="text-[9px] font-mono-tech uppercase tracking-wider text-[var(--text-secondary)] shrink-0">
                             {catLabel}
                           </span>
                         </div>
-                        <div className="text-[10px] font-mono-tech text-zinc-400 truncate mt-0.5">
+                        <div className="text-[10px] font-mono-tech text-[var(--text-secondary)] truncate mt-0.5">
                           {part.statsSummary}
                         </div>
                       </div>
@@ -1371,12 +1373,12 @@ export const WorkshopPage: React.FC = () => {
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.08] shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)] shrink-0">
                 <div className="flex items-baseline gap-2 min-w-0">
-                  <span className="text-xl font-display font-semibold text-white">
+                  <span className="text-xl font-display font-semibold text-[var(--text-primary)]">
                     ₹{PREMIUM_PARTS_PACK_PRICE_INR}
                   </span>
-                  <span className="text-[11px] font-mono-tech text-zinc-500">
+                  <span className="text-[11px] font-mono-tech text-[var(--text-secondary)]">
                     One-time · Secured by Razorpay
                   </span>
                 </div>

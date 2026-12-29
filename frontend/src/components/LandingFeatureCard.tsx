@@ -3,9 +3,23 @@ import { PlacedComponent, RobotAppearance } from '@doombot/shared';
 import { getFeatureCardClipPath } from '../lib/heroPath';
 import { useUiStore } from '../store/uiStore';
 
-const Robot3DViewport = React.lazy(() =>
-  import('./Robot3DViewport').then((m) => ({ default: m.Robot3DViewport }))
-);
+const loadRobot3DViewport = () =>
+  import('./Robot3DViewport').then((m) => ({ default: m.Robot3DViewport }));
+
+const Robot3DViewport = React.lazy(loadRobot3DViewport);
+
+// Warm up the Three.js viewport chunk during idle time so cards render instantly on scroll
+let chunkPreloaded = false;
+function preloadViewportChunk() {
+  if (chunkPreloaded || typeof window === 'undefined') return;
+  chunkPreloaded = true;
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) {
+    ric(() => { void loadRobot3DViewport(); }, { timeout: 1500 });
+  } else {
+    window.setTimeout(() => { void loadRobot3DViewport(); }, 400);
+  }
+}
 
 interface LandingFeatureCardProps {
   title: string;
@@ -28,7 +42,11 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const [clipPath, setClipPath] = useState<string>('none');
   const [entered, setEntered] = useState(false);
-  const [nearViewport, setNearViewport] = useState(false);
+  const [shouldMount3D, setShouldMount3D] = useState(false);
+
+  useEffect(() => {
+    preloadViewportChunk();
+  }, []);
 
   useEffect(() => {
     const el = panelRef.current;
@@ -45,14 +63,18 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
   useEffect(() => {
     const el = panelRef.current;
     if (!el) return;
+    let staggerTimer: number | undefined;
     const preIo = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          setNearViewport(true);
+          // Stagger WebGL mounts slightly so all 3 contexts never block one frame
+          staggerTimer = window.setTimeout(() => {
+            setShouldMount3D(true);
+          }, index * 90);
           preIo.disconnect();
         }
       },
-      { rootMargin: '220px' }
+      { rootMargin: '900px' }
     );
     preIo.observe(el);
     const io = new IntersectionObserver(
@@ -62,14 +84,15 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
           io.disconnect();
         }
       },
-      { threshold: 0.15 }
+      { threshold: 0.12 }
     );
     io.observe(el);
     return () => {
+      if (staggerTimer !== undefined) window.clearTimeout(staggerTimer);
       preIo.disconnect();
       io.disconnect();
     };
-  }, []);
+  }, [index]);
 
   return (
     <article
@@ -94,8 +117,14 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
         className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[108%] h-[255px] sm:h-[270px] z-10 transition-transform duration-500 group-hover:-translate-y-2 group-hover:-rotate-1"
         style={{ transitionTimingFunction: 'cubic-bezier(0.2, 0.7, 0.2, 1)' }}
       >
-        {nearViewport && (
-          <Suspense fallback={null}>
+        {shouldMount3D ? (
+          <Suspense
+            fallback={
+              <div className="w-full h-full flex items-center justify-center">
+                <div className="h-24 w-24 rounded-full bg-zinc-500/10 dark:bg-white/[0.04] animate-pulse" />
+              </div>
+            }
+          >
             <Robot3DViewport
               chassisType={chassisType}
               components={components}
@@ -104,11 +133,16 @@ export const LandingFeatureCard: React.FC<LandingFeatureCardProps> = ({
               interactive={false}
               showGrid={false}
               enableShadows={false}
+              lightweight
               forceTheme={theme}
               cameraView="iso"
               globalScale={1.08}
             />
           </Suspense>
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <div className="h-24 w-24 rounded-full bg-zinc-500/10 dark:bg-white/[0.04] animate-pulse" />
+          </div>
         )}
       </div>
 

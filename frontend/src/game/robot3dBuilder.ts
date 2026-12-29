@@ -296,7 +296,16 @@ export function buildCombat3DRobot(opts: {
   const chassisDef = COMPONENT_MAP[chassisType] || COMPONENT_MAP['body_basic'];
   const cw = chassisDef.width * COMP_SCALE;
   const cl = chassisDef.height * COMP_SCALE;
-  const ch = chassisType === 'body_heavy' || chassisType === 'body_juggernaut' ? 0.42 : chassisType === 'body_racing' ? 0.25 : 0.33;
+  const ch =
+    chassisType === 'body_heavy' || chassisType === 'body_juggernaut' || chassisType === 'boss_furnace_jaw'
+      ? 0.42
+      : chassisType === 'body_racing' || chassisType === 'boss_razor_wing'
+        ? 0.24
+        : chassisType === 'boss_tesla_pylon'
+          ? 0.46
+          : chassisType === 'boss_recon_trike'
+            ? 0.28
+            : 0.33;
   const chassisY = 0.34;
 
   // Lower dark steel belly skid plate + reinforced bumpers
@@ -314,9 +323,19 @@ export function buildCombat3DRobot(opts: {
   bodyTilt.add(hull);
 
   // Apex Sovereign & Void Phantom custom combat chassis armor
-  if (chassisType === 'body_apex_sovereign') {
-    const aGold = new THREE.MeshStandardMaterial({ color: 0xe8bc4a, emissive: 0x5a3d08, emissiveIntensity: 0.25, metalness: 0.88, roughness: 0.2 });
-    const aViolet = new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0xa855f7, emissiveIntensity: 1.9 });
+  if (chassisType === 'body_apex_sovereign' || chassisType === 'boss_viper_fang') {
+    const aGold = new THREE.MeshStandardMaterial({
+      color: chassisType === 'boss_viper_fang' ? 0x10b981 : 0xe8bc4a,
+      emissive: chassisType === 'boss_viper_fang' ? 0x064e3b : 0x5a3d08,
+      emissiveIntensity: 0.35,
+      metalness: 0.88,
+      roughness: 0.2,
+    });
+    const aViolet = new THREE.MeshStandardMaterial({
+      color: chassisType === 'boss_viper_fang' ? 0x6ee7b7 : 0xd8b4fe,
+      emissive: chassisType === 'boss_viper_fang' ? 0x10b981 : 0xa855f7,
+      emissiveIntensity: 1.9,
+    });
     [-1, 1].forEach((side) => {
       const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.24, ch * 0.9, cl * 0.66), secondaryMat);
       pauldron.position.set(side * (cw * 0.52), chassisY + 0.08, -0.02);
@@ -328,8 +347,14 @@ export function buildCombat3DRobot(opts: {
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), aViolet);
     gem.position.set(0, chassisY + 0.02, -cl * 0.54);
     bodyTilt.add(gem);
-  } else if (chassisType === 'body_void_phantom') {
-    const vPlasma = new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xa855f7, emissiveIntensity: 2.0 });
+  }
+  if (chassisType === 'body_void_phantom' || chassisType === 'boss_glacier_stalker') {
+    const isGlacier = chassisType === 'boss_glacier_stalker';
+    const vPlasma = new THREE.MeshStandardMaterial({
+      color: isGlacier ? 0xbae6fd : 0xe879f9,
+      emissive: isGlacier ? 0x0284c7 : 0xa855f7,
+      emissiveIntensity: 2.0,
+    });
     [-1, 1].forEach((side) => {
       const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, cl * 0.52), secondaryMat);
       wing.position.set(side * (cw * 0.62), chassisY + 0.06, 0.1);
@@ -343,6 +368,188 @@ export function buildCombat3DRobot(opts: {
     halo.rotation.x = Math.PI / 2;
     halo.position.set(0, chassisY + ch * 0.55 + 0.12, 0.08);
     bodyTilt.add(halo);
+  }
+
+  // ===== STORY BOSS EXCLUSIVE 3D PARTS (NOT AVAILABLE IN WORKSHOP) =====
+  if (chassisType === 'boss_recon_trike') {
+    // Level 1: Volt-01 Scout — outrigger boom arms, side battery canisters, tri-antenna comms mast
+    const skyGlow = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 1.7 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.32 });
+    [-1, 1].forEach((side) => {
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.72), slateMat);
+      boom.position.set(side * (cw * 0.56), chassisY + 0.02, -0.22);
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.42, 10), secondaryMat);
+      pod.rotation.x = Math.PI / 2;
+      pod.position.set(side * (cw * 0.62), chassisY + 0.02, 0.12);
+      const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.45, 8), skyGlow);
+      cell.rotation.x = Math.PI / 2;
+      cell.position.set(side * (cw * 0.62), chassisY + 0.02, 0.12);
+      const noseProng = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 6), skyGlow);
+      noseProng.rotation.x = -Math.PI / 2;
+      noseProng.position.set(side * (cw * 0.56), chassisY + 0.02, -0.68);
+      bodyTilt.add(boom, pod, cell, noseProng);
+    });
+    // Tri-antenna comms mast
+    [-0.14, 0, 0.14].forEach((ox, i) => {
+      const mastH = i === 1 ? 0.68 : 0.44;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, mastH, 6), slateMat);
+      mast.position.set(ox, chassisY + ch * 0.5 + mastH / 2 + 0.06, cl * 0.28);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), skyGlow);
+      tip.position.set(ox, chassisY + ch * 0.5 + mastH + 0.07, cl * 0.28);
+      bodyTilt.add(mast, tip);
+    });
+  } else if (chassisType === 'boss_razor_wing') {
+    // Level 2: Razorback Striker — swept delta blades, twin front saw mandibles, dorsal shark fin, afterburners
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.75, metalness: 0.85, roughness: 0.18 });
+    const exhaustMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 2.2 });
+    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.78, roughness: 0.26 });
+    [-1, 1].forEach((side) => {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.045, 0.58), darkMetal);
+      wing.position.set(side * (cw * 0.76), chassisY + 0.06, 0.12);
+      wing.rotation.y = side * -0.52;
+      wing.rotation.z = side * 0.1;
+      const wingEdge = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.025, 0.06), bladeMat);
+      wingEdge.position.set(side * (cw * 0.76), chassisY + 0.07, -0.14);
+      wingEdge.rotation.y = side * -0.52;
+      // Twin front mandible blades
+      const mandible = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.66, 4), bladeMat);
+      mandible.rotation.x = -Math.PI / 2;
+      mandible.rotation.z = side * 0.2;
+      mandible.position.set(side * (cw * 0.34), chassisY - 0.02, -cl * 0.66);
+      // Twin rear afterburners
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.28, 12), darkMetal);
+      nozzle.rotation.x = Math.PI / 2;
+      nozzle.position.set(side * (cw * 0.28), chassisY + 0.05, cl * 0.56);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 8), exhaustMat);
+      flame.rotation.x = Math.PI / 2;
+      flame.position.set(side * (cw * 0.28), chassisY + 0.05, cl * 0.8);
+      bodyTilt.add(wing, wingEdge, mandible, nozzle, flame);
+    });
+    // Dorsal shark fin
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.52, 0.56), bladeMat);
+    fin.position.set(0, chassisY + ch * 0.5 + 0.26, 0.14);
+    fin.rotation.x = -0.35;
+    bodyTilt.add(fin);
+  } else if (chassisType === 'boss_furnace_jaw') {
+    // Level 4: Cinder Maw — hinged furnace jaws, twin smokestack exhaust chimneys, glowing magma core
+    const magmaMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, emissive: 0xea580c, emissiveIntensity: 2.3 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x292524, metalness: 0.72, roughness: 0.42 });
+    const rustAccent = new THREE.MeshStandardMaterial({ color: 0xc2410c, metalness: 0.55, roughness: 0.36 });
+    // Twin rear furnace smokestacks
+    [-1, 1].forEach((side) => {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.74, 10), ironMat);
+      stack.position.set(side * (cw * 0.36), chassisY + ch * 0.5 + 0.32, cl * 0.26);
+      stack.rotation.x = 0.22;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.1, 10), magmaMat);
+      cap.position.set(side * (cw * 0.36), chassisY + ch * 0.5 + 0.68, cl * 0.34);
+      // Heavy hinged jaw crushers
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.64), ironMat);
+      jaw.position.set(side * (cw * 0.38), chassisY - 0.04, -cl * 0.58);
+      jaw.rotation.y = side * 0.18;
+      const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 4), rustAccent);
+      tooth.rotation.x = -Math.PI / 2;
+      tooth.position.set(side * (cw * 0.32), chassisY - 0.04, -cl * 0.9);
+      // Flared heat-shield cowls
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, cl * 0.74), rustAccent);
+      shield.position.set(side * (cw * 0.58), chassisY + 0.04, 0.04);
+      shield.rotation.z = side * -0.24;
+      bodyTilt.add(stack, cap, jaw, tooth, shield);
+    });
+    // Exposed glowing furnace grate across chest
+    const core = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.52, 0.22, 0.08), magmaMat);
+    core.position.set(0, chassisY + 0.02, -cl * 0.5);
+    bodyTilt.add(core);
+  } else if (chassisType === 'boss_glacier_stalker') {
+    // Level 5: Glacier Fang — crystalline ice-shard shoulder spikes, cryo crown, harpoon spear rig
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 1.45, metalness: 0.4, roughness: 0.12, transparent: true, opacity: 0.92 });
+    const frostMetal = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.82, roughness: 0.18 });
+    [-1, 1].forEach((side) => {
+      for (let i = 0; i < 3; i++) {
+        const shardH = 0.58 - i * 0.12;
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.08, shardH, 5), iceMat);
+        shard.position.set(side * (cw * 0.54), chassisY + ch * 0.38 + shardH * 0.3, -0.18 + i * 0.22);
+        shard.rotation.z = side * -0.42;
+        shard.rotation.x = 0.22;
+        bodyTilt.add(shard);
+      }
+    });
+    // Dorsal cryo spine & barbed harpoon crown
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.54, 6), iceMat);
+    crown.position.set(0, chassisY + ch * 0.5 + 0.3, -0.05);
+    const spearShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.88, 8), frostMetal);
+    spearShaft.rotation.x = Math.PI / 2;
+    spearShaft.position.set(0, chassisY + 0.18, -cl * 0.68);
+    const spearHead = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.28, 4), iceMat);
+    spearHead.rotation.x = -Math.PI / 2;
+    spearHead.position.set(0, chassisY + 0.18, -cl * 1.14);
+    bodyTilt.add(crown, spearShaft, spearHead);
+  } else if (chassisType === 'boss_tesla_pylon') {
+    // Level 6: Arc Weaver — triple dorsal Tesla coil spires, floating induction rings, orbiting capacitor orbs
+    const arcMat = new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x06b6d4, emissiveIntensity: 2.3 });
+    const coilMetal = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, metalness: 0.78, roughness: 0.25 });
+    const copperRing = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.88, roughness: 0.2 });
+    // Center tall Tesla spire + 2 side spires
+    [
+      { x: 0, z: 0.08, h: 0.86 },
+      { x: -cw * 0.44, z: 0.16, h: 0.58 },
+      { x: cw * 0.44, z: 0.16, h: 0.58 },
+    ].forEach((sp) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, sp.h, 10), coilMetal);
+      pole.position.set(sp.x, chassisY + ch * 0.5 + sp.h / 2, sp.z);
+      bodyTilt.add(pole);
+      for (let r = 0; r < 3; r++) {
+        const torus = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 8, 18), copperRing);
+        torus.rotation.x = Math.PI / 2;
+        torus.position.set(sp.x, chassisY + ch * 0.5 + 0.16 + r * 0.16, sp.z);
+        bodyTilt.add(torus);
+      }
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 12), arcMat);
+      orb.position.set(sp.x, chassisY + ch * 0.5 + sp.h + 0.06, sp.z);
+      bodyTilt.add(orb);
+    });
+    // Wide hovering magnetic induction ring around chassis waist
+    const waistRing = new THREE.Mesh(new THREE.TorusGeometry(cw * 0.72, 0.032, 8, 32), arcMat);
+    waistRing.rotation.x = Math.PI / 2;
+    waistRing.position.set(0, chassisY + 0.04, 0);
+    bodyTilt.add(waistRing);
+  } else if (chassisType === 'boss_viper_fang') {
+    // Level 8: Viper Stalker — cobra hood collar, twin curved venom fangs, articulated scorpion stinger tail
+    const venomMat = new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x10b981, emissiveIntensity: 2.2 });
+    const stealthMat = new THREE.MeshStandardMaterial({ color: 0x09090b, metalness: 0.82, roughness: 0.22 });
+    [-1, 1].forEach((side) => {
+      // Flared cobra hood plates
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.12), stealthMat);
+      hood.position.set(side * (cw * 0.54), chassisY + 0.22, -cl * 0.18);
+      hood.rotation.z = side * -0.4;
+      hood.rotation.y = side * -0.35;
+      const hoodEdge = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.045, 0.14), venomMat);
+      hoodEdge.position.set(side * (cw * 0.58), chassisY + 0.42, -cl * 0.18);
+      hoodEdge.rotation.z = side * -0.4;
+      hoodEdge.rotation.y = side * -0.35;
+      // Twin curved venom fang blades
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.78, 5), venomMat);
+      fang.rotation.x = -Math.PI / 2 - 0.1;
+      fang.rotation.z = side * 0.28;
+      fang.position.set(side * (cw * 0.34), chassisY - 0.02, -cl * 0.76);
+      bodyTilt.add(hood, hoodEdge, fang);
+    });
+    // Articulated scorpion tail arcing over the back
+    const tailSegs = [
+      { y: 0.34, z: 0.48, rx: 0.4 },
+      { y: 0.62, z: 0.56, rx: 0.05 },
+      { y: 0.88, z: 0.42, rx: -0.55 },
+      { y: 1.0, z: 0.14, rx: -1.1 },
+    ];
+    tailSegs.forEach((seg) => {
+      const part = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.32), stealthMat);
+      part.position.set(0, chassisY + seg.y, seg.z);
+      part.rotation.x = seg.rx;
+      bodyTilt.add(part);
+    });
+    const stinger = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.38, 6), venomMat);
+    stinger.position.set(0, chassisY + 0.96, -0.14);
+    stinger.rotation.x = -Math.PI / 2 - 0.35;
+    bodyTilt.add(stinger);
   }
 
   // Side armored cheek skirts & reinforced rails (detachable on heavy hull damage)
@@ -1328,18 +1535,18 @@ export function getBossVisualSpec(name: string): {
   components: PlacedComponent[];
   appearance: Partial<RobotAppearance>;
 } {
-  // Level 1: Volt-01 Scout — light wheeled recon bot with Vulcan burst
+  // Level 1: Volt-01 Scout — Boss-exclusive outrigger recon frame + Chronos LiDAR (Apex)
   if (name.includes('Volt-01') || name.includes('Scout')) {
     return {
-      chassisType: 'body_basic',
+      chassisType: 'boss_recon_trike',
       components: [
-        { instanceId: 'b1', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -54, y: 10, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 54, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_vulcan_gatling', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
-        { instanceId: 'b4', componentId: 'sensor_infrared', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -56, y: 12, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 56, y: 12, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_vulcan_gatling', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'sensor_chronos_lidar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
       ],
       appearance: {
-        primaryColor: '#1E293B',
+        primaryColor: '#0F172A',
         secondaryColor: '#0284C7',
         ledColor: '#38BDF8',
         eyeStyle: 'cyclops',
@@ -1348,23 +1555,23 @@ export function getBossVisualSpec(name: string): {
       },
     };
   }
-  // Level 2: Razorback Striker — agile jet-driven flak skirmisher
+  // Level 2: Razorback Striker — Boss-exclusive swept delta wing frame + Warp Thrusters & Nova Lance (Apex)
   if (name.includes('Razorback')) {
     return {
-      chassisType: 'body_interceptor',
+      chassisType: 'boss_razor_wing',
       components: [
-        { instanceId: 'b1', componentId: 'move_vector_jets', slotId: 'slot_wl', x: -58, y: 10, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_vector_jets', slotId: 'slot_wr', x: 58, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_scatter_flak', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
-        { instanceId: 'b4', componentId: 'add_gyro_fin', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
-        { instanceId: 'b5', componentId: 'sensor_ultrasonic', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_warp_thrusters', slotId: 'slot_wl', x: -60, y: 10, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_warp_thrusters', slotId: 'slot_wr', x: 60, y: 10, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_nova_lance', slotId: 'slot_front', x: 0, y: -76, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_gyro_fin', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+        { instanceId: 'b5', componentId: 'sensor_ultrasonic', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
       ],
       appearance: {
-        primaryColor: '#18181B',
+        primaryColor: '#111827',
         secondaryColor: '#0369A1',
-        ledColor: '#0EA5E9',
+        ledColor: '#38BDF8',
         eyeStyle: 'tactical',
-        skin: 'matte_carbon',
+        skin: 'stealth_alloy',
         accessory: 'spoiler',
       },
     };
@@ -1390,16 +1597,16 @@ export function getBossVisualSpec(name: string): {
       },
     };
   }
-  // Level 4: Cinder Maw — low-slung racing hover bruiser with flamethrower + flak
+  // Level 4: Cinder Maw — Boss-exclusive furnace jaw frame + Quantum Treads & Infinity Reactor (Apex)
   if (name.includes('Cinder') || name.includes('Pyro')) {
     return {
-      chassisType: 'body_racing',
+      chassisType: 'boss_furnace_jaw',
       components: [
-        { instanceId: 'b1', componentId: 'move_hover_thruster', slotId: 'slot_wl', x: -54, y: 12, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_hover_thruster', slotId: 'slot_wr', x: 54, y: 12, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_flamethrower', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
-        { instanceId: 'b4', componentId: 'weapon_scatter_flak', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
-        { instanceId: 'b5', componentId: 'add_nitro_thruster', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_quantum_treads', slotId: 'slot_wl', x: -64, y: 6, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_quantum_treads', slotId: 'slot_wr', x: 64, y: 6, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_flamethrower', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_infinity_reactor', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
+        { instanceId: 'b5', componentId: 'weapon_scatter_flak', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#1C1917',
@@ -1407,20 +1614,20 @@ export function getBossVisualSpec(name: string): {
         ledColor: '#FB923C',
         eyeStyle: 'matrix',
         skin: 'hazard_stripe',
-        accessory: 'spoiler',
+        accessory: 'none',
       },
     };
   }
-  // Level 5: Glacier Fang — sleek cryo hunter with freeze beam
+  // Level 5: Glacier Fang — Boss-exclusive ice-shard stalker + Quantum Eye & Nova Lance (Apex)
   if (name.includes('Glacier') || name.includes('Valkyrie')) {
     return {
-      chassisType: 'body_interceptor',
+      chassisType: 'boss_glacier_stalker',
       components: [
-        { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -54, y: 10, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 54, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_cryo_beam', slotId: 'slot_front', x: 0, y: -70, rotation: 0 },
-        { instanceId: 'b4', componentId: 'add_cooling_fan', slotId: 'slot_top', x: 0, y: -12, rotation: 0 },
-        { instanceId: 'b5', componentId: 'sensor_ballistic_cpu', slotId: 'slot_rear', x: 0, y: 64, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -58, y: 10, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 58, y: 10, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_nova_lance', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'sensor_quantum_eye', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_cooling_fan', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#E2E8F0',
@@ -1432,16 +1639,16 @@ export function getBossVisualSpec(name: string): {
       },
     };
   }
-  // Level 6: Arc Weaver — orbital gyro-drive EMP & Tesla coil disruptor
+  // Level 6: Arc Weaver — Boss-exclusive triple Tesla spire frame + Singularity Cannon, Aegis Core & Chronos LiDAR (Apex)
   if (name.includes('Arc Weaver') || name.includes('Tesla')) {
     return {
-      chassisType: 'body_orbital',
+      chassisType: 'boss_tesla_pylon',
       components: [
-        { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -60, y: 2, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 60, y: 2, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_arc_taser', slotId: 'slot_front', x: 0, y: -68, rotation: 0 },
-        { instanceId: 'b4', componentId: 'add_phase_capacitor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
-        { instanceId: 'b5', componentId: 'add_emp_coil', slotId: 'slot_rear', x: 0, y: 68, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -64, y: 2, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 64, y: 2, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_singularity_cannon', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'sensor_chronos_lidar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_aegis_core', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#1E1B4B',
@@ -1449,7 +1656,7 @@ export function getBossVisualSpec(name: string): {
         ledColor: '#22D3EE',
         eyeStyle: 'matrix',
         skin: 'cyber_grid',
-        accessory: 'beacon',
+        accessory: 'none',
       },
     };
   }
@@ -1474,15 +1681,15 @@ export function getBossVisualSpec(name: string): {
       },
     };
   }
-  // Level 8: Viper Stalker — agile spider-chassis ambusher with plasma + nano repair
+  // Level 8: Viper Stalker — Boss-exclusive cobra hood & scorpion stinger tail + Warp Thrusters, Singularity Cannon & Quantum Eye (Apex)
   if (name.includes('Viper Stalker')) {
     return {
-      chassisType: 'body_spider',
+      chassisType: 'boss_viper_fang',
       components: [
-        { instanceId: 'b1', componentId: 'move_hydraulic_leg', slotId: 'slot_wl', x: -62, y: 6, rotation: 0 },
-        { instanceId: 'b2', componentId: 'move_hydraulic_leg', slotId: 'slot_wr', x: 62, y: 6, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_plasma_cannon', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
-        { instanceId: 'b4', componentId: 'weapon_cryo_beam', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
+        { instanceId: 'b1', componentId: 'move_warp_thrusters', slotId: 'slot_wl', x: -64, y: 6, rotation: 0 },
+        { instanceId: 'b2', componentId: 'move_warp_thrusters', slotId: 'slot_wr', x: 64, y: 6, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_singularity_cannon', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'sensor_quantum_eye', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_nano_repair', slotId: 'slot_rear', x: 0, y: 68, rotation: 0 },
       ],
       appearance: {
@@ -1491,7 +1698,7 @@ export function getBossVisualSpec(name: string): {
         ledColor: '#34D399',
         eyeStyle: 'dual_optics',
         skin: 'stealth_alloy',
-        accessory: 'antenna',
+        accessory: 'none',
       },
     };
   }

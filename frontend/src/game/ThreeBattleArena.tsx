@@ -334,7 +334,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       controlMode,
       autoAimAssist = false,
       debugSensors = false,
-      cameraMode = 'pit',
+      cameraMode = 'chase',
       timeLimitSec: propsTimeLimitSec,
       gauntletBuff = null,
       spectateTarget = 'auto',
@@ -2990,6 +2990,91 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
 
           if (forceFullThrottle) p2Throttle = 1.0;
+
+          // --- Unique Boss Fighting Styles (makes every Story Mode level play distinctly) ---
+          const oppName = opponent?.name || '';
+          const hpFrac = p2.hp / Math.max(1, p2MaxHp);
+          const wave = Math.sin(elapsedSec * 2.1);
+
+          if (oppName.includes('Volt-01')) {
+            // Level 1 (Recon Kiter): wide predictable loops with short breathing pauses
+            p2Strafe = aiStrafeDir * 0.68;
+            if (distToEnemy < 165) p2Throttle = -0.35;
+            else if (distToEnemy > 260) p2Throttle = 0.78;
+            else p2Throttle = wave > 0.3 ? 0.35 : -0.15;
+          } else if (oppName.includes('Razorback')) {
+            // Level 2 (Flank Sprinter): rapid alternating side-flips & aggressive lunges
+            const rapidDir = Math.sin(elapsedSec * 3.4) >= 0 ? 1 : -1;
+            p2Strafe = rapidDir * 0.95;
+            p2Throttle = p1.strikeCooldownSec > 0.25 ? 1.0 : distToEnemy > 130 ? 0.92 : -0.45;
+          } else if (oppName.includes('Bastion')) {
+            // Level 3 (Sumo Bull): zero backing off, relentless ramming pressure
+            p2Throttle = 1.0;
+            p2Strafe = distToEnemy < 120 ? 0 : aiStrafeDir * 0.18;
+          } else if (oppName.includes('Cinder')) {
+            // Level 4 (Berserk Pyro): slow stalk then sudden charge surge; faster below 50% HP
+            const surging = Math.sin(elapsedSec * 1.45) > 0.15 || hpFrac < 0.5;
+            p2Throttle = surging ? 1.0 : 0.42;
+            p2Strafe = aiStrafeDir * (surging ? 0.35 : 0.85);
+            if (hpFrac < 0.5 && p2.strikeCooldownSec > 0.1) p2.strikeCooldownSec -= dt * 0.28;
+          } else if (oppName.includes('Glacier')) {
+            // Level 5 (Cryo Sniper / Kiter): maintains long range and retreats fast when rushed
+            if (distToEnemy < 230) {
+              p2Throttle = -0.92;
+              p2Strafe = aiStrafeDir * 0.9;
+            } else if (distToEnemy > 340) {
+              p2Throttle = 0.6;
+              p2Strafe = aiStrafeDir * 0.7;
+            } else {
+              p2Throttle = 0.15;
+              p2Strafe = aiStrafeDir * 0.95;
+            }
+          } else if (oppName.includes('Arc Weaver')) {
+            // Level 6 (Orbit Disruptor): weaves tightly around the center capture ring
+            const orbitDir = Math.sin(elapsedSec * 1.7) >= 0 ? 1 : -1;
+            const ringAng = elapsedSec * 1.25 * orbitDir;
+            navX = ARENA_WIDTH / 2 + Math.cos(ringAng) * 140;
+            navY = ARENA_HEIGHT / 2 + Math.sin(ringAng) * 140;
+            p2Throttle = 0.92;
+            p2Strafe = orbitDir * 0.9;
+          } else if (oppName.includes('Gravity Warden')) {
+            // Level 7 (Siege Mid-Boss): oscillating telegraph pause then massive slam charge
+            const cycle = elapsedSec % 4.0;
+            if (cycle < 1.1) {
+              p2Throttle = 0.22;
+              p2Strafe = aiStrafeDir * 0.65;
+            } else {
+              p2Throttle = 1.0;
+              p2Strafe = aiStrafeDir * 0.12;
+            }
+          } else if (oppName.includes('Viper Stalker')) {
+            // Level 8 (Flank Assassin): loops behind the player's rear blind spot, strikes, then peels out
+            const p1Rad = (p1.angle * Math.PI) / 180;
+            const behindX = p1.x - Math.cos(p1Rad) * 110;
+            const behindY = p1.y - Math.sin(p1Rad) * 110;
+            const peeling = p2.strikeCooldownSec > 0.35 && distToEnemy < 165;
+            if (peeling) {
+              p2Throttle = -0.88;
+              p2Strafe = aiStrafeDir * 0.98;
+            } else {
+              navX = Math.max(84, Math.min(ARENA_WIDTH - 84, behindX));
+              navY = Math.max(84, Math.min(ARENA_HEIGHT - 84, behindY));
+              p2Throttle = 1.0;
+              p2Strafe = aiStrafeDir * 0.85;
+            }
+          } else if (oppName.includes('Solaris Aegis')) {
+            // Level 9 (Fortress Defender): guards between player and center relic zone
+            navX = (p1.x + ARENA_WIDTH / 2) * 0.5;
+            navY = (p1.y + ARENA_HEIGHT / 2) * 0.5;
+            p2Throttle = 0.82;
+            p2Strafe = aiStrafeDir * 0.55;
+          } else if (oppName.includes('Crimson Sentinel')) {
+            // Level 10 (Enraging Berserker): relentless escalation below 60% HP
+            const enraged = hpFrac < 0.6;
+            p2Throttle = enraged ? 1.0 : 0.78;
+            p2Strafe = aiStrafeDir * (enraged ? 0.65 : 0.88);
+            if (enraged && p2.strikeCooldownSec > 0.08) p2.strikeCooldownSec -= dt * 0.35;
+          }
 
           let steerX = navX - p2.x;
           let steerY = navY - p2.y;
