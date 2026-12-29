@@ -15,9 +15,9 @@ function preloadViewportChunk() {
   chunkPreloaded = true;
   const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
   if (ric) {
-    ric(() => { void loadRobot3DViewport(); }, { timeout: 1500 });
+    ric(() => { loadRobot3DViewport().catch(() => {}); }, { timeout: 1500 });
   } else {
-    window.setTimeout(() => { void loadRobot3DViewport(); }, 400);
+    window.setTimeout(() => { loadRobot3DViewport().catch(() => {}); }, 400);
   }
 }
 

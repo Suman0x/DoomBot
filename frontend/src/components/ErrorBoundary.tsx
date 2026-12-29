@@ -6,6 +6,18 @@ interface State {
   errorMessage: string;
 }
 
+const CHUNK_RELOAD_KEY = 'doombot_chunk_reload_at';
+
+function isChunkLoadError(error: Error): boolean {
+  const msg = error?.message || '';
+  return (
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('error loading dynamically imported module') ||
+    /Loading chunk [\w-]+ failed/i.test(msg)
+  );
+}
+
 export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   state: State = { hasError: false, errorMessage: '' };
 
@@ -18,6 +30,19 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('[DoomBot ErrorBoundary]', error, info.componentStack);
+
+    // Auto-recover once from stale hashed JS chunks after a fresh deployment
+    if (isChunkLoadError(error)) {
+      try {
+        const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+        if (Date.now() - last > 15_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore storage errors and leave manual Reload button visible
+      }
+    }
   }
 
   private handleReload = () => {
