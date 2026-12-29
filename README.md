@@ -4,6 +4,9 @@ DoomBot is a full-stack 3D robotics engineering and combat platform. Users assem
 
 ---
 
+## Visit - https://doombot.in
+
+--
 ## Features
 
 - **3D Robot Workshop (`/app/workshop`)**: Drag-and-drop or quick-attach chassis, drivetrains, weapons, sensors, and utility modules with live stat calculation, appearance presets, undo/redo, auto-save, and the **Apex Parts Pack** (10 animated premium modules).
