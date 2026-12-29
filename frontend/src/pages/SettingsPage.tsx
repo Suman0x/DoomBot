@@ -47,7 +47,6 @@ type SettingsSectionId =
   | 'appearance'
   | 'audio'
   | 'graphics'
-  | 'motion'
   | 'notifications'
   | 'data';
 
@@ -60,8 +59,7 @@ const SECTIONS: {
 }[] = [
   { id: 'appearance', label: 'Appearance', desc: 'Theme & contrast', icon: Palette, accent: '#648CFF' },
   { id: 'audio', label: 'Audio & SFX', desc: 'Volume & sound test', icon: Volume2, accent: '#6CE99E' },
-  { id: 'graphics', label: '3D & Arena', desc: 'Quality & telemetry', icon: Cpu, accent: '#38BDF8' },
-  { id: 'motion', label: 'Motion', desc: 'Smoothness & feel', icon: Activity, accent: '#C084FC' },
+  { id: 'graphics', label: '3D, Arena & Motion', desc: 'Quality, aim & feel', icon: Cpu, accent: '#38BDF8' },
   { id: 'notifications', label: 'Alerts', desc: 'Toasts & hints', icon: Bell, accent: '#FBE178' },
   { id: 'data', label: 'Shortcuts & Data', desc: 'Keys & backups', icon: Database, accent: '#F39A6F' },
 ];
@@ -99,8 +97,9 @@ const TOAST_POSITIONS: { id: ToastPosition; label: string }[] = [
 const SHORTCUTS = [
   { keys: ['Ctrl', 'K'], label: 'Open Command Palette' },
   { keys: ['W', 'A', 'S', 'D'], label: 'Drive Robot in Manual Arena' },
-  { keys: ['Space'], label: 'Fire Primary Weapon' },
-  { keys: ['Shift'], label: 'Trigger Chassis Ability' },
+  { keys: ['RMB', 'F'], label: 'Fire Primary Weapon' },
+  { keys: ['Space'], label: 'Trigger Defense / Ability' },
+  { keys: ['Shift'], label: 'Boost Thrusters' },
   { keys: ['Esc'], label: 'Close Modals & Drawers' },
 ];
 
@@ -178,6 +177,8 @@ export const SettingsPage: React.FC = () => {
     setSoundEnabled,
     soundVolume,
     setSoundVolume,
+    mouseSensitivity,
+    setMouseSensitivity,
     uiHaptics,
     setUiHaptics,
     showPerfBadge,
@@ -204,8 +205,7 @@ export const SettingsPage: React.FC = () => {
         s.desc.toLowerCase().includes(q) ||
         (s.id === 'appearance' && /theme|dark|light|contrast|color|mode/.test(q)) ||
         (s.id === 'audio' && /sound|volume|sfx|mute|audio|music/.test(q)) ||
-        (s.id === 'graphics' && /3d|fps|gpu|arena|quality|perf|telemetry/.test(q)) ||
-        (s.id === 'motion' && /animation|motion|smooth|haptic|speed/.test(q)) ||
+        (s.id === 'graphics' && /3d|fps|gpu|arena|quality|perf|telemetry|mouse|sensitivity|aim|camera|look|animation|motion|smooth|haptic|speed/.test(q)) ||
         (s.id === 'notifications' && /toast|alert|hint|notif|tip/.test(q)) ||
         (s.id === 'data' && /key|shortcut|reset|export|cache|demo|clear/.test(q))
     );
@@ -223,6 +223,7 @@ export const SettingsPage: React.FC = () => {
       graphicsQuality,
       soundEnabled,
       soundVolume,
+      mouseSensitivity,
       uiHaptics,
       showPerfBadge,
       showStudioHints,
@@ -679,6 +680,62 @@ export const SettingsPage: React.FC = () => {
                   })}
                 </div>
 
+                <div className="space-y-3 pt-3 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="h-8 w-8 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                        <Sliders className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-semibold">Mouse Look Sensitivity</div>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          Controls camera &amp; robot rotation speed when moving the mouse in Chase Cam.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono-tech text-xs font-semibold px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shrink-0">
+                      {mouseSensitivity.toFixed(2)}×
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 pl-11">
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={0.8}
+                      step={0.01}
+                      value={mouseSensitivity}
+                      aria-label="Mouse Look Sensitivity"
+                      onChange={(e) => setMouseSensitivity(parseFloat(e.target.value))}
+                      className="flex-1 h-2 rounded-full appearance-none cursor-pointer bg-[var(--bg-elevated)] accent-[#38BDF8]"
+                    />
+                    <div className="hidden sm:flex items-center gap-1 shrink-0">
+                      {[
+                        { label: 'Low', val: 0.14 },
+                        { label: 'Med', val: 0.26 },
+                        { label: 'High', val: 0.42 },
+                        { label: 'Ultra', val: 0.62 },
+                      ].map((p) => {
+                        const active = Math.abs(mouseSensitivity - p.val) < 0.02;
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => setMouseSensitivity(p.val)}
+                            className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#38BDF8]/20 border-[#38BDF8]/60 text-[#38BDF8]'
+                                : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--border-subtle)]">
                   <div className="flex items-start gap-3">
                     <div className="h-8 w-8 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
@@ -697,70 +754,69 @@ export const SettingsPage: React.FC = () => {
                     onChange={setShowPerfBadge}
                   />
                 </div>
-              </Panel>
-            )}
 
-            {currentSection === 'motion' && (
-              <Panel className="p-5 space-y-5">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-xl bg-[#C084FC]/15 text-[#C084FC] flex items-center justify-center">
-                    <Activity className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-sm font-semibold tracking-tight">Motion & Responsiveness</h2>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      Control spring physics, page transition speed, and interactive feedback.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-3 gap-3">
-                  {MOTION_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    const active = motionPreference === opt.id;
-                    return (
-                      <motion.button
-                        key={opt.id}
-                        type="button"
-                        whileHover={{ y: -2 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => {
-                          setMotionPreference(opt.id);
-                          addToast({ title: `Motion set to ${opt.label}`, variant: 'default' });
-                        }}
-                        className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                          active
-                            ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)] shadow-sm'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        <div className="h-8 w-8 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--tone-blue)] mb-2.5">
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="text-xs font-semibold">{opt.label}</div>
-                        <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">{opt.desc}</p>
-                      </motion.button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--border-subtle)]">
-                  <div className="flex items-start gap-3">
-                    <div className="h-8 w-8 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-                      <Zap className="h-4 w-4 text-[var(--tone-amber)]" />
+                {/* Combined Motion & Responsiveness section */}
+                <div className="space-y-4 pt-4 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-8 w-8 rounded-xl bg-[#C084FC]/15 text-[#C084FC] flex items-center justify-center">
+                      <Activity className="h-4 w-4" />
                     </div>
                     <div>
-                      <div className="text-sm font-semibold">Tactile UI Feedback</div>
+                      <h3 className="font-display text-sm font-semibold tracking-tight">Motion & Responsiveness</h3>
                       <p className="text-xs text-[var(--text-secondary)]">
-                        Subtle press-scale animations and instant hover cues on controls.
+                        Control spring physics, page transition speed, and interactive feedback.
                       </p>
                     </div>
                   </div>
-                  <AnimatedSwitch
-                    checked={uiHaptics}
-                    label="Toggle Tactile UI Feedback"
-                    onChange={setUiHaptics}
-                  />
+
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    {MOTION_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const active = motionPreference === opt.id;
+                      return (
+                        <motion.button
+                          key={opt.id}
+                          type="button"
+                          whileHover={{ y: -2 }}
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => {
+                            setMotionPreference(opt.id);
+                            addToast({ title: `Motion set to ${opt.label}`, variant: 'default' });
+                          }}
+                          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                            active
+                              ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)] shadow-sm'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <div className="h-8 w-8 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--tone-blue)] mb-2.5">
+                            <Icon className="h-4 w-4" />
+                          </div>
+                          <div className="text-xs font-semibold">{opt.label}</div>
+                          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">{opt.desc}</p>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--border-subtle)]">
+                    <div className="flex items-start gap-3">
+                      <div className="h-8 w-8 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                        <Zap className="h-4 w-4 text-[var(--tone-amber)]" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-semibold">Tactile UI Feedback</div>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          Subtle press-scale animations and instant hover cues on controls.
+                        </p>
+                      </div>
+                    </div>
+                    <AnimatedSwitch
+                      checked={uiHaptics}
+                      label="Toggle Tactile UI Feedback"
+                      onChange={setUiHaptics}
+                    />
+                  </div>
                 </div>
               </Panel>
             )}

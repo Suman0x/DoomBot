@@ -960,14 +960,47 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       suddenDeathWall.position.y = 0.28;
       scene.add(suddenDeathWall);
 
-      const reticle = new THREE.Mesh(
-        new THREE.RingGeometry(0.34, 0.46, 24),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false })
-      );
+      const reticleMat = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const reticle = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.43, 32), reticleMat);
       reticle.rotation.x = -Math.PI / 2;
       reticle.position.y = 0.055;
       reticle.visible = false;
       scene.add(reticle);
+
+      // Cooldown progress arc ring nested inside the reticle
+      const reticleInnerMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const reticleInnerDot = new THREE.Mesh(new THREE.CircleGeometry(0.08, 16), reticleInnerMat);
+      reticleInnerDot.rotation.x = -Math.PI / 2;
+      reticleInnerDot.position.y = 0.058;
+      reticleInnerDot.visible = false;
+      scene.add(reticleInnerDot);
+
+      // Dynamic 3D laser sightline from player bot toward aimed target / pillar block
+      const aimLineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0.36, 0),
+        new THREE.Vector3(0, 0.36, 1),
+      ]);
+      const aimLineMat = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.55,
+      });
+      const aimLine = new THREE.Line(aimLineGeo, aimLineMat);
+      aimLine.visible = false;
+      aimLine.frustumCulled = false;
+      scene.add(aimLine);
 
       const sensorDebug = createSensorDebugGroup();
       scene.add(sensorDebug.group);
@@ -2193,16 +2226,30 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       const pressedKeys = new Set<string>();
       const raycaster = new THREE.Raycaster();
       const pointerNDC = new THREE.Vector2();
-      const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.3);
+      // Align raycast plane exactly to reticle ground plane (y = 0.055) to eliminate parallax
+      const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.055);
       const hitPoint = new THREE.Vector3();
+      let pointerActive = false;
+      let pointerHeldPrimary = false;
+      let pointerHeldSecondary = false;
+      let lastAimAngleDeg: number | null = null;
+      let primaryFireBufferSec = 0;
+      let secondaryFireBufferSec = 0;
+      let lastPointerClientX = 0;
+      let lastPointerClientY = 0;
+      let hasPrevMousePos = false;
 
       const updateAimFromPointer = (clientX: number, clientY: number): number | null => {
+        lastPointerClientX = clientX;
+        lastPointerClientY = clientY;
         const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
         pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
         pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointerNDC, camera);
         if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
           reticle.position.set(hitPoint.x, 0.055, hitPoint.z);
+          reticleInnerDot.position.set(hitPoint.x, 0.058, hitPoint.z);
           const targetAx = toArenaX(hitPoint.x);
           const targetAy = toArenaY(hitPoint.z);
           const myX = isMultiplayer
@@ -2211,7 +2258,9 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           const myY = isMultiplayer
             ? mpRoomRef.current?.players.find((pl) => pl.userId === myUserId)?.y ?? p1.y
             : p1.y;
-          return (Math.atan2(targetAy - myY, targetAx - myX) * 180) / Math.PI;
+          const ang = (Math.atan2(targetAy - myY, targetAx - myX) * 180) / Math.PI;
+          lastAimAngleDeg = ang;
+          return ang;
         }
         return null;
       };
@@ -2219,38 +2268,73 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       let lastMpAimSentTs = 0;
       const onPointerMove = (e: PointerEvent) => {
         if (controlModeRef.current === 'manual') {
-          reticle.visible = true;
+          pointerActive = true;
+          const prevX = hasPrevMousePos ? lastPointerClientX : e.clientX;
+          hasPrevMousePos = true;
+
+          // In chase camera mode, horizontal mouse movement smoothly rotates BOTH
+          // the robot and camera (3rd-person mouse-look) using relative delta — zero spin loop.
+          if (cameraModeRef.current === 'chase' && !isMultiplayer && running && !finished && !concluding) {
+            const dx = e.movementX !== 0 ? e.movementX : e.clientX - prevX;
+            if (Math.abs(dx) > 0 && Math.abs(dx) < 250) {
+              const sens = useUiStore.getState().mouseSensitivity;
+              p1.angle = (p1.angle + dx * sens) % 360;
+            }
+          }
+
+          reticle.visible = cameraModeRef.current !== 'chase';
+          reticleInnerDot.visible = cameraModeRef.current !== 'chase';
           const aimAngle = updateAimFromPointer(e.clientX, e.clientY);
-          if (isMultiplayer && aimAngle !== null && mpRoomRef.current?.status === 'running') {
+          if (isMultiplayer && cameraModeRef.current !== 'chase' && aimAngle !== null && mpRoomRef.current?.status === 'running') {
             const now = performance.now();
-            if (now - lastMpAimSentTs >= 50) {
+            if (now - lastMpAimSentTs >= 40) {
               lastMpAimSentTs = now;
               callbacksRef.current.onMpAimMove?.(aimAngle);
             }
           }
         } else {
           reticle.visible = false;
+          reticleInnerDot.visible = false;
+          aimLine.visible = false;
         }
       };
 
       const onPointerDown = (e: PointerEvent) => {
-        const aimAngle = updateAimFromPointer(e.clientX, e.clientY);
         if (isMultiplayer) {
           if (controlModeRef.current !== 'manual') return;
-          if (e.button === 2) callbacksRef.current.onMpAimAbility?.();
-          else if (aimAngle !== null) callbacksRef.current.onMpAimAttack?.(aimAngle);
+          if (e.button === 0 || e.button === 2) {
+            pointerHeldPrimary = true;
+            const mpMe = mpRoomRef.current?.players.find((pl) => pl.userId === myUserId);
+            const fireAngle =
+              cameraModeRef.current === 'chase'
+                ? mpMe?.angle ?? p1.angle
+                : updateAimFromPointer(e.clientX, e.clientY) ?? mpMe?.angle ?? p1.angle;
+            callbacksRef.current.onMpAimAttack?.(fireAngle);
+          }
           return;
         }
         if (!running || finished || concluding || controlModeRef.current !== 'manual') return;
-        if (e.button === 2) {
-          tryAbility(p1, p2, true);
-        } else if (e.button === 1) {
-          if (aimAngle !== null) p1.angle = clampAngleDelta(p1.angle, aimAngle, 65);
+        if (e.button === 1) {
+          pointerHeldSecondary = true;
+          secondaryFireBufferSec = 0.16;
           trySecondaryStrike(p1, p2, true);
-        } else {
-          if (aimAngle !== null) p1.angle = clampAngleDelta(p1.angle, aimAngle, 65);
+        } else if (e.button === 0 || e.button === 2) {
+          // Fire straight along the bot's current aim/laser sightline without snapping/rotating the bot
+          pointerHeldPrimary = true;
+          primaryFireBufferSec = 0.16;
           tryStrike(p1, p2, true);
         }
+      };
+
+      const onPointerUp = (e: PointerEvent) => {
+        if (e.button === 0 || e.button === 2) pointerHeldPrimary = false;
+        if (e.button === 1) pointerHeldSecondary = false;
+      };
+
+      const onPointerLeave = () => {
+        pointerHeldPrimary = false;
+        pointerHeldSecondary = false;
+        hasPrevMousePos = false;
       };
 
       const onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -2276,19 +2360,31 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           pressedKeys.add(e.code);
           if (!isMultiplayer && running && !finished && !concluding) {
             if (e.code === 'Space') tryAbility(p1, p2, true);
-            if (e.code === 'KeyF' || e.code === 'KeyJ' || e.code === 'KeyK') tryStrike(p1, p2, true);
-            if (e.code === 'KeyG') trySecondaryStrike(p1, p2, true);
+            if (e.code === 'KeyF' || e.code === 'KeyJ' || e.code === 'KeyK') {
+              primaryFireBufferSec = 0.16;
+              tryStrike(p1, p2, true);
+            }
+            if (e.code === 'KeyG') {
+              secondaryFireBufferSec = 0.16;
+              trySecondaryStrike(p1, p2, true);
+            }
           }
         }
       };
       const onKeyUp = (e: KeyboardEvent) => pressedKeys.delete(e.code);
-      const clearPressedKeys = () => pressedKeys.clear();
+      const clearPressedKeys = () => {
+        pressedKeys.clear();
+        pointerHeldPrimary = false;
+        pointerHeldSecondary = false;
+      };
       const onVisibilityChange = () => {
         if (document.hidden) clearPressedKeys();
       };
 
       renderer.domElement.addEventListener('pointermove', onPointerMove);
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
+      renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+      window.addEventListener('pointerup', onPointerUp);
       renderer.domElement.addEventListener('contextmenu', onContextMenu);
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
@@ -2828,7 +2924,96 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           else if (v.turn !== 0) p1Turn = v.turn;
 
           const boost = pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight') || v.boost;
-          p1.angle += p1Turn * (boost || p1.overchargeSec > 0 ? 240 : 200) * p1.passives.turnRateMult * dt;
+          if (p1Turn !== 0) {
+            p1.angle += p1Turn * (boost || p1.overchargeSec > 0 ? 260 : 220) * p1.passives.turnRateMult * dt;
+          } else if (pointerActive && cameraModeRef.current !== 'chase') {
+            // Continuous cursor tracking ONLY in fixed-angle cameras ('top' / 'pit').
+            // In 'chase' mode the camera rotates with p1.angle, so tracking screen cursor
+            // every frame creates an infinite spin loop.
+            const liveAim = updateAimFromPointer(lastPointerClientX, lastPointerClientY);
+            if (liveAim !== null) {
+              let targetDeg = liveAim;
+              // Optional subtle magnetism when autoAimAssist is active
+              if (autoAimRef.current && distToEnemy <= p1.weapon.rangePx * p1.passives.weaponRangeMult) {
+                const enemyDeg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+                let diffToEnemy = (enemyDeg - liveAim) % 360;
+                if (diffToEnemy > 180) diffToEnemy -= 360;
+                if (diffToEnemy < -180) diffToEnemy += 360;
+                if (Math.abs(diffToEnemy) <= 10) targetDeg = enemyDeg;
+              }
+              const aimDiff = relativeBearingDeg(p1.x, p1.y, p1.angle, p1.x + Math.cos((targetDeg * Math.PI) / 180) * 100, p1.y + Math.sin((targetDeg * Math.PI) / 180) * 100);
+              if (Math.abs(aimDiff) > 1.5) {
+                p1.angle = clampAngleDelta(p1.angle, targetDeg, (boost ? 420 : 340) * p1.passives.turnRateMult * dt);
+              }
+            }
+          }
+
+          // Hold-to-fire & input buffer so clicks near end of cooldown always fire immediately
+          if (primaryFireBufferSec > 0) primaryFireBufferSec = Math.max(0, primaryFireBufferSec - dt);
+          if (secondaryFireBufferSec > 0) secondaryFireBufferSec = Math.max(0, secondaryFireBufferSec - dt);
+          if (pointerHeldPrimary || primaryFireBufferSec > 0) {
+            if (p1.strikeCooldownSec <= 0 && p1.energy >= p1.weapon.energyCost) {
+              tryStrike(p1, p2, true);
+              primaryFireBufferSec = 0;
+            }
+          }
+          if (pointerHeldSecondary || secondaryFireBufferSec > 0) {
+            if (p1.secondaryWeapon && p1.secondaryStrikeCooldownSec <= 0 && p1.energy >= p1.secondaryWeapon.energyCost) {
+              trySecondaryStrike(p1, p2, true);
+              secondaryFireBufferSec = 0;
+            }
+          }
+
+          // Update live laser sightline & reticle color/cooldown feedback
+          {
+            const aimRad = (p1.angle * Math.PI) / 180;
+            const maxRange = Math.max(110, p1.weapon.rangePx * p1.passives.weaponRangeMult);
+            const endAx = p1.x + Math.cos(aimRad) * maxRange;
+            const endAy = p1.y + Math.sin(aimRad) * maxRange;
+            const losHit = segmentBlockedByPillar(p1.x, p1.y, endAx, endAy, pillars, 2);
+            const enemyLos = segmentBlockedByPillar(p1.x, p1.y, p2.x, p2.y, pillars, 2);
+            const aimBearing = Math.abs(relativeBearingDeg(p1.x, p1.y, p1.angle, p2.x, p2.y));
+            const lockedOnEnemy = distToEnemy <= maxRange && aimBearing <= 14 && !enemyLos.blocked;
+
+            const sightEndX = lockedOnEnemy ? p2.x : losHit.hitX;
+            const sightEndY = lockedOnEnemy ? p2.y : losHit.hitY;
+
+            const posAttr = aimLineGeo.attributes.position as THREE.BufferAttribute;
+            posAttr.setXYZ(0, toWorldX(p1.x), 0.36, toWorldZ(p1.y));
+            posAttr.setXYZ(1, toWorldX(sightEndX), 0.36, toWorldZ(sightEndY));
+            posAttr.needsUpdate = true;
+            aimLine.visible = true;
+
+            const cdFrac = Math.min(1, p1.strikeCooldownSec / Math.max(0.1, p1.weapon.cooldownSec));
+            const ready = cdFrac <= 0.02;
+
+            if (lockedOnEnemy) {
+              aimLineMat.color.setHex(0xf43f5e);
+              aimLineMat.opacity = 0.85;
+              reticleMat.color.setHex(0xf43f5e);
+            } else if (losHit.blocked) {
+              aimLineMat.color.setHex(0xf59e0b);
+              aimLineMat.opacity = 0.65;
+              reticleMat.color.setHex(0xf59e0b);
+            } else {
+              aimLineMat.color.setHex(0x38bdf8);
+              aimLineMat.opacity = 0.45;
+              reticleMat.color.setHex(ready ? 0xfbbf24 : 0x94a3b8);
+            }
+
+            if (pointerActive && lastAimAngleDeg !== null && cameraModeRef.current !== 'chase') {
+              const scale = ready ? (lockedOnEnemy ? 1.18 : 1.0) : 0.72 + (1 - cdFrac) * 0.28;
+              reticle.scale.setScalar(scale);
+              reticle.visible = true;
+              reticleInnerDot.visible = true;
+              reticleInnerMat.color.setHex(lockedOnEnemy ? 0xf43f5e : ready ? 0x22c55e : 0x64748b);
+              reticleInnerDot.scale.setScalar(ready ? 1.0 : Math.max(0.25, 1 - cdFrac));
+            } else {
+              reticle.visible = false;
+              reticleInnerDot.visible = false;
+            }
+          }
+
           if (
             (p1.overchargeSec > 0 || (boost && !p1.brownout && p1.energy > 4)) &&
             (Math.abs(p1Throttle) > 0 || Math.abs(p1Strafe) > 0)
@@ -4540,6 +4725,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         resizeObserver.disconnect();
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+        window.removeEventListener('pointerup', onPointerUp);
         renderer.domElement.removeEventListener('contextmenu', onContextMenu);
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);

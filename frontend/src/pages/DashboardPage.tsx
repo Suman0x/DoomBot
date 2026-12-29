@@ -179,18 +179,13 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={restartTour}
-              title="Admin: launch onboarding tour from the beginning"
-            >
-              <Compass className="h-3.5 w-3.5 text-[var(--tone-blue)]" /> Tour Demo
-            </Button>
-          )}
-          <Button variant="secondary" size="sm" onClick={() => setAssistantOpen(true)}>
-            <Bot className="h-3.5 w-3.5 text-[#648CFF]" /> AI Coach
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={restartTour}
+            title="Start interactive guide tour (Workshop to Level 1)"
+          >
+            <Compass className="h-3.5 w-3.5 text-[var(--tone-blue)]" /> Guide
           </Button>
           <Button
             variant="secondary"

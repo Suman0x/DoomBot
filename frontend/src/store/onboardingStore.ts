@@ -9,6 +9,7 @@ export type OnboardingStep =
   | 'create_robot'
   | 'go_battle'
   | 'start_fight'
+  | 'in_game_guide'
   | 'completed';
 
 interface UserOnboardingRecord {

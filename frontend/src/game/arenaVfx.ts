@@ -97,14 +97,26 @@ export class ArenaVfxManager {
   private floorDecals: { mesh: THREE.Mesh; life: number; maxLife: number }[] = [];
   private sprites: { sp: THREE.Sprite; life: number }[] = [];
   private shockwaves: { mesh: THREE.Mesh; life: number; maxLife: number; grow: number }[] = [];
-  private weaponBeams: { mesh: THREE.Mesh; life: number; maxLife: number }[] = [];
+  private weaponBeams: {
+    mesh: THREE.Mesh;
+    life: number;
+    maxLife: number;
+    baseScaleX: number;
+    baseScaleY: number;
+    baseScaleZ: number;
+    shrinkRadial?: boolean;
+    expandForward?: boolean;
+  }[] = [];
+  private muzzleFlashes: { mesh: THREE.Mesh; life: number; maxLife: number; grow: number }[] = [];
 
   private sharedSparkGeo = new THREE.SphereGeometry(0.055, 6, 6);
   private sharedSmokeGeo = new THREE.SphereGeometry(0.18, 8, 8);
   private sharedDecalGeo = new THREE.CircleGeometry(1, 16);
   private sharedShockRingGeo = new THREE.RingGeometry(0.25, 0.45, 28);
-  private sharedBeamGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+  private sharedBeamGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
+  private sharedFlashGeo = new THREE.SphereGeometry(0.26, 10, 10);
   private sharedFlameConeGeo = new THREE.ConeGeometry(0.75, 2.8, 12);
+  private upAxis = new THREE.Vector3(0, 1, 0);
   private sharedSmokeMat = new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.48 });
   private sparkMatCache = new Map<number, THREE.MeshBasicMaterial>();
 
@@ -198,36 +210,165 @@ export class ArenaVfxManager {
     this.shockwaves.push({ mesh, life: 0.36, maxLife: 0.36, grow });
   }
 
-  public spawnBeam(x1: number, z1: number, x2: number, z2: number, color: number, radius = 0.09, life = 0.22): void {
-    const len = Math.max(0.2, Math.hypot(x2 - x1, z2 - z1));
-    const mesh = new THREE.Mesh(
+  public spawnBeam(x1: number, z1: number, x2: number, z2: number, color: number, radius = 0.09, life = 0.24): void {
+    const start = new THREE.Vector3(x1, 0.42, z1);
+    const end = new THREE.Vector3(x2, 0.42, z2);
+    const diff = new THREE.Vector3().subVectors(end, start);
+    const len = Math.max(0.2, diff.length());
+    const dir = diff.clone().normalize();
+    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    const quat = new THREE.Quaternion().setFromUnitVectors(this.upAxis, dir);
+
+    // 1. Outer colored additive plasma halo
+    const outerRadius = radius * 2.15;
+    const halo = new THREE.Mesh(
       this.sharedBeamGeo,
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 })
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    mesh.scale.set(radius, len, radius);
-    mesh.position.set((x1 + x2) * 0.5, 0.42, (z1 + z2) * 0.5);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.rotation.z = Math.atan2(x2 - x1, z2 - z1);
-    this.scene.add(mesh);
-    this.weaponBeams.push({ mesh, life, maxLife: life });
+    halo.scale.set(outerRadius, len, outerRadius);
+    halo.position.copy(mid);
+    halo.quaternion.copy(quat);
+    this.scene.add(halo);
+    this.weaponBeams.push({
+      mesh: halo,
+      life,
+      maxLife: life,
+      baseScaleX: outerRadius,
+      baseScaleY: len,
+      baseScaleZ: outerRadius,
+      shrinkRadial: true,
+    });
+
+    // 2. White-hot inner energy core
+    const coreRadius = radius * 0.72;
+    const core = new THREE.Mesh(
+      this.sharedBeamGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    core.scale.set(coreRadius, len, coreRadius);
+    core.position.copy(mid);
+    core.quaternion.copy(quat);
+    this.scene.add(core);
+    this.weaponBeams.push({
+      mesh: core,
+      life: life * 0.85,
+      maxLife: life * 0.85,
+      baseScaleX: coreRadius,
+      baseScaleY: len,
+      baseScaleZ: coreRadius,
+      shrinkRadial: true,
+    });
+
+    // 3. Muzzle flash orb at weapon barrel
+    const muzzle = new THREE.Mesh(
+      this.sharedFlashGeo,
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    muzzle.position.copy(start);
+    muzzle.scale.setScalar(0.85);
+    this.scene.add(muzzle);
+    this.muzzleFlashes.push({ mesh: muzzle, life: 0.14, maxLife: 0.14, grow: 2.8 });
+
+    // 4. Impact flash + sparks + shock ring at hit point
+    const impact = new THREE.Mesh(
+      this.sharedFlashGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    impact.position.copy(end);
+    impact.scale.setScalar(1.0);
+    this.scene.add(impact);
+    this.muzzleFlashes.push({ mesh: impact, life: 0.16, maxLife: 0.16, grow: 3.4 });
+
+    this.spawnShockwave(x2, z2, color, 4.2);
+    this.spawnSparks(x2, 0.42, z2, color, 8);
   }
 
   public spawnFlameCone(ax: number, ay: number, angleDeg: number): void {
     const rad = (angleDeg * Math.PI) / 180;
     const distWorld = 1.9;
-    const cone = new THREE.Mesh(
+    const wx = toWorldX(ax) + Math.cos(rad) * distWorld;
+    const wz = toWorldZ(ay) + Math.sin(rad) * distWorld;
+
+    // Outer orange thermal plume
+    const outerCone = new THREE.Mesh(
       this.sharedFlameConeGeo,
-      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.72 })
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    cone.rotation.x = -Math.PI / 2;
-    cone.rotation.z = -rad + Math.PI / 2;
-    cone.position.set(
-      toWorldX(ax) + Math.cos(rad) * distWorld,
-      0.38,
-      toWorldZ(ay) + Math.sin(rad) * distWorld
+    outerCone.rotation.x = -Math.PI / 2;
+    outerCone.rotation.z = -rad + Math.PI / 2;
+    outerCone.position.set(wx, 0.38, wz);
+    this.scene.add(outerCone);
+    this.weaponBeams.push({
+      mesh: outerCone,
+      life: 0.28,
+      maxLife: 0.28,
+      baseScaleX: 1,
+      baseScaleY: 1,
+      baseScaleZ: 1,
+      expandForward: true,
+    });
+
+    // Bright yellow inner jet
+    const innerCone = new THREE.Mesh(
+      this.sharedFlameConeGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    this.scene.add(cone);
-    this.weaponBeams.push({ mesh: cone, life: 0.24, maxLife: 0.24 });
+    innerCone.rotation.x = -Math.PI / 2;
+    innerCone.rotation.z = -rad + Math.PI / 2;
+    innerCone.position.set(
+      toWorldX(ax) + Math.cos(rad) * (distWorld * 0.75),
+      0.4,
+      toWorldZ(ay) + Math.sin(rad) * (distWorld * 0.75)
+    );
+    innerCone.scale.set(0.55, 0.72, 0.55);
+    this.scene.add(innerCone);
+    this.weaponBeams.push({
+      mesh: innerCone,
+      life: 0.2,
+      maxLife: 0.2,
+      baseScaleX: 0.55,
+      baseScaleY: 0.72,
+      baseScaleZ: 0.55,
+      expandForward: true,
+    });
+
+    this.spawnSparks(wx, 0.38, wz, 0xfbbf24, 6);
   }
 
   public spawnPopup(wx: number, wz: number, text: string, color: string): void {
@@ -341,11 +482,35 @@ export class ArenaVfxManager {
     for (let i = this.weaponBeams.length - 1; i >= 0; i--) {
       const wb = this.weaponBeams[i];
       wb.life -= dt;
-      (wb.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, wb.life / wb.maxLife);
+      const frac = Math.max(0, wb.life / wb.maxLife);
+      (wb.mesh.material as THREE.MeshBasicMaterial).opacity = Math.pow(frac, 0.75);
+      if (wb.shrinkRadial) {
+        // Taper beam thickness smoothly down as it dissipates
+        const pulse = 0.85 + 0.15 * Math.sin((1 - frac) * Math.PI * 5);
+        const rScale = Math.max(0.08, frac * pulse);
+        wb.mesh.scale.set(wb.baseScaleX * rScale, wb.baseScaleY, wb.baseScaleZ * rScale);
+      } else if (wb.expandForward) {
+        const spread = 1 + (1 - frac) * 0.45;
+        wb.mesh.scale.set(wb.baseScaleX * spread, wb.baseScaleY * (1 + (1 - frac) * 0.2), wb.baseScaleZ * spread);
+      }
       if (wb.life <= 0) {
         this.scene.remove(wb.mesh);
         (wb.mesh.material as THREE.Material).dispose();
         this.weaponBeams.splice(i, 1);
+      }
+    }
+
+    for (let i = this.muzzleFlashes.length - 1; i >= 0; i--) {
+      const mf = this.muzzleFlashes[i];
+      mf.life -= dt;
+      const frac = Math.max(0, mf.life / mf.maxLife);
+      const scale = 0.6 + (1 - frac) * mf.grow;
+      mf.mesh.scale.setScalar(scale);
+      (mf.mesh.material as THREE.MeshBasicMaterial).opacity = frac * frac;
+      if (mf.life <= 0) {
+        this.scene.remove(mf.mesh);
+        (mf.mesh.material as THREE.Material).dispose();
+        this.muzzleFlashes.splice(i, 1);
       }
     }
 
@@ -370,6 +535,11 @@ export class ArenaVfxManager {
       (wb.mesh.material as THREE.Material).dispose();
     }
     this.weaponBeams.length = 0;
+    for (const mf of this.muzzleFlashes) {
+      this.scene.remove(mf.mesh);
+      (mf.mesh.material as THREE.Material).dispose();
+    }
+    this.muzzleFlashes.length = 0;
     for (const dc of this.debrisChunks) this.scene.remove(dc.mesh);
     this.debrisChunks.length = 0;
     for (const fd of this.floorDecals) {
@@ -402,6 +572,7 @@ export class ArenaVfxManager {
     this.sharedDecalGeo.dispose();
     this.sharedShockRingGeo.dispose();
     this.sharedBeamGeo.dispose();
+    this.sharedFlashGeo.dispose();
     this.sharedFlameConeGeo.dispose();
     this.sharedSmokeMat.dispose();
     this.sparkMatCache.forEach((m) => m.dispose());

@@ -21,6 +21,7 @@ interface UiState {
   sidebarCollapsed: boolean;
   soundEnabled: boolean;
   soundVolume: number;
+  mouseSensitivity: number;
   uiHaptics: boolean;
   showPerfBadge: boolean;
   showStudioHints: boolean;
@@ -37,6 +38,7 @@ interface UiState {
   toggleSound: () => void;
   setSoundEnabled: (enabled: boolean) => void;
   setSoundVolume: (vol: number) => void;
+  setMouseSensitivity: (sens: number) => void;
   setUiHaptics: (enabled: boolean) => void;
   setShowPerfBadge: (show: boolean) => void;
   setShowStudioHints: (show: boolean) => void;
@@ -101,6 +103,8 @@ const initialPerfBadge = safeGet('doombot_perf_badge') === 'true';
 const initialStudioHints = safeGet('doombot_studio_hints') !== 'false';
 const rawVol = Number(safeGet('doombot_volume') ?? '0.7');
 const safeVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.7;
+const rawSens = Number(safeGet('doombot_mouse_sens') ?? '0.26');
+const safeSens = Number.isFinite(rawSens) ? Math.max(0.05, Math.min(0.8, rawSens)) : 0.26;
 
 soundEngine.enabled = initialSoundEnabled;
 soundEngine.setVolume(safeVol);
@@ -120,6 +124,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   sidebarCollapsed: initialSidebarCollapsed,
   soundEnabled: initialSoundEnabled,
   soundVolume: safeVol,
+  mouseSensitivity: safeSens,
   uiHaptics: initialHaptics,
   showPerfBadge: initialPerfBadge,
   showStudioHints: initialStudioHints,
@@ -159,6 +164,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   setGraphicsQuality: (graphicsQuality) => {
     safeSet('doombot_gfx', graphicsQuality);
     set({ graphicsQuality });
+  },
+
+  setMouseSensitivity: (val) => {
+    const clamped = Math.max(0.05, Math.min(0.8, Number(val) || 0.26));
+    safeSet('doombot_mouse_sens', clamped.toFixed(2));
+    set({ mouseSensitivity: clamped });
   },
 
   toggleSidebar: () =>
@@ -248,6 +259,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     safeSet('doombot_gfx', 'auto');
     safeSet('doombot_sound_enabled', 'true');
     safeSet('doombot_volume', '0.7');
+    safeSet('doombot_mouse_sens', '0.26');
     safeSet('doombot_ui_haptics', 'true');
     safeSet('doombot_perf_badge', 'false');
     safeSet('doombot_studio_hints', 'true');
@@ -262,6 +274,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       graphicsQuality: 'auto',
       soundEnabled: true,
       soundVolume: 0.7,
+      mouseSensitivity: 0.26,
       uiHaptics: true,
       showPerfBadge: false,
       showStudioHints: true,

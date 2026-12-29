@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArenaControlsHint } from '../components/ArenaControlsHint';
-import { CombatLogFeed } from '../components/CombatLogFeed';
+import { InGameGuideOverlay } from '../components/InGameGuideOverlay';
 import {
   ArrowLeft,
   Award,
@@ -434,6 +434,8 @@ export const StoryModePage: React.FC = () => {
   const { addToast, pushNotification, theme } = useUiStore();
   const isLight = theme === 'light';
   const isAdmin = isAdminEmail(user?.email);
+  const onboardingStep = useOnboardingStore((s) => s.step);
+  const [guideDemoOpen, setGuideDemoOpen] = useState(false);
 
   const arenaRef = useRef<ThreeBattleArenaHandle>(null);
   const introTimerRef = useRef<number | null>(null);
@@ -504,7 +506,12 @@ export const StoryModePage: React.FC = () => {
         if (!alive) return;
         const p = res.data.progress || DEFAULT_PROGRESS;
         setProgress({ ...DEFAULT_PROGRESS, ...p, stars: p.stars || {} });
-        setSelectedLevelNum(Math.min(MAX_STORY_LEVEL, p.highestUnlockedLevel || 1));
+        const tourStep = useOnboardingStore.getState().step;
+        if (tourStep === 'start_fight' || tourStep === 'in_game_guide') {
+          setSelectedLevelNum(1);
+        } else {
+          setSelectedLevelNum(Math.min(MAX_STORY_LEVEL, p.highestUnlockedLevel || 1));
+        }
       } catch {
         if (alive && user?.storyProgress) {
           setProgress({ ...DEFAULT_PROGRESS, ...user.storyProgress, stars: user.storyProgress.stars || {} });
@@ -523,6 +530,13 @@ export const StoryModePage: React.FC = () => {
     () => STORY_LEVELS.find((l) => l.level === selectedLevelNum) || STORY_LEVELS[0],
     [selectedLevelNum]
   );
+
+  // Force Level 1 selection whenever the Guide / Onboarding Tour is active in Story Mode
+  useEffect(() => {
+    if (onboardingStep === 'start_fight' || onboardingStep === 'in_game_guide') {
+      setSelectedLevelNum(1);
+    }
+  }, [onboardingStep]);
   const enemyHex = useMemo(() => numToHex(selectedLevel.opponent.color), [selectedLevel.opponent.color]);
   const enemyStats = useMemo(() => buildEnemyStats(selectedLevel), [selectedLevel]);
   const arenaEnvMeta = useMemo(
@@ -616,6 +630,12 @@ export const StoryModePage: React.FC = () => {
   const startFightSequence = () => {
     phase2ShownRef.current = false;
     setPhase2Banner(false);
+    // Pause match launch while the interactive Level 1 How-to-Play guide is open
+    if (selectedLevelNum === 1 && useOnboardingStore.getState().step === 'in_game_guide') {
+      setIntroSplash(false);
+      arenaRef.current?.resetBattle();
+      return;
+    }
     setIntroSplash(true);
     soundEngine.playCountdown(false);
     if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
@@ -1319,48 +1339,89 @@ export const StoryModePage: React.FC = () => {
           />
         </div>
 
-        {/* Bottom Controls Hint */}
-        <ArenaControlsHint className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20" />
-
-        {/* Bottom Cooldown Bar */}
-        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-3 pointer-events-none">
-          <CombatLogFeed logs={combatLogs} maxItems={3} className="hidden md:flex max-w-sm" />
-          <div className="pointer-events-auto flex items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  onClick={() => arenaRef.current?.triggerPlayerStrike()}
-                  className="relative overflow-hidden h-9 px-3.5 rounded-full border border-white/25 bg-zinc-950/85 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:border-white transition-colors"
-                >
-                  <span
-                    className="absolute inset-y-0 left-0 bg-white/20 transition-all duration-100"
-                    style={{ width: `${strikeReadyPct}%` }}
-                  />
-                  <Swords className="h-3.5 w-3.5 relative z-10" />
-                  <span className="relative z-10">
-                    {activeLoadout.primary.label}
-                    {hud.playerStrikeCooldownSec > 0.05 ? ` (${hud.playerStrikeCooldownSec.toFixed(1)}s)` : ''}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => arenaRef.current?.triggerPlayerAbility()}
-                  className="relative overflow-hidden h-9 px-3.5 rounded-full border border-white/25 bg-zinc-950/85 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:border-white transition-colors"
-                >
-                  <span
-                    className="absolute inset-y-0 left-0 bg-zinc-400/25 transition-all duration-100"
-                    style={{ width: `${abilityReadyPct}%` }}
-                  />
-                  <Zap className="h-3.5 w-3.5 relative z-10" />
-                  <span className="relative z-10">
-                    {activeAbility.label}
-                    {hud.playerAbilityCooldownSec > 0.05 ? ` (${hud.playerAbilityCooldownSec.toFixed(1)}s)` : ''}
-                  </span>
-                </button>
-            <Button variant="secondary" size="sm" onClick={handleRetry}>
-              <RotateCcw className="h-3.5 w-3.5 mr-1" /> Restart
-            </Button>
+        {/* Single Clean Bottom Bar: Controls Hint (left/center) + Unified Action Dock (right) */}
+        <div className="pointer-events-none absolute bottom-3 left-4 right-4 z-20 flex items-center justify-between gap-3">
+          <div data-tour="story-controls" className="shrink-0">
+            <ArenaControlsHint />
+          </div>
+          <div className="pointer-events-auto ml-auto flex items-center gap-1 p-1 rounded-full bg-zinc-950/75 backdrop-blur-md border border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.4)] shrink-0">
+            <button
+              type="button"
+              data-tour="story-fire"
+              onClick={() => arenaRef.current?.triggerPlayerStrike()}
+              className="relative overflow-hidden h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span
+                className="absolute inset-y-0 left-0 bg-rose-500/25 transition-all duration-100"
+                style={{ width: `${strikeReadyPct}%` }}
+              />
+              <Swords className="h-3 w-3 relative z-10 text-rose-300" />
+              <span className="relative z-10 whitespace-nowrap">
+                {activeLoadout.primary.label}
+                {hud.playerStrikeCooldownSec > 0.05 ? ` ${hud.playerStrikeCooldownSec.toFixed(1)}s` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-tour="story-ability"
+              onClick={() => arenaRef.current?.triggerPlayerAbility()}
+              className="relative overflow-hidden h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span
+                className="absolute inset-y-0 left-0 bg-sky-500/25 transition-all duration-100"
+                style={{ width: `${abilityReadyPct}%` }}
+              />
+              <Zap className="h-3 w-3 relative z-10 text-sky-300" />
+              <span className="relative z-10 whitespace-nowrap">
+                {activeAbility.label}
+                {hud.playerAbilityCooldownSec > 0.05 ? ` ${hud.playerAbilityCooldownSec.toFixed(1)}s` : ''}
+              </span>
+            </button>
+            <span className="h-4 w-px bg-white/10 mx-0.5" aria-hidden />
+            {isAdmin && selectedLevel.level === 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
+                  setIntroSplash(false);
+                  arenaRef.current?.resetBattle();
+                  setGuideDemoOpen(true);
+                }}
+                className="h-8 px-2.5 rounded-full hover:bg-sky-500/20 text-sky-300 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                title="Admin: preview Level 1 How to Play guide"
+              >
+                <span>Guide</span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-tour="story-restart"
+              onClick={handleRetry}
+              className="h-8 px-2.5 rounded-full hover:bg-white/[0.1] text-zinc-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+              title="Restart match"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span className="hidden sm:inline">Restart</span>
+            </button>
           </div>
         </div>
+
+        {/* Interactive Level 1 How-to-Play Guide (First-time Tour & Admin Guide Demo) */}
+        <InGameGuideOverlay
+          open={selectedLevel.level === 1 && (guideDemoOpen || onboardingStep === 'in_game_guide')}
+          onFinish={() => {
+            const wasTour = useOnboardingStore.getState().step === 'in_game_guide';
+            setGuideDemoOpen(false);
+            if (wasTour) useOnboardingStore.getState().completeTour();
+            startFightSequence();
+          }}
+          onSkip={() => {
+            const wasTour = useOnboardingStore.getState().step === 'in_game_guide';
+            setGuideDemoOpen(false);
+            if (wasTour) useOnboardingStore.getState().completeTour();
+            startFightSequence();
+          }}
+        />
 
         {/* Outcome Modal — Minimal Animated Results Card */}
         <ModalShell open={Boolean(outcome)} maxWidth="max-w-sm">
@@ -1959,7 +2020,10 @@ export const StoryModePage: React.FC = () => {
                         onClick={() => {
                           const onboarding = useOnboardingStore.getState();
                           if (onboarding.step === 'start_fight') {
-                            onboarding.completeTour();
+                            setSelectedLevelNum(1);
+                            onboarding.advanceTo('in_game_guide', 'start_fight');
+                            handleLaunchLevel(1);
+                            return;
                           }
                           handleLaunchLevel(selectedLevel.level);
                         }}
