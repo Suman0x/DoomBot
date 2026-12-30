@@ -288,6 +288,13 @@ interface SimBot {
   phaseTwoTriggered: boolean;
   telegraphSec: number;
   debrisStage: number;
+  airY: number;
+  airVy: number;
+  flipSpinSec: number;
+  flippedSec: number;
+  meteorSlamPending: boolean;
+  overloadChargeSec: number;
+  cycloneSec: number;
   brownout: boolean;
   boosting: boolean;
   lastThrottle: number;
@@ -1062,6 +1069,230 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
       const mpHpBars = new Map<string, WorldHpBarHandle>();
 
       const laserBolts: LaserBolt3D[] = [];
+      const createHexShieldTexture = (): THREE.CanvasTexture => {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d')!;
+        ctx.clearRect(0, 0, size, size);
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.92)';
+        ctx.lineWidth = 2.2;
+        const r = 18;
+        const dx = r * 1.5;
+        const dy = r * Math.sqrt(3);
+        for (let row = -1; row < size / dy + 2; row++) {
+          for (let col = -1; col < size / dx + 2; col++) {
+            const cx = col * dx;
+            const cy = row * dy + (col % 2 === 0 ? 0 : dy / 2);
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+              const a = (Math.PI / 3) * i;
+              const px = cx + r * Math.cos(a);
+              const py = cy + r * Math.sin(a);
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(3, 2);
+        return tex;
+      };
+      const hexShieldTex = createHexShieldTexture();
+      const defenseWraps: {
+        bot: SimBot;
+        life: number;
+        maxLife: number;
+        group: THREE.Group;
+        shell: THREE.Mesh;
+        ring: THREE.Mesh;
+      }[] = [];
+      const spawnLiveDefenseWrap = (bot: SimBot, duration = 0.85) => {
+        const group = new THREE.Group();
+        const shell = new THREE.Mesh(
+          new THREE.SphereGeometry(1.18, 28, 20),
+          new THREE.MeshBasicMaterial({
+            map: hexShieldTex,
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(1.2, 0.026, 8, 48),
+          new THREE.MeshBasicMaterial({
+            color: 0xe0f2fe,
+            transparent: true,
+            opacity: 0.82,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = Math.PI / 2;
+        group.add(shell, ring);
+        group.position.set(toWorldX(bot.x), bot.airY + 0.52, toWorldZ(bot.y));
+        scene.add(group);
+        defenseWraps.push({ bot, life: duration, maxLife: duration, group, shell, ring });
+      };
+      const firePools: {
+        x: number;
+        y: number;
+        r: number;
+        life: number;
+        maxLife: number;
+        owner: 'p1' | 'p2';
+        mesh: THREE.Mesh;
+        ring: THREE.Mesh;
+        emberTimer: number;
+      }[] = [];
+      const vortexFields: {
+        x: number;
+        y: number;
+        r: number;
+        life: number;
+        maxLife: number;
+        owner: 'p1' | 'p2';
+        group: THREE.Group;
+        outerRing: THREE.Mesh;
+        core: THREE.Mesh;
+      }[] = [];
+      const spawnFirePool = (x: number, y: number, r: number, life: number, owner: 'p1' | 'p2') => {
+        const wr = r * ARENA_SCALE;
+        const mesh = new THREE.Mesh(
+          new THREE.CircleGeometry(wr, 22),
+          new THREE.MeshBasicMaterial({
+            color: 0xf97316,
+            transparent: true,
+            opacity: 0.42,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(toWorldX(x), 0.045, toWorldZ(y));
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(wr * 0.78, wr, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0xfef08a,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(toWorldX(x), 0.055, toWorldZ(y));
+        scene.add(mesh, ring);
+        firePools.push({ x, y, r, life, maxLife: life, owner, mesh, ring, emberTimer: 0 });
+      };
+      const spawnVortexField = (x: number, y: number, r: number, life: number, owner: 'p1' | 'p2') => {
+        const wr = r * ARENA_SCALE;
+        const group = new THREE.Group();
+        group.position.set(toWorldX(x), 0.1, toWorldZ(y));
+        const outerRing = new THREE.Mesh(
+          new THREE.RingGeometry(wr * 0.55, wr * 0.92, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0x8b5cf6,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.55,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        outerRing.rotation.x = -Math.PI / 2;
+        const core = new THREE.Mesh(
+          new THREE.TorusGeometry(0.65, 0.14, 10, 28),
+          new THREE.MeshBasicMaterial({
+            color: 0xc4b5fd,
+            transparent: true,
+            opacity: 0.85,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        core.rotation.x = Math.PI / 2;
+        group.add(outerRing, core);
+        scene.add(group);
+        vortexFields.push({ x, y, r, life, maxLife: life, owner, group, outerRing, core });
+      };
+      const clearAbilityHazards = () => {
+        while (firePools.length) {
+          const fp = firePools.pop()!;
+          scene.remove(fp.mesh, fp.ring);
+          fp.mesh.geometry.dispose();
+          (fp.mesh.material as THREE.Material).dispose();
+          fp.ring.geometry.dispose();
+          (fp.ring.material as THREE.Material).dispose();
+        }
+        while (vortexFields.length) {
+          const vf = vortexFields.pop()!;
+          scene.remove(vf.group);
+          disposeObject(vf.group);
+        }
+        while (oilSlicks.length) {
+          const ol = oilSlicks.pop()!;
+          scene.remove(ol.mesh, ol.ring);
+          ol.mesh.geometry.dispose();
+          (ol.mesh.material as THREE.Material).dispose();
+          ol.ring.geometry.dispose();
+          (ol.ring.material as THREE.Material).dispose();
+        }
+        while (defenseWraps.length) {
+          const dw = defenseWraps.pop()!;
+          scene.remove(dw.group);
+          disposeObject(dw.group);
+        }
+      };
+      const oilSlicks: {
+        x: number;
+        y: number;
+        r: number;
+        life: number;
+        maxLife: number;
+        owner: 'p1' | 'p2';
+        mesh: THREE.Mesh;
+        ring: THREE.Mesh;
+      }[] = [];
+      const spawnOilSlick = (x: number, y: number, r: number, life: number, owner: 'p1' | 'p2') => {
+        const wr = r * ARENA_SCALE;
+        const mesh = new THREE.Mesh(
+          new THREE.CircleGeometry(wr, 22),
+          new THREE.MeshBasicMaterial({
+            color: 0x090b10,
+            transparent: true,
+            opacity: 0.78,
+            depthWrite: false,
+          })
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(toWorldX(x), 0.038, toWorldZ(y));
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(wr * 0.84, wr, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.35,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(toWorldX(x), 0.042, toWorldZ(y));
+        scene.add(mesh, ring);
+        oilSlicks.push({ x, y, r, life, maxLife: life, owner, mesh, ring });
+      };
       let hitStopSec = 0;
       let koSlowMoTimer = 0;
       let koFocusBot: SimBot | null = null;
@@ -1143,6 +1374,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         phaseTwoTriggered: false,
         telegraphSec: 0,
         debrisStage: 0,
+        airY: 0,
+        airVy: 0,
+        flipSpinSec: 0,
+        flippedSec: 0,
+        meteorSlamPending: false,
+        overloadChargeSec: 0,
+        cycloneSec: 0,
         brownout: false,
         boosting: false,
         lastThrottle: 0,
@@ -1409,6 +1647,10 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         if (b.overchargeSec > 0) tags.push('OVERCHARGE');
         if (b.comboCount >= 3) tags.push(`MOMENTUM x${b.comboCount}`);
         if (b.abilityActiveSec > 0 && b.ability.type === 'kinetic_brace') tags.push('SHIELD');
+        if (b.flippedSec > 0) tags.push('FLIPPED');
+        if (b.airY > 0.25) tags.push('AIRBORNE');
+        if (b.overloadChargeSec > 0) tags.push('OVERLOAD');
+        if (b.cycloneSec > 0) tags.push('CYCLONE');
         if (b.frostSlowSec > 0) tags.push('FROST');
         if (b.burnSec > 0) tags.push('BURN');
         if (b.empSlowSec > 0) tags.push('EMP');
@@ -1546,6 +1788,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         if (sumoRingMesh) sumoRingMesh.scale.set(1, 1, 1);
         if (suddenDeathWall) (suddenDeathWall.material as THREE.MeshBasicMaterial).opacity = 0;
         if (flagMesh) flagMesh.position.set(0, 0.7, 0);
+        clearAbilityHazards();
 
         localEnvBarriers = getEnvBreakableBarriers(themeRef.current, mode, effectiveLayout).map((b) => ({
           id: b.id,
@@ -1608,6 +1851,13 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           b.phaseTwoTriggered = false;
           b.telegraphSec = 0;
           b.debrisStage = 0;
+          b.airY = 0;
+          b.airVy = 0;
+          b.flipSpinSec = 0;
+          b.flippedSec = 0;
+          b.meteorSlamPending = false;
+          b.overloadChargeSec = 0;
+          b.cycloneSec = 0;
           b.brownout = false;
           b.boosting = false;
           b.rig.root.visible = true;
@@ -1621,6 +1871,11 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
           b.rig.root.position.set(toWorldX(x), 0, toWorldZ(y));
           b.rig.root.rotation.y = arenaAngleToThreeY(angle);
+          b.rig.bodyTilt.rotation.set(0, 0, 0);
+          b.rig.bodyTilt.position.set(0, 0, 0);
+          b.rig.shieldBubble.scale.setScalar(1.0);
+          b.rig.shieldBubble.rotation.set(0, 0, 0);
+          b.rig.auraRing.scale.setScalar(1.0);
         });
 
         p1Interp = new SafeRobotInterpreter(playerProgramRef.current || fallbackProgram);
@@ -2202,20 +2457,238 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           actor.vx = Math.cos(rad) * 460 * actor.passives.boostSpeedMult;
           actor.vy = Math.sin(rad) * 460 * actor.passives.boostSpeedMult;
           actor.knockbackLockSec = 0.22;
-          vfx.spawnSparks(toWorldX(actor.x), 0.3, toWorldZ(actor.y), 0x38bdf8, 12);
+          actor.hitTiltX = -0.38;
+          vfx.spawnDashTrail(toWorldX(actor.x), toWorldZ(actor.y), actor.angle);
           vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'DASH!', '#38BDF8');
         } else if (actor.ability.type === 'emp_pulse') {
           soundEngine.playEmp();
-          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0xc084fc, 8.5 * actor.passives.empRadiusMult);
+          actor.hitTiltX = 0.22;
+          vfx.spawnEmpDome(toWorldX(actor.x), toWorldZ(actor.y), actor.passives.empRadiusMult);
           if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 210 * actor.passives.empRadiusMult) {
             target.empSlowSec = actor.ability.durationSec * actor.passives.empRadiusMult;
             target.energy = Math.max(0, target.energy - 18);
+            target.hitFlashSec = 0.22;
+            vfx.spawnSparks(toWorldX(target.x), 0.45, toWorldZ(target.y), 0xc084fc, 14);
             vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'EMP HIT!', '#C084FC');
           }
           vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'EMP PULSE', '#C084FC');
+        } else if (actor.ability.type === 'hydraulic_flipper') {
+          soundEngine.playFlipper();
+          const wx = toWorldX(actor.x);
+          const wz = toWorldZ(actor.y);
+          actor.pistonAnimSec = 0.26;
+          actor.hitTiltX = -0.58;
+          vfx.spawnFlipArc(wx, wz, 0xfbbf24);
+          vfx.spawnPopup(wx, wz, 'FLIPPER!', '#FBBF24');
+          const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+          if (dist <= 200) {
+            const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+            target.vx += Math.cos(ang) * 340;
+            target.vy += Math.sin(ang) * 340;
+            target.airVy = 11.8;
+            target.flipSpinSec = 0.85;
+            target.flippedSec = Math.max(0.55, 1.35 - target.stabilityStat * 0.006);
+            target.knockbackLockSec = 0.65;
+            target.hp = Math.max(0, target.hp - 12);
+            checkDebrisDrop(target);
+            if (isPlayer) telemetry.damageDealt += 12;
+            else telemetry.damageTaken += 12;
+            vfx.spawnFlipArc(toWorldX(target.x), toWorldZ(target.y), 0xf97316);
+            vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'FLIPPED!', '#FBBF24');
+          }
+        } else if (actor.ability.type === 'napalm_surge') {
+          soundEngine.playFlame();
+          actor.hitTiltX = 0.35;
+          const rad = (actor.angle * Math.PI) / 180;
+          const offsets = [0, -0.35, 0.35];
+          offsets.forEach((off, idx) => {
+            const ang = rad + off;
+            const dist = idx === 0 ? 185 : 145;
+            const px = Math.max(60, Math.min(ARENA_WIDTH - 60, actor.x + Math.cos(ang) * dist));
+            const py = Math.max(60, Math.min(ARENA_HEIGHT - 60, actor.y + Math.sin(ang) * dist));
+            spawnFirePool(px, py, 78, 4.4, isPlayer ? 'p1' : 'p2');
+            vfx.spawnFireBurst(toWorldX(px), toWorldZ(py), 1.9);
+          });
+          vfx.spawnFlameCone(actor.x, actor.y, actor.angle);
+          vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'NAPALM SURGE!', '#F97316');
+          // Immediate Thermal Detonate combo if enemy is already burning!
+          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 300) {
+            if (target.burnSec > 0) {
+              target.burnSec = 0;
+              target.hp = Math.max(0, target.hp - 22);
+              const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+              target.vx += Math.cos(ang) * 320;
+              target.vy += Math.sin(ang) * 320;
+              checkDebrisDrop(target);
+              if (isPlayer) telemetry.damageDealt += 22;
+              else telemetry.damageTaken += 22;
+              soundEngine.playExplosion();
+              vfx.spawnCraterImpact(toWorldX(target.x), toWorldZ(target.y), 0xf97316, 2.4);
+              vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'THERMAL DETONATE!', '#FEF08A');
+            } else {
+              target.burnSec = Math.max(target.burnSec, 4.0);
+              target.hp = Math.max(0, target.hp - 8);
+              if (isPlayer) telemetry.damageDealt += 8;
+              else telemetry.damageTaken += 8;
+            }
+          }
+        } else if (actor.ability.type === 'gravity_slam') {
+          soundEngine.playDash();
+          const rad = Math.atan2(target.y - actor.y, target.x - actor.x);
+          actor.angle = (rad * 180) / Math.PI;
+          actor.vx = Math.cos(rad) * 380;
+          actor.vy = Math.sin(rad) * 380;
+          actor.airVy = 13.5;
+          actor.meteorSlamPending = true;
+          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0xf59e0b, 4.8);
+          vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'METEOR SLAM!', '#F59E0B');
+        } else if (actor.ability.type === 'vortex_pull') {
+          soundEngine.playEmp();
+          const vx = (actor.x + target.x) * 0.5;
+          const vy = (actor.y + target.y) * 0.5;
+          spawnVortexField(vx, vy, 260, 3.2, isPlayer ? 'p1' : 'p2');
+          vfx.spawnShockwave(toWorldX(vx), toWorldZ(vy), 0x8b5cf6, 9.2);
+          vfx.spawnPopup(toWorldX(vx), toWorldZ(vy), 'SINGULARITY!', '#A78BFA');
+        } else if (actor.ability.type === 'overload_burst') {
+          soundEngine.playOvercharge();
+          actor.overloadChargeSec = 0.6;
+          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0x38bdf8, 5.2);
+          vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'CHARGING CORE...', '#38BDF8');
+        } else if (actor.ability.type === 'oil_slick') {
+          soundEngine.playFlipper();
+          const ox = target.x;
+          const oy = target.y;
+          spawnOilSlick(ox, oy, 115, 6.2, isPlayer ? 'p1' : 'p2');
+          vfx.spawnShockwave(toWorldX(ox), toWorldZ(oy), 0x38bdf8, 5.0);
+          vfx.spawnPopup(toWorldX(ox), toWorldZ(oy), 'OIL SLICK!', '#94A3B8');
+          if (target.burnSec > 0) {
+            spawnFirePool(ox, oy, 115, 4.5, isPlayer ? 'p1' : 'p2');
+            vfx.spawnFireBurst(toWorldX(ox), toWorldZ(oy), 2.5);
+            vfx.spawnPopup(toWorldX(ox), toWorldZ(oy), 'OIL IGNITED!', '#F97316');
+          }
+        } else if (actor.ability.type === 'frost_nova') {
+          soundEngine.playEmp();
+          actor.hitTiltX = 0.24;
+          const wx = toWorldX(actor.x);
+          const wz = toWorldZ(actor.y);
+          vfx.spawnFrostNova(wx, wz);
+          vfx.spawnPopup(wx, wz, 'ABSOLUTE ZERO!', '#7DD3FC');
+          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 265) {
+            target.frostSlowSec = 3.2;
+            target.hp = Math.max(0, target.hp - 15);
+            checkDebrisDrop(target);
+            if (isPlayer) telemetry.damageDealt += 15;
+            else telemetry.damageTaken += 15;
+            vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'FROZEN!', '#BAE6FD');
+          }
+        } else if (actor.ability.type === 'chain_lightning') {
+          soundEngine.playCrit();
+          const wx = toWorldX(target.x);
+          const wz = toWorldZ(target.y);
+          vfx.spawnSkyBolt(wx, wz);
+          target.energy = Math.max(0, target.energy - 30);
+          target.empSlowSec = Math.max(target.empSlowSec, 1.4);
+          target.hitFlashSec = 0.28;
+          target.hitTiltX = (Math.random() - 0.5) * 0.45;
+          target.hitTiltZ = (Math.random() - 0.5) * 0.45;
+          target.hp = Math.max(0, target.hp - 16);
+          checkDebrisDrop(target);
+          if (isPlayer) telemetry.damageDealt += 16;
+          else telemetry.damageTaken += 16;
+          vfx.spawnPopup(wx, wz, 'SKY BOLT!', '#67E8F9');
+        } else if (actor.ability.type === 'grapple_suplex') {
+          soundEngine.playFlipper();
+          const wx1 = toWorldX(actor.x);
+          const wz1 = toWorldZ(actor.y);
+          const wx2 = toWorldX(target.x);
+          const wz2 = toWorldZ(target.y);
+          vfx.spawnSuplexArc(wx1, wz1, wx2, wz2);
+          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 380) {
+            const rad = (actor.angle * Math.PI) / 180;
+            const landX = Math.max(60, Math.min(ARENA_WIDTH - 60, actor.x - Math.cos(rad) * 125));
+            const landY = Math.max(60, Math.min(ARENA_HEIGHT - 60, actor.y - Math.sin(rad) * 125));
+            target.vx = (landX - target.x) * 3.4;
+            target.vy = (landY - target.y) * 3.4;
+            target.airVy = 12.6;
+            target.flipSpinSec = 0.9;
+            target.flippedSec = 1.1;
+            target.knockbackLockSec = 0.7;
+            target.hp = Math.max(0, target.hp - 19);
+            checkDebrisDrop(target);
+            if (isPlayer) telemetry.damageDealt += 19;
+            else telemetry.damageTaken += 19;
+            vfx.spawnPopup(wx2, wz2, 'SUPLEXED!', '#34D399');
+          } else {
+            vfx.spawnPopup(wx1, wz1, 'HOOK MISS', '#94A3B8');
+          }
+        } else if (actor.ability.type === 'saw_cyclone') {
+          soundEngine.playDash();
+          actor.cycloneSec = 1.6;
+          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0xfbbf24, 6.2);
+          vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'SAW CYCLONE!', '#FBBF24');
+        } else if (actor.ability.type === 'plasma_barrage') {
+          soundEngine.playLaser();
+          actor.hitTiltX = 0.32;
+          const x1 = toWorldX(actor.x);
+          const z1 = toWorldZ(actor.y);
+          const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+          actor.angle = (ang * 180) / Math.PI;
+          vfx.spawnPlasmaBarrageFan(x1, z1, ang);
+          target.hp = Math.max(0, target.hp - 18);
+          target.hitFlashSec = 0.24;
+          checkDebrisDrop(target);
+          if (isPlayer) telemetry.damageDealt += 18;
+          else telemetry.damageTaken += 18;
+          vfx.spawnSparks(toWorldX(target.x), 0.45, toWorldZ(target.y), 0x38bdf8, 18);
+          vfx.spawnPopup(x1, z1, 'PLASMA BARRAGE!', '#38BDF8');
+        } else if (actor.ability.type === 'orbital_beam') {
+          soundEngine.playExplosion();
+          const tx = toWorldX(target.x);
+          const tz = toWorldZ(target.y);
+          vfx.spawnOrbitalBeam(tx, tz);
+          target.hp = Math.max(0, target.hp - 22);
+          target.airVy = 7.2;
+          target.flipSpinSec = 0.45;
+          target.knockbackLockSec = 0.55;
+          target.hitFlashSec = 0.32;
+          checkDebrisDrop(target);
+          if (isPlayer) telemetry.damageDealt += 22;
+          else telemetry.damageTaken += 22;
+          vfx.spawnPopup(tx, tz, 'ORBITAL LASER!', '#E879F9');
+        } else if (actor.ability.type === 'solar_flare') {
+          soundEngine.playOvercharge();
+          actor.energy = Math.min(100, actor.energy + 35);
+          actor.hp = Math.min(100, actor.hp + 12);
+          const wx = toWorldX(actor.x);
+          const wz = toWorldZ(actor.y);
+          vfx.spawnSolarFlare(wx, wz);
+          vfx.spawnPopup(wx, wz, 'SOLAR FLARE +12HP', '#FEF08A');
+          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 255) {
+            target.burnSec = Math.max(target.burnSec, 2.8);
+            target.hp = Math.max(0, target.hp - 10);
+            checkDebrisDrop(target);
+            if (isPlayer) telemetry.damageDealt += 10;
+            else telemetry.damageTaken += 10;
+            vfx.spawnPopup(toWorldX(target.x), toWorldZ(target.y), 'SCORCHED!', '#F59E0B');
+          }
+        } else if (actor.ability.type === 'aegis_fortress') {
+          soundEngine.playBrace();
+          actor.parryWindowSec = 1.6;
+          actor.hp = Math.min(100, actor.hp + 10);
+          const wx = toWorldX(actor.x);
+          const wz = toWorldZ(actor.y);
+          vfx.spawnAegisHalo(wx, wz);
+          vfx.spawnPopup(wx, wz, 'AEGIS FORTRESS +10HP', '#FBBF24');
+          if (Math.hypot(target.x - actor.x, target.y - actor.y) <= 220) {
+            const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+            target.vx += Math.cos(ang) * 380;
+            target.vy += Math.sin(ang) * 380;
+            target.knockbackLockSec = 0.45;
+          }
         } else {
           actor.parryWindowSec = 0.28;
           soundEngine.playBrace();
+          vfx.spawnShockwave(toWorldX(actor.x), toWorldZ(actor.y), 0xfbbf24, 4.4);
           vfx.spawnPopup(toWorldX(actor.x), toWorldZ(actor.y), 'PARRY / BRACE!', '#FBBF24');
         }
         logMsg(`${actor.name} activated ${actor.ability.label}!`);
@@ -2359,7 +2832,16 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         if (!pressedKeys.has(e.code)) {
           pressedKeys.add(e.code);
           if (!isMultiplayer && running && !finished && !concluding) {
-            if (e.code === 'Space') tryAbility(p1, p2, true);
+            if (e.code === 'KeyR') tryAbility(p1, p2, true);
+            if (e.code === 'Space') {
+              if (p1.parryWindowSec <= 0 && p1.energy >= 8) {
+                p1.energy = Math.max(0, p1.energy - 8);
+                p1.parryWindowSec = 0.85;
+                soundEngine.playBrace();
+                spawnLiveDefenseWrap(p1, 0.85);
+                vfx.spawnPopup(toWorldX(p1.x), toWorldZ(p1.y), 'SHIELD', '#38BDF8');
+              }
+            }
             if (e.code === 'KeyF' || e.code === 'KeyJ' || e.code === 'KeyK') {
               primaryFireBufferSec = 0.16;
               tryStrike(p1, p2, true);
@@ -2491,10 +2973,54 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             vfx.spawnShockwave(wx, wz, 0x38bdf8, 4.5);
             vfx.spawnPopup(wx, wz, ev.label || 'OVERCHARGE!', '#38BDF8');
           } else if (ev.type === 'ability') {
-            if (ev.abilityType === 'overdrive_dash') soundEngine.playDash();
-            else if (ev.abilityType === 'emp_pulse') {
+            if (ev.abilityType === 'overdrive_dash') {
+              soundEngine.playDash();
+              vfx.spawnDashTrail(wx, wz, ev.angle ?? 0);
+            } else if (ev.abilityType === 'emp_pulse') {
               soundEngine.playEmp();
-              vfx.spawnShockwave(wx, wz, 0xc084fc, 8.0);
+              vfx.spawnEmpDome(wx, wz, 1);
+            } else if (ev.abilityType === 'hydraulic_flipper') {
+              soundEngine.playFlipper();
+              vfx.spawnFlipArc(wx, wz, 0xfbbf24);
+            } else if (ev.abilityType === 'napalm_surge') {
+              soundEngine.playFlame();
+              vfx.spawnFireBurst(wx, wz, 2.1);
+            } else if (ev.abilityType === 'gravity_slam') {
+              soundEngine.playPulverizer();
+              vfx.spawnCraterImpact(wx, wz, 0xf59e0b, 2.6);
+            } else if (ev.abilityType === 'vortex_pull') {
+              soundEngine.playEmp();
+              vfx.spawnShockwave(wx, wz, 0x8b5cf6, 9.2);
+            } else if (ev.abilityType === 'overload_burst') {
+              soundEngine.playExplosion();
+              vfx.spawnOverloadBlast(wx, wz, 0x38bdf8);
+            } else if (ev.abilityType === 'oil_slick') {
+              soundEngine.playFlipper();
+              vfx.spawnShockwave(wx, wz, 0x38bdf8, 5.0);
+            } else if (ev.abilityType === 'frost_nova') {
+              soundEngine.playEmp();
+              vfx.spawnFrostNova(wx, wz);
+            } else if (ev.abilityType === 'chain_lightning') {
+              soundEngine.playCrit();
+              vfx.spawnSkyBolt(wx, wz);
+            } else if (ev.abilityType === 'grapple_suplex') {
+              soundEngine.playFlipper();
+              vfx.spawnFlipArc(wx, wz, 0x34d399);
+            } else if (ev.abilityType === 'saw_cyclone') {
+              soundEngine.playDash();
+              vfx.spawnShockwave(wx, wz, 0xfbbf24, 6.2);
+            } else if (ev.abilityType === 'plasma_barrage') {
+              soundEngine.playLaser();
+              vfx.spawnShockwave(wx, wz, 0x38bdf8, 5.4);
+            } else if (ev.abilityType === 'orbital_beam') {
+              soundEngine.playExplosion();
+              vfx.spawnOrbitalBeam(wx, wz);
+            } else if (ev.abilityType === 'solar_flare') {
+              soundEngine.playOvercharge();
+              vfx.spawnSolarFlare(wx, wz);
+            } else if (ev.abilityType === 'aegis_fortress') {
+              soundEngine.playBrace();
+              vfx.spawnAegisHalo(wx, wz);
             } else soundEngine.playBrace();
             vfx.spawnPopup(wx, wz, ev.label || 'ABILITY', '#38BDF8');
           } else if (ev.type === 'capture' || ev.type === 'drop') {
@@ -2571,21 +3097,52 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           hitFlashSec?: number;
           hitTiltX?: number;
           hitTiltZ?: number;
+          airY?: number;
+          flipSpinSec?: number;
+          flippedSec?: number;
+          meteorSlamPending?: boolean;
+          overloadCharging?: boolean;
+          cycloneActive?: boolean;
+          burnActive?: boolean;
+          frostSlowed?: boolean;
+          parryActive?: boolean;
         },
         dt: number
       ) => {
+        const nowMs = performance.now();
         rig.wheelMeshes.forEach((wm) => {
           wm.rotation.x -= bot.throttle * dt * 10;
         });
         rig.coolingFans.forEach((fan) => {
-          fan.rotation.y += dt * (bot.boosting || bot.overcharge ? 26 : 12);
+          fan.rotation.y += dt * (bot.boosting || bot.overcharge || bot.cycloneActive ? 30 : 12);
         });
-        if (bot.hitFlashSec && bot.hitFlashSec > 0) {
+        if (bot.overloadCharging) {
+          const pulse = 0.65 + Math.sin(nowMs * 0.045) * 0.35;
+          rig.hullMat.emissive.setHex(0x38bdf8);
+          rig.hullMat.emissiveIntensity = pulse;
+        } else if (bot.hitFlashSec && bot.hitFlashSec > 0) {
           rig.hullMat.emissive.setHex(0xffffff);
-          rig.hullMat.emissiveIntensity = 0.72;
+          rig.hullMat.emissiveIntensity = 0.78;
+        } else if (bot.frostSlowed) {
+          rig.hullMat.emissive.setHex(0x38bdf8);
+          rig.hullMat.emissiveIntensity = 0.34 + Math.sin(nowMs * 0.01) * 0.1;
+        } else if (bot.burnActive) {
+          rig.hullMat.emissive.setHex(0xf97316);
+          rig.hullMat.emissiveIntensity = 0.38 + Math.sin(nowMs * 0.025) * 0.16;
+        } else if (bot.cycloneActive) {
+          rig.hullMat.emissive.setHex(0xfbbf24);
+          rig.hullMat.emissiveIntensity = 0.42;
         } else {
           rig.hullMat.emissive.setHex(0x000000);
           rig.hullMat.emissiveIntensity = 0;
+        }
+        // Subtle electric/impact jitter while struck
+        if (bot.hitFlashSec && bot.hitFlashSec > 0.12) {
+          rig.bodyTilt.position.x = (Math.random() - 0.5) * 0.09;
+          rig.bodyTilt.position.z = (Math.random() - 0.5) * 0.09;
+        } else {
+          rig.bodyTilt.position.x = 0;
+          rig.bodyTilt.position.z = 0;
         }
         const charFrac = bot.hp < 45 ? ((45 - Math.max(0, bot.hp)) / 45) * 0.48 : 0;
         rig.hullMat.color.copy(rig.baseHullColor).lerp(charredColor, charFrac);
@@ -2602,10 +3159,27 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
         }
 
-        const targetPitch = -bot.throttle * 0.065 + (bot.hitTiltX ?? 0);
-        const targetRoll = -bot.turn * 0.08 + (bot.hitTiltZ ?? 0);
-        rig.bodyTilt.rotation.x = THREE.MathUtils.lerp(rig.bodyTilt.rotation.x, targetPitch, 10 * dt);
-        rig.bodyTilt.rotation.z = THREE.MathUtils.lerp(rig.bodyTilt.rotation.z, targetRoll, 10 * dt);
+        if (bot.cycloneActive) {
+          rig.bodyTilt.rotation.y += 28 * dt;
+        } else {
+          rig.bodyTilt.rotation.y = THREE.MathUtils.lerp(rig.bodyTilt.rotation.y, 0, 12 * dt);
+        }
+
+        if (bot.flipSpinSec && bot.flipSpinSec > 0) {
+          rig.bodyTilt.rotation.x += 15.5 * dt;
+          rig.bodyTilt.rotation.z = THREE.MathUtils.lerp(rig.bodyTilt.rotation.z, 0.35, 6 * dt);
+        } else if (bot.flippedSec && bot.flippedSec > 0) {
+          rig.bodyTilt.rotation.x = THREE.MathUtils.lerp(rig.bodyTilt.rotation.x, 0, 10 * dt);
+          rig.bodyTilt.rotation.z = THREE.MathUtils.lerp(rig.bodyTilt.rotation.z, Math.PI, 12 * dt);
+        } else if (bot.meteorSlamPending && (bot.airY ?? 0) > 0.2) {
+          rig.bodyTilt.rotation.x = THREE.MathUtils.lerp(rig.bodyTilt.rotation.x, -0.55, 8 * dt);
+          rig.bodyTilt.rotation.z = THREE.MathUtils.lerp(rig.bodyTilt.rotation.z, 0, 8 * dt);
+        } else {
+          const targetPitch = -bot.throttle * 0.065 + (bot.hitTiltX ?? 0);
+          const targetRoll = -bot.turn * 0.08 + (bot.hitTiltZ ?? 0);
+          rig.bodyTilt.rotation.x = THREE.MathUtils.lerp(rig.bodyTilt.rotation.x, targetPitch, 10 * dt);
+          rig.bodyTilt.rotation.z = THREE.MathUtils.lerp(rig.bodyTilt.rotation.z, targetRoll, 10 * dt);
+        }
 
         const fScale = bot.boosting ? 1.85 : Math.abs(bot.throttle) > 0.1 ? 0.95 : 0.25;
         rig.thrusterFlames.forEach((fl) => {
@@ -2615,26 +3189,85 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         });
 
         const sMat = rig.shieldBubble.material as THREE.MeshBasicMaterial;
-        if (bot.abilityActive && bot.abilityType === 'kinetic_brace') {
-          sMat.opacity = 0.42 + Math.sin(performance.now() * 0.012) * 0.12;
-          rig.shieldBubble.rotation.y += dt * 2.2;
+        if (bot.abilityActive && bot.abilityType === 'aegis_fortress') {
+          sMat.color.setHex(0xfbbf24);
+          sMat.opacity = 0.56 + Math.sin(nowMs * 0.016) * 0.14;
+          rig.shieldBubble.scale.setScalar(1.22 + Math.sin(nowMs * 0.012) * 0.06);
+          rig.shieldBubble.rotation.y += dt * 3.0;
+        } else if (bot.parryActive) {
+          sMat.opacity = 0;
+          rig.shieldBubble.scale.setScalar(1.0);
+        } else if (bot.abilityActive && bot.abilityType === 'kinetic_brace') {
+          sMat.color.setHex(0x38bdf8);
+          sMat.opacity = 0.46 + Math.sin(nowMs * 0.014) * 0.14;
+          rig.shieldBubble.scale.setScalar(1.0 + Math.sin(nowMs * 0.01) * 0.04);
+          rig.shieldBubble.rotation.y += dt * 2.4;
+        } else if (bot.frostSlowed) {
+          sMat.color.setHex(0xbae6fd);
+          sMat.opacity = 0.28 + Math.sin(nowMs * 0.008) * 0.06;
+          rig.shieldBubble.scale.setScalar(0.96);
+          rig.shieldBubble.rotation.y += dt * 0.4;
         } else {
           sMat.opacity = 0;
+          rig.shieldBubble.scale.setScalar(1.0);
+          rig.shieldBubble.rotation.x = 0;
         }
 
         const aMat = rig.auraRing.material as THREE.MeshBasicMaterial;
-        if (bot.empSlowed) {
+        let auraScale = 1.0;
+        if (bot.overloadCharging) {
+          aMat.color.setHex(Math.sin(nowMs * 0.05) > 0 ? 0x38bdf8 : 0xffffff);
+          aMat.opacity = 0.95;
+          auraScale = 1.25 + Math.abs(Math.sin(nowMs * 0.035)) * 1.15;
+        } else if (bot.cycloneActive) {
+          aMat.color.setHex(0xfbbf24);
+          aMat.opacity = 0.92;
+          auraScale = 1.6 + Math.sin(nowMs * 0.04) * 0.22;
+        } else if (bot.burnActive) {
+          aMat.color.setHex(0xf97316);
+          aMat.opacity = 0.72 + Math.sin(nowMs * 0.024) * 0.18;
+          auraScale = 1.08 + Math.sin(nowMs * 0.018) * 0.08;
+        } else if (bot.frostSlowed) {
+          aMat.color.setHex(0x7dd3fc);
+          aMat.opacity = 0.76;
+          auraScale = 1.06;
+        } else if (bot.parryActive) {
+          aMat.color.setHex(0x38bdf8);
+          aMat.opacity = 0.92;
+          auraScale = 1.24 + Math.sin(nowMs * 0.028) * 0.1;
+        } else if (bot.empSlowed) {
           aMat.color.setHex(0xc084fc);
-          aMat.opacity = 0.75;
+          aMat.opacity = 0.78 + Math.sin(nowMs * 0.03) * 0.15;
         } else if (bot.brownout) {
           aMat.color.setHex(0xf59e0b);
           aMat.opacity = 0.65;
         } else if (bot.abilityActive) {
-          aMat.color.setHex(0x38bdf8);
-          aMat.opacity = 0.85;
+          const abilityColors: Record<string, number> = {
+            overdrive_dash: 0x38bdf8,
+            emp_pulse: 0xc084fc,
+            kinetic_brace: 0xfbbf24,
+            hydraulic_flipper: 0xfbbf24,
+            napalm_surge: 0xf97316,
+            gravity_slam: 0xf59e0b,
+            vortex_pull: 0x8b5cf6,
+            overload_burst: 0x38bdf8,
+            oil_slick: 0x94a3b8,
+            frost_nova: 0x7dd3fc,
+            chain_lightning: 0x22d3ee,
+            grapple_suplex: 0x34d399,
+            saw_cyclone: 0xfbbf24,
+            plasma_barrage: 0x38bdf8,
+            orbital_beam: 0xe879f9,
+            solar_flare: 0xfef08a,
+            aegis_fortress: 0xfbbf24,
+          };
+          aMat.color.setHex(abilityColors[bot.abilityType] ?? 0x38bdf8);
+          aMat.opacity = 0.88;
+          auraScale = 1.18 + Math.sin(nowMs * 0.022) * 0.12;
         } else {
           aMat.opacity = 0;
         }
+        rig.auraRing.scale.setScalar(auraScale);
       };
 
       const stepLocalFixed = (dt: number) => {
@@ -2895,6 +3528,243 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
             const burnDmg = 3.2 * dt;
             bot.hp = Math.max(0, bot.hp - burnDmg);
             if (i === 1) telemetry.damageDealt += burnDmg * 0.5;
+          }
+          // Vertical air / flip / Meteor Slam physics
+          if (bot.flipSpinSec > 0) bot.flipSpinSec = Math.max(0, bot.flipSpinSec - dt);
+          if (bot.flippedSec > 0 && bot.airY <= 0.01) {
+            bot.flippedSec = Math.max(0, bot.flippedSec - dt);
+            bot.vx *= 0.88;
+            bot.vy *= 0.88;
+          }
+          if (bot.airY > 0 || bot.airVy > 0) {
+            bot.airVy -= 28 * dt;
+            bot.airY += bot.airVy * dt;
+            if (bot.airY <= 0) {
+              bot.airY = 0;
+              bot.airVy = 0;
+              const wx = toWorldX(bot.x);
+              const wz = toWorldZ(bot.y);
+              if (bot.meteorSlamPending) {
+                bot.meteorSlamPending = false;
+                const foe = i === 0 ? p2 : p1;
+                soundEngine.playPulverizer();
+                vfx.spawnCraterImpact(wx, wz, 0xf59e0b, 2.8);
+                vfx.spawnPopup(wx, wz, 'CRATER SLAM!', '#F59E0B');
+                const d = Math.hypot(foe.x - bot.x, foe.y - bot.y);
+                if (d <= 245) {
+                  const ang = Math.atan2(foe.y - bot.y, foe.x - bot.x);
+                  foe.vx += Math.cos(ang) * 360;
+                  foe.vy += Math.sin(ang) * 360;
+                  foe.airVy = 8.4;
+                  foe.flipSpinSec = 0.5;
+                  foe.knockbackLockSec = 0.55;
+                  foe.hp = Math.max(0, foe.hp - 18);
+                  checkDebrisDrop(foe);
+                  if (i === 0) telemetry.damageDealt += 18;
+                  else telemetry.damageTaken += 18;
+                }
+              } else {
+                bot.hp = Math.max(0, bot.hp - 5);
+                soundEngine.playCollision();
+                vfx.spawnShockwave(wx, wz, 0xfbbf24, 5.2);
+                vfx.shakeIntensity = Math.max(vfx.shakeIntensity, 0.35);
+              }
+            }
+          }
+          if (bot.cycloneSec > 0) {
+            bot.cycloneSec = Math.max(0, bot.cycloneSec - dt);
+            const foe = i === 0 ? p2 : p1;
+            const myOwner = i === 0 ? 'p1' : 'p2';
+            // Deflect incoming projectiles around the spinning razor tornado!
+            for (let bi = laserBolts.length - 1; bi >= 0; bi--) {
+              const bl = laserBolts[bi];
+              if (bl.owner !== myOwner && Math.hypot(bl.x - bot.x, bl.y - bot.y) <= 105) {
+                bl.owner = myOwner;
+                bl.vx = -bl.vx * 1.15;
+                bl.vy = -bl.vy * 1.15;
+                vfx.spawnSparks(toWorldX(bl.x), 0.45, toWorldZ(bl.y), 0xfbbf24, 6);
+              }
+            }
+            if (Math.random() < 0.35) {
+              vfx.spawnSparks(toWorldX(bot.x), 0.35, toWorldZ(bot.y), 0xfbbf24, 3);
+              vfx.spawnCycloneBlades(toWorldX(bot.x), toWorldZ(bot.y));
+            }
+            if (Math.hypot(foe.x - bot.x, foe.y - bot.y) <= 165) {
+              const shred = 15 * dt;
+              foe.hp = Math.max(0, foe.hp - shred);
+              const ang = Math.atan2(foe.y - bot.y, foe.x - bot.x);
+              foe.vx += Math.cos(ang) * 95 * dt;
+              foe.vy += Math.sin(ang) * 95 * dt;
+              if (i === 0) telemetry.damageDealt += shred;
+              else telemetry.damageTaken += shred;
+            }
+          }
+          // Core Overload charge & detonation
+          if (bot.overloadChargeSec > 0) {
+            bot.overloadChargeSec = Math.max(0, bot.overloadChargeSec - dt);
+            if (Math.random() < 0.45) {
+              vfx.spawnSparks(toWorldX(bot.x), 0.55, toWorldZ(bot.y), 0x38bdf8, 4);
+            }
+            if (bot.overloadChargeSec <= 0) {
+              const foe = i === 0 ? p2 : p1;
+              const lowHpBonus = bot.hp < 35 ? 1.55 : 1.0;
+              const wx = toWorldX(bot.x);
+              const wz = toWorldZ(bot.y);
+              soundEngine.playExplosion();
+              vfx.spawnOverloadBlast(wx, wz, lowHpBonus > 1 ? 0xf97316 : 0x38bdf8);
+              vfx.spawnPopup(wx, wz, lowHpBonus > 1 ? 'OVERDRIVE DETONATE!' : 'CORE OVERLOAD!', '#38BDF8');
+              // Vaporize enemy projectiles within blast radius
+              for (let bi = laserBolts.length - 1; bi >= 0; bi--) {
+                const bl = laserBolts[bi];
+                if (bl.owner !== (i === 0 ? 'p1' : 'p2') && Math.hypot(bl.x - bot.x, bl.y - bot.y) <= 280) {
+                  scene.remove(bl.mesh);
+                  laserBolts.splice(bi, 1);
+                }
+              }
+              const d = Math.hypot(foe.x - bot.x, foe.y - bot.y);
+              if (d <= 280) {
+                const ang = Math.atan2(foe.y - bot.y, foe.x - bot.x);
+                const dmg = Math.round(20 * lowHpBonus);
+                foe.vx += Math.cos(ang) * 440;
+                foe.vy += Math.sin(ang) * 440;
+                foe.airVy = 6.5;
+                foe.flipSpinSec = 0.4;
+                foe.knockbackLockSec = 0.55;
+                foe.hp = Math.max(0, foe.hp - dmg);
+                checkDebrisDrop(foe);
+                if (i === 0) telemetry.damageDealt += dmg;
+                else telemetry.damageTaken += dmg;
+              }
+            }
+          }
+        }
+
+        // Tick persistent Napalm fire pools
+        for (let fi = firePools.length - 1; fi >= 0; fi--) {
+          const fp = firePools[fi];
+          fp.life -= dt;
+          fp.emberTimer -= dt;
+          const frac = Math.max(0, fp.life / fp.maxLife);
+          (fp.mesh.material as THREE.MeshBasicMaterial).opacity = 0.42 * frac;
+          (fp.ring.material as THREE.MeshBasicMaterial).opacity = 0.78 * frac * (0.8 + 0.2 * Math.sin(elapsedSec * 14));
+          if (fp.emberTimer <= 0) {
+            fp.emberTimer = 0.22;
+            vfx.spawnSparks(toWorldX(fp.x) + (Math.random() - 0.5) * 1.4, 0.12, toWorldZ(fp.y) + (Math.random() - 0.5) * 1.4, 0xf97316, 2);
+          }
+          const victim = fp.owner === 'p1' ? p2 : p1;
+          if (Math.hypot(victim.x - fp.x, victim.y - fp.y) <= fp.r + 22) {
+            victim.burnSec = Math.max(victim.burnSec, 1.8);
+            const dot = 9.5 * dt;
+            victim.hp = Math.max(0, victim.hp - dot);
+            victim.energy = Math.max(0, victim.energy - 5 * dt);
+            if (fp.owner === 'p1') telemetry.damageDealt += dot;
+            else telemetry.damageTaken += dot;
+          }
+          if (fp.life <= 0) {
+            scene.remove(fp.mesh, fp.ring);
+            fp.mesh.geometry.dispose();
+            (fp.mesh.material as THREE.Material).dispose();
+            fp.ring.geometry.dispose();
+            (fp.ring.material as THREE.Material).dispose();
+            firePools.splice(fi, 1);
+          }
+        }
+
+        // Tick persistent Singularity Vortex fields
+        for (let vi = vortexFields.length - 1; vi >= 0; vi--) {
+          const vf = vortexFields[vi];
+          vf.life -= dt;
+          const frac = Math.max(0, vf.life / vf.maxLife);
+          vf.outerRing.rotation.z += dt * 5.2;
+          vf.core.rotation.z -= dt * 8.5;
+          vf.core.scale.setScalar(0.85 + 0.2 * Math.sin(elapsedSec * 10));
+          (vf.outerRing.material as THREE.MeshBasicMaterial).opacity = 0.55 * frac;
+          (vf.core.material as THREE.MeshBasicMaterial).opacity = 0.85 * frac;
+          const victim = vf.owner === 'p1' ? p2 : p1;
+          const dx = vf.x - victim.x;
+          const dy = vf.y - victim.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < vf.r && dist > 6) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const pull = (1 - dist / vf.r) * 340 * dt;
+            victim.vx += (nx * pull - ny * pull * 0.45);
+            victim.vy += (ny * pull + nx * pull * 0.45);
+            victim.energy = Math.max(0, victim.energy - 6.5 * dt);
+            if (dist < 62) {
+              const dmg = 8 * dt;
+              victim.hp = Math.max(0, victim.hp - dmg);
+              if (vf.owner === 'p1') telemetry.damageDealt += dmg;
+              else telemetry.damageTaken += dmg;
+            }
+          }
+          if (vf.life <= 0) {
+            vfx.spawnShockwave(toWorldX(vf.x), toWorldZ(vf.y), 0xa78bfa, 6.2);
+            scene.remove(vf.group);
+            disposeObject(vf.group);
+            vortexFields.splice(vi, 1);
+          }
+        }
+
+        // Tick persistent Oil Slicks (low-grip spin-out + chain-ignite on fire!)
+        for (let oi = oilSlicks.length - 1; oi >= 0; oi--) {
+          const ol = oilSlicks[oi];
+          ol.life -= dt;
+          const frac = Math.max(0, ol.life / ol.maxLife);
+          (ol.mesh.material as THREE.MeshBasicMaterial).opacity = 0.78 * frac;
+          (ol.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 * frac;
+          const victim = ol.owner === 'p1' ? p2 : p1;
+          const inOil = Math.hypot(victim.x - ol.x, victim.y - ol.y) <= ol.r + 22;
+          if (inOil) {
+            victim.angularVel += (Math.sin(elapsedSec * 9) > 0 ? 1 : -1) * 280 * dt;
+            victim.vx *= 1.015;
+            victim.vy *= 1.015;
+          }
+          // Chain-ignite if victim is burning OR any fire pool overlaps!
+          const touchedFire =
+            (inOil && victim.burnSec > 0) ||
+            firePools.some((fp) => Math.hypot(fp.x - ol.x, fp.y - ol.y) <= fp.r + ol.r * 0.75);
+          if (touchedFire) {
+            spawnFirePool(ol.x, ol.y, ol.r, 4.5, ol.owner);
+            vfx.spawnFireBurst(toWorldX(ol.x), toWorldZ(ol.y), 2.5);
+            vfx.spawnPopup(toWorldX(ol.x), toWorldZ(ol.y), 'OIL IGNITED!', '#F97316');
+            soundEngine.playExplosion();
+            scene.remove(ol.mesh, ol.ring);
+            ol.mesh.geometry.dispose();
+            (ol.mesh.material as THREE.Material).dispose();
+            ol.ring.geometry.dispose();
+            (ol.ring.material as THREE.Material).dispose();
+            oilSlicks.splice(oi, 1);
+            continue;
+          }
+          if (ol.life <= 0) {
+            scene.remove(ol.mesh, ol.ring);
+            ol.mesh.geometry.dispose();
+            (ol.mesh.material as THREE.Material).dispose();
+            ol.ring.geometry.dispose();
+            (ol.ring.material as THREE.Material).dispose();
+            oilSlicks.splice(oi, 1);
+          }
+        }
+
+        // Tick sleek hexagonal kinetic Defense Shield
+        for (let di = defenseWraps.length - 1; di >= 0; di--) {
+          const dw = defenseWraps[di];
+          dw.life -= dt;
+          const progress = 1 - Math.max(0, dw.life / dw.maxLife);
+          const fade = progress < 0.12 ? progress / 0.12 : dw.life < 0.22 ? dw.life / 0.22 : 1;
+          const scale = progress < 0.14 ? 0.76 + (progress / 0.14) * 0.26 : 1.02;
+          dw.group.position.set(toWorldX(dw.bot.x), dw.bot.airY + 0.52, toWorldZ(dw.bot.y));
+          dw.group.scale.setScalar(scale);
+          dw.shell.rotation.y += dt * 0.65;
+          hexShieldTex.offset.y -= dt * 0.35;
+          dw.ring.position.y = Math.sin(progress * Math.PI) * 0.42 - 0.12;
+          (dw.shell.material as THREE.MeshBasicMaterial).opacity = 0.72 * fade;
+          (dw.ring.material as THREE.MeshBasicMaterial).opacity = 0.85 * fade;
+          if (dw.life <= 0) {
+            scene.remove(dw.group);
+            disposeObject(dw.group);
+            defenseWraps.splice(di, 1);
           }
         }
 
@@ -4515,7 +5385,7 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
           }
 
           [p1, p2].forEach((b) => {
-            b.rig.root.position.set(toWorldX(b.x), 0, toWorldZ(b.y));
+            b.rig.root.position.set(toWorldX(b.x), b.airY, toWorldZ(b.y));
             b.rig.root.rotation.y = arenaAngleToThreeY(b.angle);
             syncRigVisuals(
               b.rig,
@@ -4533,6 +5403,15 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
                 hitFlashSec: b.hitFlashSec,
                 hitTiltX: b.hitTiltX,
                 hitTiltZ: b.hitTiltZ,
+                airY: b.airY,
+                flipSpinSec: b.flipSpinSec,
+                flippedSec: b.flippedSec,
+                meteorSlamPending: b.meteorSlamPending,
+                overloadCharging: b.overloadChargeSec > 0,
+                cycloneActive: b.cycloneSec > 0,
+                burnActive: b.burnSec > 0,
+                frostSlowed: b.frostSlowSec > 0,
+                parryActive: b.parryWindowSec > 0,
               },
               dt
             );
@@ -4735,6 +5614,8 @@ export const ThreeBattleArena = forwardRef<ThreeBattleArenaHandle, ThreeBattleAr
         window.removeEventListener('blur', clearPressedKeys);
         document.removeEventListener('visibilitychange', onVisibilityChange);
         stadiumRef.current = null;
+        clearAbilityHazards();
+        hexShieldTex.dispose();
         stadium.dispose();
         vfx.dispose();
         p1HpBar.dispose();

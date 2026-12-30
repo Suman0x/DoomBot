@@ -1392,6 +1392,107 @@ export function triggerMpAbility(room: MpRoomState, userId: string): { ok: boole
     }
   } else if (actor.ability.type === 'kinetic_brace') {
     actor.parryWindowSec = 0.28;
+  } else if (actor.ability.type === 'hydraulic_flipper') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 185) {
+      const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+      target.vx += Math.cos(ang) * 320;
+      target.vy += Math.sin(ang) * 320;
+      target.angularVel += 680;
+      target.knockbackLockSec = 0.55;
+      target.hp = Math.max(0, target.hp - 14);
+    }
+  } else if (actor.ability.type === 'napalm_surge') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 290) {
+      target.hp = Math.max(0, target.hp - (target.burnSec > 0 ? 22 : 12));
+      target.burnSec = Math.max(target.burnSec, 4.0);
+    }
+  } else if (actor.ability.type === 'gravity_slam') {
+    const rad = (actor.angle * Math.PI) / 180;
+    actor.vx = Math.cos(rad) * 390;
+    actor.vy = Math.sin(rad) * 390;
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 240) {
+      target.hp = Math.max(0, target.hp - 18);
+      target.knockbackLockSec = 0.4;
+    }
+  } else if (actor.ability.type === 'vortex_pull') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 320) {
+      const ang = Math.atan2(actor.y - target.y, actor.x - target.x);
+      target.vx += Math.cos(ang) * 280;
+      target.vy += Math.sin(ang) * 280;
+      target.energy = Math.max(0, target.energy - 16);
+      target.hp = Math.max(0, target.hp - 8);
+    }
+  } else if (actor.ability.type === 'overload_burst') {
+    const lowHpBonus = actor.hp < 35 ? 1.55 : 1.0;
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 265) {
+      const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+      target.vx += Math.cos(ang) * 420;
+      target.vy += Math.sin(ang) * 420;
+      target.knockbackLockSec = 0.45;
+      target.hp = Math.max(0, target.hp - Math.round(18 * lowHpBonus));
+    }
+  } else if (actor.ability.type === 'oil_slick') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 260) {
+      target.angularVel += 420;
+      target.hp = Math.max(0, target.hp - (target.burnSec > 0 ? 18 : 6));
+      if (target.burnSec > 0) target.burnSec = 4.5;
+    }
+  } else if (actor.ability.type === 'frost_nova') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 250) {
+      target.frostSlowSec = 3.2;
+      target.hp = Math.max(0, target.hp - 15);
+    }
+  } else if (actor.ability.type === 'chain_lightning') {
+    target.energy = Math.max(0, target.energy - 30);
+    target.empSlowSec = Math.max(target.empSlowSec, 1.4);
+    target.hp = Math.max(0, target.hp - 16);
+  } else if (actor.ability.type === 'grapple_suplex') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 360) {
+      const rad = (actor.angle * Math.PI) / 180;
+      target.x = actor.x - Math.cos(rad) * 110;
+      target.y = actor.y - Math.sin(rad) * 110;
+      target.angularVel += 720;
+      target.knockbackLockSec = 0.65;
+      target.hp = Math.max(0, target.hp - 19);
+    }
+  } else if (actor.ability.type === 'saw_cyclone') {
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 190) {
+      target.hp = Math.max(0, target.hp - 16);
+      target.knockbackLockSec = 0.35;
+    }
+  } else if (actor.ability.type === 'plasma_barrage') {
+    target.hp = Math.max(0, target.hp - 18);
+    target.knockbackLockSec = 0.25;
+  } else if (actor.ability.type === 'orbital_beam') {
+    target.hp = Math.max(0, target.hp - 22);
+    target.knockbackLockSec = 0.45;
+  } else if (actor.ability.type === 'solar_flare') {
+    actor.energy = Math.min(100, actor.energy + 35);
+    actor.hp = Math.min(100, actor.hp + 12);
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 240) {
+      target.burnSec = Math.max(target.burnSec, 2.5);
+      target.hp = Math.max(0, target.hp - 10);
+    }
+  } else if (actor.ability.type === 'aegis_fortress') {
+    actor.parryWindowSec = 1.6;
+    actor.hp = Math.min(100, actor.hp + 10);
+    const dist = Math.hypot(target.x - actor.x, target.y - actor.y);
+    if (dist <= 210) {
+      const ang = Math.atan2(target.y - actor.y, target.x - actor.x);
+      target.vx += Math.cos(ang) * 360;
+      target.vy += Math.sin(ang) * 360;
+      target.knockbackLockSec = 0.4;
+    }
   }
 
   appendRoomLog(room, `${actor.username} activated ${actor.ability.label}!`);

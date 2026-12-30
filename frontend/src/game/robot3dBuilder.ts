@@ -1542,8 +1542,9 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_turbo_motor', slotId: 'slot_wl', x: -56, y: 12, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_turbo_motor', slotId: 'slot_wr', x: 56, y: 12, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_vulcan_gatling', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
-        { instanceId: 'b4', componentId: 'sensor_chronos_lidar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_arc_taser', slotId: 'slot_front', x: 0, y: -72, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_vulcan_gatling', slotId: 'slot_sl', x: -50, y: -24, rotation: 0 },
+        { instanceId: 'b5', componentId: 'sensor_chronos_lidar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#0F172A',
@@ -1562,8 +1563,8 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_warp_thrusters', slotId: 'slot_wl', x: -60, y: 10, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_warp_thrusters', slotId: 'slot_wr', x: 60, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_nova_lance', slotId: 'slot_front', x: 0, y: -76, rotation: 0 },
-        { instanceId: 'b4', componentId: 'add_gyro_fin', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_scatter_flak', slotId: 'slot_front', x: 0, y: -76, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_vulcan_gatling', slotId: 'slot_sr', x: 52, y: -22, rotation: 0 },
         { instanceId: 'b5', componentId: 'sensor_ultrasonic', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
       ],
       appearance: {
@@ -1583,9 +1584,10 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_quad_tracks', slotId: 'slot_wl', x: -66, y: 0, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_quad_tracks', slotId: 'slot_wr', x: 66, y: 0, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_piston_ram', slotId: 'slot_front', x: 0, y: -68, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_pneumatic_hammer', slotId: 'slot_front', x: 0, y: -68, rotation: 0 },
         { instanceId: 'b4', componentId: 'weapon_sonic_repulsor', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_reactive_thorns', slotId: 'slot_sl', x: -54, y: -32, rotation: 0 },
+        { instanceId: 'b6', componentId: 'add_aegis_core', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#27272A',
@@ -1605,8 +1607,9 @@ export function getBossVisualSpec(name: string): {
         { instanceId: 'b1', componentId: 'move_quantum_treads', slotId: 'slot_wl', x: -64, y: 6, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_quantum_treads', slotId: 'slot_wr', x: 64, y: 6, rotation: 0 },
         { instanceId: 'b3', componentId: 'weapon_flamethrower', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
-        { instanceId: 'b4', componentId: 'add_infinity_reactor', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
+        { instanceId: 'b4', componentId: 'add_armor_plate', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
         { instanceId: 'b5', componentId: 'weapon_scatter_flak', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b6', componentId: 'add_nitro_thruster', slotId: 'slot_sr', x: 54, y: 20, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#1C1917',
@@ -1625,9 +1628,10 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -58, y: 10, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 58, y: 10, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_nova_lance', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_cryo_beam', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
         { instanceId: 'b4', componentId: 'sensor_quantum_eye', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_cooling_fan', slotId: 'slot_rear', x: 0, y: 66, rotation: 0 },
+        { instanceId: 'b6', componentId: 'weapon_nova_lance', slotId: 'slot_sl', x: -52, y: -26, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#E2E8F0',
@@ -1646,9 +1650,9 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_gyro_spheres', slotId: 'slot_wl', x: -64, y: 2, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_gyro_spheres', slotId: 'slot_wr', x: 64, y: 2, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_singularity_cannon', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_arc_taser', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
         { instanceId: 'b4', componentId: 'sensor_chronos_lidar', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
-        { instanceId: 'b5', componentId: 'add_aegis_core', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
+        { instanceId: 'b5', componentId: 'add_supercap_bank', slotId: 'slot_rear', x: 0, y: 70, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#1E1B4B',
@@ -1667,8 +1671,8 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_maglev_skid', slotId: 'slot_wl', x: -66, y: 4, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_maglev_skid', slotId: 'slot_wr', x: 66, y: 4, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_pneumatic_hammer', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
-        { instanceId: 'b4', componentId: 'add_emp_coil', slotId: 'slot_top', x: 0, y: -8, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_singularity_cannon', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b4', componentId: 'weapon_pneumatic_hammer', slotId: 'slot_sr', x: 52, y: -22, rotation: 0 },
         { instanceId: 'b5', componentId: 'add_plasma_shield', slotId: 'slot_rear', x: 0, y: 72, rotation: 0 },
       ],
       appearance: {
@@ -1688,9 +1692,9 @@ export function getBossVisualSpec(name: string): {
       components: [
         { instanceId: 'b1', componentId: 'move_warp_thrusters', slotId: 'slot_wl', x: -64, y: 6, rotation: 0 },
         { instanceId: 'b2', componentId: 'move_warp_thrusters', slotId: 'slot_wr', x: 64, y: 6, rotation: 0 },
-        { instanceId: 'b3', componentId: 'weapon_singularity_cannon', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
+        { instanceId: 'b3', componentId: 'weapon_nova_lance', slotId: 'slot_front', x: 0, y: -74, rotation: 0 },
         { instanceId: 'b4', componentId: 'sensor_quantum_eye', slotId: 'slot_top', x: 0, y: -10, rotation: 0 },
-        { instanceId: 'b5', componentId: 'add_nano_repair', slotId: 'slot_rear', x: 0, y: 68, rotation: 0 },
+        { instanceId: 'b5', componentId: 'weapon_sonic_repulsor', slotId: 'slot_sr', x: 52, y: -24, rotation: 0 },
       ],
       appearance: {
         primaryColor: '#09090B',

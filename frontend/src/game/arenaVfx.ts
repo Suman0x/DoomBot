@@ -307,6 +307,563 @@ export class ArenaVfxManager {
     this.spawnSparks(x2, 0.42, z2, color, 8);
   }
 
+  public spawnFlipArc(wx: number, wz: number, color = 0xfbbf24): void {
+    // Angled golden hydraulic flipper ramp snapping upward from the floor
+    const ramp = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.14, 2.2),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    ramp.position.set(wx, 0.55, wz);
+    ramp.rotation.x = -0.78;
+    this.scene.add(ramp);
+    this.weaponBeams.push({
+      mesh: ramp,
+      life: 0.36,
+      maxLife: 0.36,
+      baseScaleX: 1,
+      baseScaleY: 1,
+      baseScaleZ: 1,
+      shrinkRadial: true,
+    });
+    // Rising hydraulic arc sparks
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const fin = new THREE.Mesh(
+        this.sharedSparkGeo,
+        this.getSparkMat(color)
+      );
+      fin.position.set(wx + Math.cos(a) * 0.65, 0.25, wz + Math.sin(a) * 0.65);
+      this.scene.add(fin);
+      this.sparks.push({
+        mesh: fin,
+        vx: Math.cos(a) * 1.4,
+        vy: 8.5 + Math.random() * 2.5,
+        vz: Math.sin(a) * 1.4,
+        life: 0.45,
+        maxLife: 0.45,
+        gravity: 14,
+      });
+    }
+    this.spawnShockwave(wx, wz, color, 4.8);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.38);
+  }
+
+  public spawnDashTrail(wx: number, wz: number, angleDeg: number): void {
+    const rad = (angleDeg * Math.PI) / 180;
+    const dx = Math.cos(rad);
+    const dz = Math.sin(rad);
+    for (let i = 0; i < 4; i++) {
+      const chev = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55 + i * 0.16, 0.06, 6, 3),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x38bdf8 : 0xe0f2fe,
+          transparent: true,
+          opacity: 0.9 - i * 0.15,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      chev.position.set(wx - dx * (i * 0.85), 0.48, wz - dz * (i * 0.85));
+      chev.rotation.y = arenaAngleToThreeY(angleDeg);
+      this.scene.add(chev);
+      this.weaponBeams.push({
+        mesh: chev,
+        life: 0.26 + i * 0.06,
+        maxLife: 0.26 + i * 0.06,
+        baseScaleX: 1,
+        baseScaleY: 1,
+        baseScaleZ: 1,
+        shrinkRadial: true,
+      });
+    }
+    this.spawnSparks(wx, 0.35, wz, 0x38bdf8, 12);
+  }
+
+  public spawnEmpDome(wx: number, wz: number, radiusScale = 1): void {
+    const dome = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(1.1, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0xc084fc,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    dome.position.set(wx, 0.45, wz);
+    this.scene.add(dome);
+    this.muzzleFlashes.push({ mesh: dome, life: 0.45, maxLife: 0.45, grow: 5.5 * radiusScale });
+    const tiltRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2.2 * radiusScale, 0.07, 8, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xe879f9,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    tiltRing.position.set(wx, 0.6, wz);
+    tiltRing.rotation.x = Math.PI * 0.38;
+    tiltRing.rotation.z = 0.4;
+    this.scene.add(tiltRing);
+    this.weaponBeams.push({
+      mesh: tiltRing,
+      life: 0.42,
+      maxLife: 0.42,
+      baseScaleX: 1,
+      baseScaleY: 1,
+      baseScaleZ: 1,
+      shrinkRadial: true,
+    });
+    this.spawnSparks(wx, 0.55, wz, 0xc084fc, 16);
+  }
+
+  public spawnAegisHalo(wx: number, wz: number): void {
+    // Tall rotating golden cathedral ring + rising emerald/gold healing motes
+    for (let i = 0; i < 2; i++) {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(1.65 + i * 0.45, 0.09, 8, 28),
+        new THREE.MeshBasicMaterial({
+          color: i === 0 ? 0xfbbf24 : 0xfef08a,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      halo.position.set(wx, 0.9 + i * 0.55, wz);
+      halo.rotation.x = Math.PI / 2;
+      this.scene.add(halo);
+      this.weaponBeams.push({
+        mesh: halo,
+        life: 0.72,
+        maxLife: 0.72,
+        baseScaleX: 1,
+        baseScaleY: 1,
+        baseScaleZ: 1,
+        shrinkRadial: true,
+      });
+    }
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.5 + Math.random() * 1.4;
+      const m = new THREE.Mesh(this.sharedSparkGeo, this.getSparkMat(i % 2 === 0 ? 0xfef08a : 0x4ade80));
+      m.position.set(wx + Math.cos(a) * r, 0.2, wz + Math.sin(a) * r);
+      this.scene.add(m);
+      this.sparks.push({
+        mesh: m,
+        vx: 0,
+        vy: 3.4 + Math.random() * 2.5,
+        vz: 0,
+        life: 0.85,
+        maxLife: 0.85,
+        gravity: -1.5,
+      });
+    }
+  }
+
+  public spawnDefenseWrap(wx: number, wz: number): void {
+    // 3 crisp cyan/white energy bands wrapping upward around the robot
+    for (let i = 0; i < 3; i++) {
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(1.18 + i * 0.12, 0.065, 8, 28),
+        new THREE.MeshBasicMaterial({
+          color: i === 1 ? 0xffffff : 0x38bdf8,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      band.position.set(wx, 0.32 + i * 0.34, wz);
+      band.rotation.x = Math.PI / 2;
+      this.scene.add(band);
+      this.weaponBeams.push({
+        mesh: band,
+        life: 0.42 + i * 0.08,
+        maxLife: 0.42 + i * 0.08,
+        baseScaleX: 1,
+        baseScaleY: 1,
+        baseScaleZ: 1,
+        shrinkRadial: true,
+      });
+    }
+    this.spawnShockwave(wx, wz, 0x38bdf8, 4.4);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const m = new THREE.Mesh(this.sharedSparkGeo, this.getSparkMat(i % 2 === 0 ? 0x38bdf8 : 0xe0f2fe));
+      m.position.set(wx + Math.cos(a) * 1.15, 0.25, wz + Math.sin(a) * 1.15);
+      this.scene.add(m);
+      this.sparks.push({
+        mesh: m,
+        vx: -Math.cos(a) * 0.6,
+        vy: 3.2 + Math.random() * 1.8,
+        vz: -Math.sin(a) * 0.6,
+        life: 0.5,
+        maxLife: 0.5,
+        gravity: -1.0,
+      });
+    }
+  }
+
+  public spawnCycloneBlades(wx: number, wz: number): void {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.08, 0.24),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xfbbf24 : 0xffffff,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      blade.position.set(wx + Math.cos(a) * 1.45, 0.48 + (i % 2) * 0.25, wz + Math.sin(a) * 1.45);
+      blade.rotation.y = -a;
+      this.scene.add(blade);
+      this.weaponBeams.push({
+        mesh: blade,
+        life: 0.24,
+        maxLife: 0.24,
+        baseScaleX: 1,
+        baseScaleY: 1,
+        baseScaleZ: 1,
+        shrinkRadial: true,
+      });
+    }
+  }
+
+  public spawnPlasmaBarrageFan(x1: number, z1: number, angleRad: number): void {
+    [-0.18, 0, 0.18].forEach((off, idx) => {
+      const a = angleRad + off;
+      const len = 14;
+      const x2 = x1 + Math.cos(a) * len;
+      const z2 = z1 + Math.sin(a) * len;
+      this.spawnBeam(x1, z1, x2, z2, idx === 1 ? 0xffffff : 0x38bdf8, idx === 1 ? 0.16 : 0.1, 0.34);
+      const orb = new THREE.Mesh(
+        this.sharedFlashGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      orb.position.set(x1 + Math.cos(a) * 1.6, 0.48, z1 + Math.sin(a) * 1.6);
+      this.scene.add(orb);
+      this.muzzleFlashes.push({ mesh: orb, life: 0.22, maxLife: 0.22, grow: 2.6 });
+    });
+  }
+
+  public spawnFireBurst(wx: number, wz: number, radius = 1.9): void {
+    this.spawnFloorDecal(wx, wz, radius, 0x1c0b05, 5.5, 0.68);
+    this.spawnShockwave(wx, wz, 0xf97316, radius * 3.1);
+    this.spawnSparks(wx, 0.3, wz, 0xf97316, 18);
+    this.spawnSparks(wx, 0.55, wz, 0xfef08a, 10);
+    const core = new THREE.Mesh(
+      this.sharedFlashGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    core.position.set(wx, 0.45, wz);
+    core.scale.setScalar(radius * 0.75);
+    this.scene.add(core);
+    this.muzzleFlashes.push({ mesh: core, life: 0.28, maxLife: 0.28, grow: 2.8 });
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.28);
+  }
+
+  public spawnCraterImpact(wx: number, wz: number, color = 0xf59e0b, radius = 2.6): void {
+    this.spawnFloorDecal(wx, wz, radius, 0x0f172a, 6.5, 0.72);
+    this.spawnShockwave(wx, wz, color, radius * 4.1);
+    this.spawnShockwave(wx, wz, 0xffffff, radius * 2.4);
+    this.spawnSparks(wx, 0.35, wz, color, 26);
+    this.spawnSparks(wx, 0.6, wz, 0xffffff, 10);
+    this.spawnSmoke(wx, wz);
+    this.hitFlashBoost = Math.min(1, this.hitFlashBoost + 0.55);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.62);
+  }
+
+  public spawnOverloadBlast(wx: number, wz: number, color = 0x38bdf8): void {
+    this.spawnFloorDecal(wx, wz, 3.0, 0x090d16, 7.0, 0.75);
+    this.spawnShockwave(wx, wz, color, 11.5);
+    this.spawnShockwave(wx, wz, 0xe879f9, 8.2);
+    this.spawnShockwave(wx, wz, 0xffffff, 5.2);
+    this.spawnSparks(wx, 0.5, wz, color, 32);
+    this.spawnSparks(wx, 0.8, wz, 0xffffff, 16);
+    const flash = new THREE.Mesh(
+      this.sharedFlashGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    flash.position.set(wx, 0.6, wz);
+    flash.scale.setScalar(1.6);
+    this.scene.add(flash);
+    this.muzzleFlashes.push({ mesh: flash, life: 0.24, maxLife: 0.24, grow: 5.5 });
+    this.hitFlashBoost = 1;
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.78);
+  }
+
+  public spawnFrostNova(wx: number, wz: number): void {
+    this.spawnFloorDecal(wx, wz, 2.8, 0x0ea5e9, 5.5, 0.48);
+    this.spawnShockwave(wx, wz, 0x7dd3fc, 9.6);
+    this.spawnShockwave(wx, wz, 0xe0f2fe, 5.8);
+    this.spawnSparks(wx, 0.4, wz, 0xbae6fd, 24);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const dist = 1.15 + Math.random() * 0.65;
+      const spike = new THREE.Mesh(
+        new THREE.ConeGeometry(0.22, 1.35 + Math.random() * 0.5, 5),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x7dd3fc : 0xe0f2fe,
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      spike.position.set(wx + Math.cos(a) * dist, 0.55, wz + Math.sin(a) * dist);
+      spike.rotation.z = -Math.cos(a) * 0.35;
+      spike.rotation.x = Math.sin(a) * 0.35;
+      this.scene.add(spike);
+      this.weaponBeams.push({
+        mesh: spike,
+        life: 0.55,
+        maxLife: 0.55,
+        baseScaleX: 1,
+        baseScaleY: 1,
+        baseScaleZ: 1,
+        shrinkRadial: true,
+      });
+    }
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.38);
+  }
+
+  public spawnSkyBolt(wx: number, wz: number): void {
+    // True jagged multi-segment zig-zag lightning bolt from sky to ground!
+    let prevX = wx + (Math.random() - 0.5) * 2.2;
+    let prevY = 14;
+    let prevZ = wz + (Math.random() - 0.5) * 2.2;
+    const segs = 7;
+    for (let s = 1; s <= segs; s++) {
+      const frac = s / segs;
+      const nextY = 14 * (1 - frac);
+      const jitter = s === segs ? 0 : 1.35 * (1 - frac * 0.45);
+      const nextX = wx + (Math.random() - 0.5) * 2 * jitter;
+      const nextZ = wz + (Math.random() - 0.5) * 2 * jitter;
+      const p1 = new THREE.Vector3(prevX, prevY, prevZ);
+      const p2 = new THREE.Vector3(nextX, nextY, nextZ);
+      const diff = new THREE.Vector3().subVectors(p2, p1);
+      const len = Math.max(0.2, diff.length());
+      const segMesh = new THREE.Mesh(
+        this.sharedBeamGeo,
+        new THREE.MeshBasicMaterial({
+          color: s % 2 === 0 ? 0xffffff : 0x22d3ee,
+          transparent: true,
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      segMesh.scale.set(0.24, len, 0.24);
+      segMesh.position.copy(p1).add(p2).multiplyScalar(0.5);
+      segMesh.quaternion.setFromUnitVectors(this.upAxis, diff.normalize());
+      this.scene.add(segMesh);
+      this.weaponBeams.push({
+        mesh: segMesh,
+        life: 0.34,
+        maxLife: 0.34,
+        baseScaleX: 0.24,
+        baseScaleY: len,
+        baseScaleZ: 0.24,
+        shrinkRadial: true,
+      });
+      prevX = nextX;
+      prevY = nextY;
+      prevZ = nextZ;
+    }
+    this.spawnFloorDecal(wx, wz, 1.5, 0x0f172a, 5.0, 0.62);
+    this.spawnShockwave(wx, wz, 0x22d3ee, 7.2);
+    this.spawnSparks(wx, 0.55, wz, 0x67e8f9, 26);
+    this.spawnSparks(wx, 0.8, wz, 0xffffff, 12);
+    this.hitFlashBoost = Math.min(1, this.hitFlashBoost + 0.72);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
+  }
+
+  public spawnSuplexArc(x1: number, z1: number, x2: number, z2: number): void {
+    // High overhead curved emerald grapple tether showing the exact flip arc
+    const midX = (x1 + x2) * 0.5;
+    const midZ = (z1 + z2) * 0.5;
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x1, 0.5, z1),
+      new THREE.Vector3(midX, 4.6, midZ),
+      new THREE.Vector3(x2, 0.5, z2)
+    );
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 16, 0.12, 8, false),
+      new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.scene.add(tube);
+    this.weaponBeams.push({
+      mesh: tube,
+      life: 0.44,
+      maxLife: 0.44,
+      baseScaleX: 1,
+      baseScaleY: 1,
+      baseScaleZ: 1,
+      shrinkRadial: true,
+    });
+    this.spawnFlipArc(x2, z2, 0x34d399);
+  }
+
+  public spawnOrbitalBeam(wx: number, wz: number): void {
+    // Satellite target crosshair reticle on the floor + massive magenta/white sky cannon beam
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.08, 2.2),
+        new THREE.MeshBasicMaterial({
+          color: 0xf0abfc,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      bar.position.set(wx + Math.cos(a) * 1.9, 0.12, wz + Math.sin(a) * 1.9);
+      bar.rotation.y = -a + Math.PI / 2;
+      this.scene.add(bar);
+      this.weaponBeams.push({
+        mesh: bar,
+        life: 0.58,
+        maxLife: 0.58,
+        baseScaleX: 1,
+        baseScaleY: 1,
+        baseScaleZ: 1,
+        shrinkRadial: true,
+      });
+    }
+    const outer = new THREE.Mesh(
+      this.sharedBeamGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xe879f9,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    outer.scale.set(1.5, 18, 1.5);
+    outer.position.set(wx, 9, wz);
+    this.scene.add(outer);
+    this.weaponBeams.push({
+      mesh: outer,
+      life: 0.48,
+      maxLife: 0.48,
+      baseScaleX: 1.5,
+      baseScaleY: 18,
+      baseScaleZ: 1.5,
+      shrinkRadial: true,
+    });
+    const core = new THREE.Mesh(
+      this.sharedBeamGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    core.scale.set(0.5, 18, 0.5);
+    core.position.set(wx, 9, wz);
+    this.scene.add(core);
+    this.weaponBeams.push({
+      mesh: core,
+      life: 0.38,
+      maxLife: 0.38,
+      baseScaleX: 0.5,
+      baseScaleY: 18,
+      baseScaleZ: 0.5,
+      shrinkRadial: true,
+    });
+    this.spawnCraterImpact(wx, wz, 0xe879f9, 2.9);
+  }
+
+  public spawnSolarFlare(wx: number, wz: number): void {
+    // 8 radiating golden sun-ray beams bursting outward like a star!
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const ray = new THREE.Mesh(
+        this.sharedBeamGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xfef08a : 0xf59e0b,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      ray.scale.set(0.18, 6.2, 0.18);
+      ray.position.set(wx + Math.cos(a) * 3.1, 0.65, wz + Math.sin(a) * 3.1);
+      ray.rotation.z = Math.PI / 2;
+      ray.rotation.y = -a;
+      this.scene.add(ray);
+      this.weaponBeams.push({
+        mesh: ray,
+        life: 0.45,
+        maxLife: 0.45,
+        baseScaleX: 0.18,
+        baseScaleY: 6.2,
+        baseScaleZ: 0.18,
+        shrinkRadial: true,
+      });
+    }
+    this.spawnSparks(wx, 0.5, wz, 0xfef08a, 24);
+    this.spawnSparks(wx, 0.75, wz, 0xf97316, 14);
+    const orb = new THREE.Mesh(
+      this.sharedFlashGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    orb.position.set(wx, 0.65, wz);
+    orb.scale.setScalar(1.4);
+    this.scene.add(orb);
+    this.muzzleFlashes.push({ mesh: orb, life: 0.28, maxLife: 0.28, grow: 4.5 });
+    this.hitFlashBoost = Math.min(1, this.hitFlashBoost + 0.65);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.38);
+  }
+
   public spawnFlameCone(ax: number, ay: number, angleDeg: number): void {
     const rad = (angleDeg * Math.PI) / 180;
     const distWorld = 1.9;

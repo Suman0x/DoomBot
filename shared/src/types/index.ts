@@ -460,7 +460,24 @@ export interface EnvPressurePlateSnapshot {
   cooldownSec: number;
 }
 
-export type BattleAbilityType = 'overdrive_dash' | 'emp_pulse' | 'kinetic_brace';
+export type BattleAbilityType =
+  | 'overdrive_dash'
+  | 'emp_pulse'
+  | 'kinetic_brace'
+  | 'hydraulic_flipper'
+  | 'napalm_surge'
+  | 'gravity_slam'
+  | 'vortex_pull'
+  | 'overload_burst'
+  | 'oil_slick'
+  | 'frost_nova'
+  | 'chain_lightning'
+  | 'grapple_suplex'
+  | 'saw_cyclone'
+  | 'plasma_barrage'
+  | 'orbital_beam'
+  | 'solar_flare'
+  | 'aegis_fortress';
 
 export type BattleWeaponType =
   | 'kinetic_spinner'

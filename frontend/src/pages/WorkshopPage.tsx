@@ -378,6 +378,32 @@ export const WorkshopPage: React.FC = () => {
       return;
     }
 
+    // Weapon Loadout Rule: max 2 weapons per robot (1 Primary + 1 Secondary)
+    if (comp.category === 'weapon') {
+      const currentComps = useRobotStore.getState().activeRobot?.components || [];
+      const equippedWeapons = currentComps.filter((c) => COMPONENT_MAP[c.componentId]?.category === 'weapon');
+      const existingInSlot = currentComps.filter((c) => c.slotId === slot.id);
+      const willReplaceWeapon =
+        Boolean(slot.maxCount && existingInSlot.length >= slot.maxCount) &&
+        COMPONENT_MAP[existingInSlot[0]?.componentId]?.category === 'weapon';
+      if (!willReplaceWeapon && equippedWeapons.length >= 2) {
+        addToast({
+          title: 'Weapon limit reached (2 / 2)',
+          description: 'Remove an equipped weapon first. Each robot supports 1 Primary + 1 Secondary weapon.',
+          variant: 'warning',
+        });
+        return;
+      }
+      if (equippedWeapons.some((w) => w.componentId === comp.id) && !willReplaceWeapon) {
+        addToast({
+          title: 'Duplicate weapon blocked',
+          description: `You already have ${comp.name} equipped. Choose a different weapon for your second slot.`,
+          variant: 'warning',
+        });
+        return;
+      }
+    }
+
     const placed = attachSingleToSlot(comp, slot);
     if (placed) setSelectedInstanceId(placed.instanceId);
 

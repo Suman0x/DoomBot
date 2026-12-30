@@ -51,6 +51,118 @@ export const BATTLE_ABILITY_SPECS: Record<BattleAbilityType, AbilitySpec> = {
     durationSec: 2.2,
     energyCost: 12,
   },
+  hydraulic_flipper: {
+    type: 'hydraulic_flipper',
+    label: 'Hydraulic Flipper',
+    shortDesc: 'Launches nearby rivals skyward in a spinning flip & upside-down stun',
+    cooldownSec: 7.0,
+    durationSec: 0.55,
+    energyCost: 16,
+  },
+  napalm_surge: {
+    type: 'napalm_surge',
+    label: 'Napalm Surge',
+    shortDesc: 'Hurls molten fire pools that burn foes & detonate already-burning targets',
+    cooldownSec: 7.5,
+    durationSec: 4.0,
+    energyCost: 18,
+  },
+  gravity_slam: {
+    type: 'gravity_slam',
+    label: 'Meteor Slam',
+    shortDesc: 'Leaps skyward toward your rival and slams down with an AoE shockwave',
+    cooldownSec: 8.0,
+    durationSec: 0.9,
+    energyCost: 18,
+  },
+  vortex_pull: {
+    type: 'vortex_pull',
+    label: 'Singularity Vortex',
+    shortDesc: 'Deploys a swirling gravity well that drags rivals inward and drains energy',
+    cooldownSec: 8.5,
+    durationSec: 3.2,
+    energyCost: 19,
+  },
+  overload_burst: {
+    type: 'overload_burst',
+    label: 'Core Overload',
+    shortDesc: 'Charges and detonates a massive plasma shockwave (stronger at low HP)',
+    cooldownSec: 9.0,
+    durationSec: 0.65,
+    energyCost: 20,
+  },
+  oil_slick: {
+    type: 'oil_slick',
+    label: 'Oil Slick',
+    shortDesc: 'Drops a slippery puddle that spins out foes & ignites into fire on burn contact',
+    cooldownSec: 6.8,
+    durationSec: 6.0,
+    energyCost: 13,
+  },
+  frost_nova: {
+    type: 'frost_nova',
+    label: 'Absolute Zero',
+    shortDesc: 'Shatters nearby foes with a crystalline ice nova & 3.2s deep freeze',
+    cooldownSec: 8.0,
+    durationSec: 3.2,
+    energyCost: 17,
+  },
+  chain_lightning: {
+    type: 'chain_lightning',
+    label: 'Sky Bolt',
+    shortDesc: 'Strikes the rival with a vertical lightning bolt draining 30% energy',
+    cooldownSec: 8.2,
+    durationSec: 1.4,
+    energyCost: 18,
+  },
+  grapple_suplex: {
+    type: 'grapple_suplex',
+    label: 'Grapple Suplex',
+    shortDesc: 'Harpoons your rival over your head and slams them upside-down behind you',
+    cooldownSec: 7.8,
+    durationSec: 0.8,
+    energyCost: 16,
+  },
+  saw_cyclone: {
+    type: 'saw_cyclone',
+    label: 'Saw Cyclone',
+    shortDesc: 'Spins into a razor tornado that shreds foes and deflects enemy shots',
+    cooldownSec: 7.5,
+    durationSec: 1.6,
+    energyCost: 17,
+  },
+  plasma_barrage: {
+    type: 'plasma_barrage',
+    label: 'Plasma Barrage',
+    shortDesc: 'Fires a rapid 3-beam armor-piercing plasma salvo across the arena',
+    cooldownSec: 6.8,
+    durationSec: 0.7,
+    energyCost: 16,
+  },
+  orbital_beam: {
+    type: 'orbital_beam',
+    label: 'Orbital Laser',
+    shortDesc: 'Calls down a devastating full-arena hyper-beam with crater shockwave',
+    cooldownSec: 8.8,
+    durationSec: 0.9,
+    energyCost: 20,
+  },
+  solar_flare: {
+    type: 'solar_flare',
+    label: 'Solar Flare',
+    shortDesc: 'Restores +35% energy & +12 HP while scorching nearby rivals',
+    cooldownSec: 8.0,
+    durationSec: 1.4,
+    energyCost: 10,
+  },
+  aegis_fortress: {
+    type: 'aegis_fortress',
+    label: 'Aegis Fortress',
+    shortDesc: 'Raises a golden dome that heals +10 HP, parries shots & blasts foes back',
+    cooldownSec: 8.5,
+    durationSec: 2.6,
+    energyCost: 14,
+  },
 };
 
 export const BATTLE_WEAPON_SPECS: Record<BattleWeaponType, WeaponSpec> = {
@@ -407,6 +519,16 @@ export function resolveRobotPassives(
     wallSlamMult *= 0.6;
     knockbackResist *= 0.85;
   }
+  if (ids.has('move_quantum_treads')) {
+    knockbackResist *= 0.65;
+    wallSlamMult *= 0.72;
+    ramDamageMult *= 1.15;
+  }
+  if (ids.has('move_warp_thrusters')) {
+    boostSpeedMult *= 1.24;
+    boostDrainMult *= 0.72;
+    strafeMult = Math.max(strafeMult, 1.26);
+  }
 
   // Sensors & Targeting Computers
   if (ids.has('sensor_ballistic_cpu')) cooldownMult *= 0.88;
@@ -418,6 +540,16 @@ export function resolveRobotPassives(
   if (ids.has('sensor_infrared')) closeRangeDamageMult *= 1.15;
   if (ids.has('sensor_light')) abilityCooldownMult *= 0.8;
   if (ids.has('sensor_touch')) thornsDamage += 3;
+  if (ids.has('sensor_quantum_eye')) {
+    critBonusMult *= 1.22;
+    armorPierceBonus += 0.12;
+    weaponRangeMult *= 1.12;
+  }
+  if (ids.has('sensor_chronos_lidar')) {
+    cooldownMult *= 0.85;
+    abilityCooldownMult *= 0.82;
+    turnRateMult *= 1.18;
+  }
   if (ids.has('sensor_laser_range')) armorPierceBonus += 0.1;
   if (ids.has('sensor_ultrasonic')) armorPierceBonus += 0.08;
   if (ids.has('sensor_quantum_lidar')) weaponRangeMult *= 1.12;
@@ -455,6 +587,52 @@ export function resolveRobotAbility(
   components: PlacedComponent[] | undefined
 ): AbilitySpec {
   const ids = new Set((components || []).map((c) => c.componentId));
+  // Explicit high-tier / signature ability components take priority
+  if (ids.has('add_infinity_reactor') || ids.has('add_overclock_core')) {
+    return BATTLE_ABILITY_SPECS.overload_burst;
+  }
+  if (ids.has('weapon_singularity_cannon') || ids.has('add_phase_capacitor')) {
+    return BATTLE_ABILITY_SPECS.vortex_pull;
+  }
+  if (ids.has('weapon_pneumatic_hammer')) {
+    return BATTLE_ABILITY_SPECS.hydraulic_flipper;
+  }
+  if (ids.has('weapon_flamethrower') || ids.has('weapon_cluster_mortar')) {
+    return BATTLE_ABILITY_SPECS.napalm_surge;
+  }
+  if (ids.has('add_nitro_thruster')) {
+    return BATTLE_ABILITY_SPECS.gravity_slam;
+  }
+  if (ids.has('weapon_cryo_beam') || ids.has('add_cooling_fan')) {
+    return BATTLE_ABILITY_SPECS.frost_nova;
+  }
+  if (ids.has('weapon_arc_taser') || ids.has('add_supercap_bank')) {
+    return BATTLE_ABILITY_SPECS.chain_lightning;
+  }
+  if (ids.has('weapon_sonic_repulsor') || ids.has('weapon_nova_lance')) {
+    return BATTLE_ABILITY_SPECS.grapple_suplex;
+  }
+  if (ids.has('weapon_scatter_flak') || ids.has('weapon_vulcan_gatling')) {
+    return BATTLE_ABILITY_SPECS.saw_cyclone;
+  }
+  if (ids.has('add_gyro_fin') || ids.has('add_nano_repair')) {
+    return BATTLE_ABILITY_SPECS.oil_slick;
+  }
+  if (ids.has('add_aegis_core')) {
+    return BATTLE_ABILITY_SPECS.aegis_fortress;
+  }
+  if (ids.has('weapon_railgun')) {
+    return BATTLE_ABILITY_SPECS.orbital_beam;
+  }
+  if (ids.has('weapon_plasma_cannon') || ids.has('weapon_missile_pod') || ids.has('add_battery_lipo')) {
+    return BATTLE_ABILITY_SPECS.plasma_barrage;
+  }
+  if (ids.has('add_solar_array')) {
+    return BATTLE_ABILITY_SPECS.solar_flare;
+  }
+  if (ids.has('weapon_piston_ram')) {
+    return BATTLE_ABILITY_SPECS.hydraulic_flipper;
+  }
   // Explicit EMP Coil takes priority so armor/heavy chassis doesn't silently override it
   if (ids.has('add_emp_coil')) {
     return BATTLE_ABILITY_SPECS.emp_pulse;
@@ -500,6 +678,8 @@ const EXPLICIT_COMPONENT_WEAPONS: Record<string, BattleWeaponType> = {
   weapon_singularity_cannon: 'railgun_slug',
   weapon_nova_lance: 'plasma_laser',
 };
+
+export const MAX_EQUIPPED_WEAPONS = 2;
 
 export function resolveRobotLoadout(
   chassisType: string | undefined,

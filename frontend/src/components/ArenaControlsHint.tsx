@@ -22,18 +22,17 @@ const HINT_ITEMS: HintItem[] = [
   },
   {
     id: 'shoot',
-    keyLabel: 'RMB',
-    action: 'Fire',
+    keyLabel: 'F',
+    action: 'Weapon',
     codes: ['KeyF', 'KeyJ', 'KeyK'],
     mouseButton: 2,
     activeClasses: 'bg-rose-500/25 border-rose-400/70 text-rose-100 shadow-[0_0_10px_rgba(244,63,94,0.35)]',
   },
   {
     id: 'secondary',
-    keyLabel: 'G',
-    action: 'Alt',
-    codes: ['KeyG'],
-    mouseButton: 1,
+    keyLabel: 'R',
+    action: 'Ability',
+    codes: ['KeyR'],
     activeClasses: 'bg-amber-500/25 border-amber-400/70 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.35)]',
   },
   {
