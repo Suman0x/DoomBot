@@ -53,23 +53,26 @@ const HATCH_STYLE_LIGHT = {
 
 const FUNDING_AREAS = [
   {
-    icon: Server,
+    num: '01',
+    tag: 'INFRASTRUCTURE',
     title: 'Hosting & Servers',
-    accentBg: 'bg-sky-500/12 border-sky-500/25 text-sky-600 dark:text-sky-400',
+    accent: '#38BDF8',
     description:
       'Keeps Cloudflare edge functions, MongoDB Atlas, and low-latency 1v1 multiplayer battle rooms running smoothly.',
   },
   {
-    icon: Wrench,
+    num: '02',
+    tag: 'RELIABILITY',
     title: 'Maintenance & Fixes',
-    accentBg: 'bg-violet-500/12 border-violet-500/25 text-violet-600 dark:text-violet-400',
+    accent: '#A78BFA',
     description:
       'Funds ongoing physics tuning, security hardening, bug fixes, and performance improvements across desktop and mobile.',
   },
   {
-    icon: Sparkles,
+    num: '03',
+    tag: 'ROADMAP',
     title: 'New Features',
-    accentBg: 'bg-amber-500/12 border-amber-500/25 text-amber-600 dark:text-amber-400',
+    accent: '#F59E0B',
     description:
       'Supports development of new 3D robot parts, combat arenas, Blockly blocks, AI tools, and community tournaments.',
   },
@@ -1005,31 +1008,57 @@ export const SupportPage: React.FC = () => {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {FUNDING_AREAS.map((item, idx) => {
-              const Icon = item.icon;
-              return (
-                <motion.div
-                  key={item.title}
-                  initial={{ opacity: 0, y: 14 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.25 }}
-                  transition={{ duration: 0.3, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
-                  whileHover={{ y: -3 }}
-                  className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 space-y-3 transition-shadow hover:shadow-[0_18px_40px_-28px_rgba(0,0,0,0.28)]"
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+            {FUNDING_AREAS.map((item, idx) => (
+              <motion.div
+                key={item.title}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.36, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                whileHover={{ y: -4 }}
+                className="group relative overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 flex flex-col justify-between gap-6 transition-colors duration-200 hover:border-zinc-400 dark:hover:border-zinc-700"
+              >
+                {/* Hover ambient glow wash */}
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full blur-3xl opacity-0 group-hover:opacity-25 transition-opacity duration-300"
+                  style={{ backgroundColor: item.accent }}
+                />
+
+                {/* Top accent edge line that sweeps across on hover */}
+                <span
+                  aria-hidden
+                  className="absolute top-0 inset-x-0 h-[2px] origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-out"
+                  style={{ backgroundColor: item.accent }}
+                />
+
+                {/* Giant subtle watermark index number (replaces generic icon box) */}
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-3 right-5 font-display text-6xl font-bold leading-none tracking-tighter text-zinc-900/[0.05] dark:text-white/[0.06] transition-transform duration-300 group-hover:scale-105 group-hover:-translate-y-0.5 select-none"
                 >
-                  <div className={`h-9 w-9 rounded-xl border flex items-center justify-center ${item.accentBg}`}>
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <h3 className="font-display text-base font-semibold text-zinc-950 dark:text-white">
+                  {item.num}
+                </span>
+
+                <div className="relative z-10 space-y-2 pt-2">
+                  <h3 className="font-display text-lg font-bold tracking-tight text-zinc-950 dark:text-white">
                     {item.title}
                   </h3>
                   <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
                     {item.description}
                   </p>
-                </motion.div>
-              );
-            })}
+                </div>
+
+                {/* Bottom subtle progress rule expanding on hover */}
+                <div className="relative z-10 h-px w-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                  <span
+                    className="block h-full w-10 group-hover:w-full transition-all duration-500 ease-out"
+                    style={{ backgroundColor: item.accent }}
+                  />
+                </div>
+              </motion.div>
+            ))}
           </div>
         </section>
 

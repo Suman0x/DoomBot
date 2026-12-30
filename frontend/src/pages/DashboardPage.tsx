@@ -270,37 +270,28 @@ export const DashboardPage: React.FC = () => {
                     transition={{ duration: 0.16 }}
                     className="space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
-                        Active Unit
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] font-mono-tech text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
-                        Class {pwrClass} · {pwrScore} PWR
-                      </span>
-                    </div>
-
                     <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--text-primary)] truncate">
                       {currentBot.name}
                     </h2>
 
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       {weapon && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)]">
-                          <Swords className="h-3 w-3 text-[var(--text-secondary)]" /> {weapon.label}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-500/[0.08] border border-rose-500/20 text-[11px] font-medium text-[var(--text-primary)]">
+                          <Swords className="h-3 w-3 text-rose-500 dark:text-rose-400" /> {weapon.label}
                         </span>
                       )}
                       {ability && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)]">
-                          <Shield className="h-3 w-3 text-[var(--text-secondary)]" /> {ability.label}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/[0.08] border border-sky-500/20 text-[11px] font-medium text-[var(--text-primary)]">
+                          <Shield className="h-3 w-3 text-sky-600 dark:text-sky-400" /> {ability.label}
                         </span>
                       )}
                     </div>
                   </motion.div>
                 </AnimatePresence>
 
-                {/* Clean Stat Bars */}
+                {/* Animated Gradient Stat Bars (matching LV pill shimmer) */}
                 <div className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
-                  {statsBars.map((s) => (
+                  {statsBars.map((s, idx) => (
                     <div key={s.label} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-[var(--text-secondary)]">{s.label}</span>
@@ -308,13 +299,36 @@ export const DashboardPage: React.FC = () => {
                           {Math.round(s.value)}
                         </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
+                      <div className="h-2 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
-                          animate={{ width: `${s.value}%` }}
-                          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                          className="h-full rounded-full bg-[var(--text-primary)]/85"
-                        />
+                          animate={{ width: `${Math.max(4, s.value)}%` }}
+                          transition={{ duration: 0.75, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
+                          className="relative h-full rounded-full overflow-hidden"
+                          style={{
+                            background:
+                              s.label === 'Speed'
+                                ? 'linear-gradient(90deg, #38BDF8, #648CFF)'
+                                : s.label === 'Armor'
+                                  ? 'linear-gradient(90deg, #10B981, #34D399)'
+                                  : 'linear-gradient(90deg, #F59E0B, #FBBF24)',
+                          }}
+                        >
+                          <motion.span
+                            aria-hidden
+                            initial={{ x: '-120%' }}
+                            animate={{ x: '240%' }}
+                            transition={{
+                              duration: 2.2,
+                              delay: idx * 0.25,
+                              repeat: Infinity,
+                              repeatDelay: 2.0,
+                              ease: 'easeInOut',
+                            }}
+                            className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent"
+                          />
+                          <span className="absolute right-0 top-0 bottom-0 w-1.5 rounded-full bg-white/80 blur-[1px]" />
+                        </motion.div>
                       </div>
                     </div>
                   ))}

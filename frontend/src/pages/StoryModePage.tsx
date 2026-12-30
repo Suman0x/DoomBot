@@ -1980,21 +1980,6 @@ export const StoryModePage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Subtle Opponent Nameplate */}
-                    <div
-                      className={`px-3 py-1.5 rounded-xl border text-right ${
-                        isLight
-                          ? 'bg-white/95 border-zinc-200 shadow-xs'
-                          : 'bg-black/75 border-white/12'
-                      }`}
-                    >
-                      <span className="text-[9px] font-mono-tech uppercase tracking-[0.14em] text-zinc-500 block leading-none">
-                        {isLockedMystery ? 'Signal' : selectedLevel.opponent.role}
-                      </span>
-                      <span className={`text-xs font-semibold ${isLight ? 'text-zinc-950' : 'text-white'}`}>
-                        {isLockedMystery ? 'UNKNOWN' : selectedLevel.opponent.name}
-                      </span>
-                    </div>
                   </div>
                 </div>
 
