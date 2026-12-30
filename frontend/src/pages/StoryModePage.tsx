@@ -1877,9 +1877,9 @@ export const StoryModePage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Bottom CTA Row */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Bottom CTA Row — Single Primary Action + Plain Inline Metadata */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+                    <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         data-tour="story-launch"
@@ -1894,9 +1894,9 @@ export const StoryModePage: React.FC = () => {
                           }
                           handleLaunchLevel(selectedLevel.level);
                         }}
-                        className={`group/cta h-10 px-5 rounded-full text-xs font-semibold tracking-[0.06em] uppercase inline-flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+                        className={`group/cta h-10 px-5 rounded-lg text-xs font-semibold tracking-[0.06em] uppercase inline-flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
                           isLight
-                            ? 'bg-zinc-950 text-white hover:bg-zinc-800 shadow-sm'
+                            ? 'bg-zinc-950 text-white hover:bg-zinc-800'
                             : 'bg-white text-zinc-950 hover:bg-zinc-200'
                         }`}
                       >
@@ -1907,7 +1907,7 @@ export const StoryModePage: React.FC = () => {
                         ) : (
                           <>
                             <Play className="h-3.5 w-3.5 fill-current" />
-                            <span>{selectedLevel.isFinalBoss ? 'Deploy vs Overlord' : `Deploy Lvl ${currentLevelLabel}`}</span>
+                            <span>{selectedLevel.isFinalBoss ? 'Deploy vs Overlord' : `Deploy Level ${currentLevelLabel}`}</span>
                             <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover/cta:translate-x-0.5" />
                           </>
                         )}
@@ -1917,9 +1917,13 @@ export const StoryModePage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleLaunchDemo(selectedLevel.level)}
-                          className="h-10 px-4 rounded-full bg-purple-600 text-white hover:bg-purple-500 text-xs font-semibold tracking-[0.06em] uppercase inline-flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer shadow-sm"
+                          className={`h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            isLight
+                              ? 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100'
+                              : 'border-white/20 bg-white/5 text-zinc-200 hover:bg-white/10'
+                          }`}
                         >
-                          <Crown className="h-3.5 w-3.5" /> Demo Obsidian Core
+                          <Crown className="h-3.5 w-3.5 text-purple-400" /> Demo
                         </button>
                       )}
 
@@ -1927,52 +1931,52 @@ export const StoryModePage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleLaunchLevel(selectedLevel.level)}
-                          className="h-10 px-4 rounded-full bg-amber-500 text-black hover:bg-amber-400 text-xs font-bold tracking-[0.06em] uppercase inline-flex items-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer shadow-sm"
+                          className={`h-10 px-3 rounded-lg border text-[11px] font-mono-tech font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            isLight
+                              ? 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                              : 'border-white/15 text-zinc-300 hover:bg-white/10'
+                          }`}
                         >
-                          <Zap className="h-3.5 w-3.5" /> Admin Open Lvl {currentLevelLabel}
+                          <Zap className="h-3.5 w-3.5 text-amber-400" /> Admin Open
                         </button>
                       )}
 
-                      <div
-                        className={`h-10 px-3.5 rounded-full border inline-flex items-center gap-2 text-xs font-mono-tech ${
-                          isLight
-                            ? 'bg-white border-zinc-200 text-zinc-800'
-                            : 'bg-black/65 border-white/15 text-zinc-200'
-                        }`}
-                      >
+                      {/* Plain Inline Metadata (replaces rainbow pill soup) */}
+                      <div className="inline-flex items-center gap-2.5 text-xs font-mono-tech">
                         <StarRow count={progress.stars?.[String(selectedLevel.level)] || 0} isLight={isLight} />
-                        <span className={isLight ? 'text-zinc-600' : 'text-zinc-400'}>+{selectedLevel.xpReward} XP</span>
+                        <span className="text-zinc-500">·</span>
+                        <span className={isLight ? 'text-zinc-700 font-medium' : 'text-zinc-300 font-medium'}>
+                          +{selectedLevel.xpReward} XP
+                        </span>
+                        {activeRobot && !isLockedMystery && (() => {
+                          const myPwr = activeRobot.stats?.performanceScore ?? 0;
+                          const rivalPwr = enemyStats.performanceScore;
+                          const diff = myPwr - rivalPwr;
+                          const textColor =
+                            diff >= 0
+                              ? isLight ? 'text-emerald-700' : 'text-emerald-400'
+                              : diff >= -90
+                                ? isLight ? 'text-amber-700' : 'text-amber-400'
+                                : isLight ? 'text-rose-700' : 'text-rose-400';
+                          const label = diff >= 0 ? 'READY' : diff >= -90 ? 'CHALLENGING' : 'UNDERPOWERED';
+                          return (
+                            <>
+                              <span className="text-zinc-500">·</span>
+                              <span className={`text-[10.5px] font-bold tracking-wider ${textColor}`}>
+                                {label}
+                              </span>
+                            </>
+                          );
+                        })()}
                       </div>
-
-                      {/* Recommended Build Power Readiness Pill */}
-                      {activeRobot && !isLockedMystery && (() => {
-                        const myPwr = activeRobot.stats?.performanceScore ?? 0;
-                        const rivalPwr = enemyStats.performanceScore;
-                        const diff = myPwr - rivalPwr;
-                        const tone =
-                          diff >= 0
-                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                            : diff >= -90
-                              ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-                              : 'bg-rose-500/15 border-rose-400/40 text-rose-300';
-                        const label = diff >= 0 ? 'READY' : diff >= -90 ? 'CHALLENGING' : 'UNDERPOWERED';
-                        return (
-                          <span className={`h-10 px-3 rounded-full border inline-flex items-center gap-1.5 text-[10px] font-mono-tech font-bold tracking-wider ${tone}`}>
-                            <span>{label}</span>
-                            <span className="opacity-75">{myPwr}/{rivalPwr}</span>
-                          </span>
-                        );
-                      })()}
                     </div>
 
-                    {/* Visible 3-Star Objectives Strip */}
+                    {/* Subtle Inline 3-Star Objectives */}
                     {!isLockedMystery && (
-                      <div className="w-full flex flex-wrap items-center gap-2 text-[10px] font-mono-tech text-zinc-300 pt-1">
-                        <span className="px-2 py-0.5 rounded-md bg-black/55 border border-white/10">★ Win Match</span>
-                        <span className="px-2 py-0.5 rounded-md bg-black/55 border border-white/10">★★ ≥50% HP</span>
-                        <span className="px-2 py-0.5 rounded-md bg-black/55 border border-white/10">
-                          ★★★ ≤{Math.round(selectedLevel.timeLimitSec * 0.5)}s
-                        </span>
+                      <div className={`w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono-tech ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                        <span>★ Win</span>
+                        <span>★★ ≥50% HP</span>
+                        <span>★★★ ≤{Math.round(selectedLevel.timeLimitSec * 0.5)}s</span>
                       </div>
                     )}
 
@@ -2084,110 +2088,67 @@ export const StoryModePage: React.FC = () => {
                           handleSelectLevel(lvl.level);
                         }
                       }}
-                      className={`group h-[190px] rounded-[18px] text-left flex flex-col justify-between border transition-all duration-200 cursor-pointer relative overflow-hidden bg-neutral-950 ${
+                      className={`group h-[182px] rounded-xl text-left flex flex-col justify-between border transition-all duration-200 cursor-pointer relative overflow-hidden bg-neutral-950 ${
                         spanFinalBoss ? 'col-span-2' : ''
                       } ${
                         selected
                           ? isLight
-                            ? 'border-zinc-950 ring-2 ring-zinc-950/15'
+                            ? 'border-zinc-950 ring-2 ring-zinc-950/20'
                             : 'border-white ring-1 ring-white/30'
                           : isLight
                             ? 'border-zinc-300/80 hover:border-zinc-500'
                             : 'border-white/10 hover:border-white/30'
-                      } ${!unlocked ? 'opacity-70 hover:opacity-90' : ''}`}
+                      } ${!unlocked ? 'opacity-65 hover:opacity-85' : ''}`}
                     >
                       <img
                         src={getLevelArt(lvl.level)}
                         alt={lvl.opponent.name}
                         className={`absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105 ${
                           lvl.isFinalBoss ? 'object-[center_32%]' : 'object-center'
-                        } ${!unlocked ? 'grayscale-[45%] opacity-80' : 'opacity-100'}`}
+                        } ${!unlocked ? 'grayscale-[50%] opacity-80' : 'opacity-100'}`}
                       />
                       {/* Clean bottom-only scrim for effortless readability */}
                       <div
                         className="absolute inset-0"
                         style={{
                           background:
-                            'linear-gradient(to bottom, rgba(0,0,0,0.14) 0%, transparent 42%, rgba(0,0,0,0.62) 70%, rgba(0,0,0,0.92) 100%)',
+                            'linear-gradient(to bottom, rgba(0,0,0,0.08) 0%, transparent 45%, rgba(0,0,0,0.72) 78%, rgba(0,0,0,0.92) 100%)',
                         }}
                       />
 
                       <div className="relative z-10 p-3 flex flex-col justify-between h-full">
+                        {/* Minimal Top Row: stage number left, single status icon right */}
                         <div className="flex items-center justify-between">
-                          <button
-                            type="button"
-                            title={unlocked ? `Quick Launch Level ${lvl.level}` : 'Locked'}
-                            disabled={!unlocked}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (unlocked) handleLaunchLevel(lvl.level);
-                            }}
-                            className={`h-7 w-7 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                              cleared
-                                ? 'bg-emerald-500/90 text-black hover:bg-emerald-400 cursor-pointer'
-                                : selected
-                                  ? 'bg-white text-black cursor-pointer'
-                                  : unlocked
-                                    ? 'bg-black/75 text-white border border-white/20 hover:bg-white hover:text-black cursor-pointer'
-                                    : 'bg-black/70 text-zinc-400 border border-white/10 cursor-not-allowed'
-                            }`}
-                          >
+                          <span className="font-mono-tech text-[11px] font-bold tracking-[0.08em] text-white/90 drop-shadow">
+                            {idxLabel}
+                          </span>
+                          <div className="flex items-center gap-1.5 text-white/90">
                             {cleared ? (
-                              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                            ) : unlocked ? (
-                              <Play className="h-3 w-3 fill-current ml-0.5" />
-                            ) : (
-                              <Lock className="h-3 w-3" />
-                            )}
-                          </button>
-
-                          <div className="flex items-center gap-1">
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                title={`Admin Open Level ${lvl.level}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleLaunchLevel(lvl.level);
-                                }}
-                                className="h-5 px-1.5 rounded-full bg-amber-400 text-black hover:bg-amber-300 text-[9px] font-mono-tech font-bold inline-flex items-center tracking-wider cursor-pointer"
-                              >
-                                OPEN
-                              </button>
-                            )}
-                            {isFrontierNext && !isAdmin && (
-                              <span className="h-5 px-1.5 rounded-full bg-white text-black text-[9px] font-mono-tech font-bold inline-flex items-center tracking-wider">
-                                NEXT
+                              <Check className="h-3.5 w-3.5 text-emerald-400 stroke-[2.5]" />
+                            ) : !unlocked ? (
+                              <Lock className="h-3.5 w-3.5 text-zinc-300/80" />
+                            ) : lvl.isFinalBoss ? (
+                              <Crown className="h-3.5 w-3.5 text-purple-300" />
+                            ) : lvl.isBoss ? (
+                              <Skull className="h-3.5 w-3.5 text-amber-300" />
+                            ) : isFrontierNext ? (
+                              <span className="text-[9px] font-mono-tech font-bold uppercase tracking-[0.14em] text-white">
+                                Next
                               </span>
-                            )}
-                            <span
-                              className="h-5 px-1.5 rounded-full bg-black/80 border border-white/15 inline-flex items-center gap-1 font-mono-tech text-[10px] font-semibold"
-                              style={{ color: unlocked ? (lvl.isFinalBoss ? '#d8b4fe' : '#f4f4f5') : '#a1a1aa' }}
-                            >
-                              {lvl.isFinalBoss ? (
-                                <Crown className="h-2.5 w-2.5" style={{ color: lvlHex }} />
-                              ) : lvl.isBoss ? (
-                                <Skull className="h-2.5 w-2.5" style={{ color: lvlHex }} />
-                              ) : null}
-                              {idxLabel}
-                            </span>
+                            ) : null}
                           </div>
                         </div>
 
                         <div className="space-y-0.5">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[9px] font-mono-tech uppercase tracking-[0.12em] text-zinc-300">
-                              {lvl.isFinalBoss ? 'FINAL BOSS' : `ACT 0${lvl.act}`}
-                              <span className="hidden group-hover:inline text-zinc-400"> · +{lvl.xpReward} XP</span>
-                            </span>
-                            {cleared && <StarRow count={starsEarned} />}
-                          </div>
                           <p className="font-display font-bold text-sm leading-tight text-white truncate">
                             {!unlocked && lvl.lockedTeaser ? 'Classified' : lvl.title}
                           </p>
-                          <p className="text-[10px] text-zinc-300/90 truncate">
-                            {!unlocked && lvl.lockedTeaser ? 'Encrypted Signal' : lvl.opponent.name}
-                          </p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] text-zinc-300/85 truncate">
+                              {!unlocked && lvl.lockedTeaser ? 'Encrypted Signal' : lvl.opponent.name}
+                            </p>
+                            {cleared && <StarRow count={starsEarned} />}
+                          </div>
                         </div>
                       </div>
                     </div>

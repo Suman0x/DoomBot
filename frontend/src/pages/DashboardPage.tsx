@@ -162,18 +162,8 @@ export const DashboardPage: React.FC = () => {
         initial={{ opacity: 0, y: -6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28 }}
-        className="flex flex-wrap items-center justify-between gap-3 pt-1"
+        className="flex flex-wrap items-center justify-end gap-3 pt-1"
       >
-        <div className="flex items-center gap-2.5">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]" />
-          <h1 className="font-display text-lg font-bold tracking-[0.06em] uppercase text-[var(--text-primary)]">
-            Hangar
-          </h1>
-          <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-            // {user?.username || 'Pilot'}
-          </span>
-        </div>
-
         {/* Compact XP Progress Pill + Guide Button */}
         <div className="flex items-center gap-2">
           <Button
