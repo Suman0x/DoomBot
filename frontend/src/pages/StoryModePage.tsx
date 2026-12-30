@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArenaControlsHint } from '../components/ArenaControlsHint';
 import { InGameGuideOverlay } from '../components/InGameGuideOverlay';
+import { AbilityTile, GameHpBar } from '../components/game/GameHud';
+import { VersusIntroBanner } from '../components/game/VersusIntroBanner';
 import {
   ArrowLeft,
   Award,
@@ -832,146 +834,22 @@ export const StoryModePage: React.FC = () => {
           <div className="pointer-events-none absolute inset-0 z-10 animate-pulse shadow-[inset_0_0_95px_rgba(239,68,68,0.5)]" />
         )}
 
-        {/* Pre-Fight Intro Splash — Minimal Cinematic */}
+        {/* Pre-Fight Intro Splash — Reusable Versus Banner */}
         <AnimatePresence>
-          {introSplash && (() => {
-            const isFinal = Boolean(selectedLevel.isFinalBoss);
-            const isBoss = Boolean(selectedLevel.isBoss);
-            const accentLine = isFinal
-              ? 'via-purple-400/80'
-              : isBoss
-                ? 'via-amber-400/80'
-                : 'via-white/60';
-            const accentDot = isFinal
-              ? 'bg-purple-400 shadow-[0_0_10px_rgba(192,132,252,0.85)]'
-              : isBoss
-                ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]'
-                : 'bg-white/80 shadow-[0_0_8px_rgba(255,255,255,0.5)]';
-            const accentGlow = isFinal
-              ? 'bg-purple-500/15'
-              : isBoss
-                ? 'bg-amber-500/12'
-                : 'bg-white/[0.06]';
-            const accentLabel = isFinal
-              ? 'text-purple-200/85'
-              : isBoss
-                ? 'text-amber-200/85'
-                : 'text-zinc-300/85';
-            const showDistinctOpponent =
-              selectedLevel.opponent.name.trim().toLowerCase() !==
-              selectedLevel.title.trim().toLowerCase();
-
-            return (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/68 backdrop-blur-md pointer-events-none overflow-hidden px-6"
-              >
-                {/* Soft radial ambient glow */}
-                <motion.div
-                  aria-hidden
-                  initial={{ scale: 0.7, opacity: 0 }}
-                  animate={{ scale: 1.05, opacity: 1 }}
-                  exit={{ scale: 1.25, opacity: 0 }}
-                  transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                  className={`absolute h-72 w-72 md:h-96 md:w-96 rounded-full blur-3xl ${accentGlow}`}
-                />
-
-                <div className="relative z-10 flex flex-col items-center text-center max-w-xl w-full">
-                  {/* Micro encounter eyebrow */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 6, letterSpacing: '0.42em' }}
-                    animate={{ opacity: 1, y: 0, letterSpacing: '0.28em' }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                    className={`inline-flex items-center gap-2 text-[10px] font-mono-tech uppercase ${accentLabel}`}
-                  >
-                    <motion.span
-                      animate={{ opacity: [0.4, 1, 0.4], scale: [0.85, 1.15, 0.85] }}
-                      transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
-                      className={`h-1.5 w-1.5 rounded-full ${accentDot}`}
-                    />
-                    <span>
-                      {isFinal
-                        ? 'Final Boss Encounter'
-                        : `Level ${selectedLevel.level} · ${selectedLevel.actTitle}`}
-                    </span>
-                  </motion.div>
-
-                  {/* Expanding top hairline */}
-                  <motion.div
-                    aria-hidden
-                    initial={{ scaleX: 0, opacity: 0 }}
-                    animate={{ scaleX: 1, opacity: 1 }}
-                    exit={{ scaleX: 0, opacity: 0 }}
-                    transition={{ delay: 0.08, duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-                    className={`relative mt-4 h-px w-48 sm:w-72 bg-gradient-to-r from-transparent ${accentLine} to-transparent overflow-hidden`}
-                  >
-                    <motion.span
-                      initial={{ x: '-120%' }}
-                      animate={{ x: '220%' }}
-                      transition={{ delay: 0.25, duration: 0.9, ease: 'easeInOut' }}
-                      className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white to-transparent"
-                    />
-                  </motion.div>
-
-                  {/* Main title */}
-                  <motion.h2
-                    initial={{ opacity: 0, y: 14, scale: 0.96, filter: 'blur(6px)' }}
-                    animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -8, scale: 1.04, filter: 'blur(4px)' }}
-                    transition={{ delay: 0.1, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                    className="mt-4 text-4xl sm:text-5xl md:text-6xl font-display font-extrabold tracking-[-0.03em] text-white drop-shadow-[0_6px_30px_rgba(0,0,0,0.65)]"
-                  >
-                    {selectedLevel.title}
-                  </motion.h2>
-
-                  {/* Only show VS line when opponent name differs from title */}
-                  {showDistinctOpponent && (
-                    <motion.p
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ delay: 0.18, duration: 0.3 }}
-                      className="mt-2 text-xs font-mono-tech tracking-[0.22em] uppercase text-zinc-400"
-                    >
-                      vs <span className="text-white/95 font-semibold">{selectedLevel.opponent.name}</span>
-                    </motion.p>
-                  )}
-
-                  {/* Expanding bottom hairline */}
-                  <motion.div
-                    aria-hidden
-                    initial={{ scaleX: 0, opacity: 0 }}
-                    animate={{ scaleX: 1, opacity: 1 }}
-                    exit={{ scaleX: 0, opacity: 0 }}
-                    transition={{ delay: 0.16, duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-                    className={`mt-5 h-px w-36 sm:w-52 bg-gradient-to-r from-transparent ${accentLine} to-transparent`}
-                  />
-
-                  {/* Frameless boss taunt */}
-                  {BOSS_DIALOGUE[selectedLevel.level] && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10, filter: 'blur(3px)' }}
-                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ delay: 0.28, duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                      className="mt-5 max-w-md"
-                    >
-                      <p className="text-sm sm:text-[15px] font-display font-medium tracking-[-0.005em] text-white/85 leading-relaxed">
-                        &ldquo;{BOSS_DIALOGUE[selectedLevel.level].taunt}&rdquo;
-                      </p>
-                      <p className="mt-2 text-[9px] font-mono-tech uppercase tracking-[0.24em] text-zinc-500">
-                        Signal Intercepted · {selectedLevel.opponent.name}
-                      </p>
-                    </motion.div>
-                  )}
-                </div>
-              </motion.div>
-            );
-          })()}
+          {introSplash && (
+            <VersusIntroBanner
+              levelNum={selectedLevel.level}
+              levelTitle={selectedLevel.title}
+              playerName={activeRobot.name}
+              playerPower={activeRobot.stats?.performanceScore ?? 0}
+              playerWeapon={activeLoadout.primary.label}
+              opponentName={selectedLevel.opponent.name}
+              opponentRole={selectedLevel.opponent.role}
+              opponentLoadout={selectedLevel.opponent.loadoutSummary}
+              isBoss={Boolean(selectedLevel.isBoss)}
+              isFinalBoss={Boolean(selectedLevel.isFinalBoss)}
+            />
+          )}
         </AnimatePresence>
 
         {/* Animated Post-Match Callout: Cinematic K.O. / DEFEATED / DRAW */}
@@ -1146,21 +1024,20 @@ export const StoryModePage: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Top Combat HUD — single non-overlapping flex bar for all levels including Level 11 */}
-        <div className="absolute top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 sm:gap-3 pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+        {/* Top Combat HUD — dead-center 3-column grid for all levels */}
+        <div className="absolute top-3 left-3 right-3 z-20 grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:gap-3 pointer-events-none">
+          <div className="pointer-events-auto flex items-center gap-2 shrink-0 justify-self-start">
             <Button variant="secondary" size="sm" onClick={handleExitBattle}>
               <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Hub
             </Button>
-            <div className="hidden lg:flex px-3 py-1.5 rounded-full bg-zinc-950/85 border border-white/15 backdrop-blur-md text-xs font-mono-tech items-center gap-2 whitespace-nowrap">
+            <div className="hidden sm:flex px-2.5 h-8 rounded-full bg-zinc-950/85 border border-white/12 backdrop-blur-md text-[11px] font-mono-tech items-center gap-1.5 whitespace-nowrap">
               {isDemoPreview && (
                 <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-bold tracking-wider">
                   DEMO
                 </span>
               )}
-              <span className="text-white font-bold">LVL {selectedLevel.level}/{MAX_STORY_LEVEL}</span>
-              <span className="text-zinc-400">{selectedLevel.title}</span>
-              {selectedLevel.isFinalBoss && <Crown className="h-3.5 w-3.5 text-amber-300" />}
+              <span className="text-white font-bold tracking-wider">LVL {selectedLevel.level}</span>
+              {selectedLevel.isFinalBoss && <Crown className="h-3 w-3 text-amber-300" />}
             </div>
           </div>
 
@@ -1256,56 +1133,38 @@ export const StoryModePage: React.FC = () => {
               )}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-1 px-4 py-2 rounded-2xl bg-zinc-950/85 border border-white/15 backdrop-blur-md font-mono-tech text-xs">
-              <div className="flex items-center gap-2.5">
-                <div className="flex flex-col items-end gap-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-400 hidden md:inline">{activeRobot.name}</span>
-                    <span className="text-emerald-400 font-bold">{Math.round(hud.playerHp)}%</span>
-                  </div>
-                  <div className="w-24 md:w-32 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${lowHp ? 'bg-red-500 animate-pulse' : 'bg-emerald-400'}`}
-                      style={{ width: `${Math.max(0, Math.min(100, hud.playerHp))}%` }}
-                    />
-                  </div>
-                  <div className="w-20 md:w-28 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className="h-full bg-sky-400 transition-all"
-                      style={{ width: `${Math.max(0, Math.min(100, hud.playerEnergy))}%` }}
-                    />
-                  </div>
-                </div>
+            <div data-tour="story-hud" className="flex items-center gap-3 md:gap-4 px-4 py-2 bg-zinc-950/88 border border-white/12 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.45)]" style={{ clipPath: 'polygon(12px 0, calc(100% - 12px) 0, 100% 100%, 0 100%)' }}>
+              <GameHpBar
+                label={activeRobot.name}
+                hp={hud.playerHp}
+                energy={hud.playerEnergy}
+                side="left"
+                accentColor="#34D399"
+                energyColor="#38BDF8"
+                lowHpPulse={lowHp}
+              />
 
-                <div className="px-2.5 text-center">
-                  <span className={`text-sm font-bold ${hud.suddenDeath ? 'text-red-400 animate-pulse' : 'text-zinc-200'}`}>
-                    {timeLeft}s
-                  </span>
-                </div>
-
-                <div className="flex flex-col items-start gap-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-rose-400 font-bold">{Math.round(hud.opponentHp)}%</span>
-                    <span className="text-[10px] text-zinc-400 hidden md:inline">{selectedLevel.opponent.name}</span>
-                  </div>
-                  <div className="relative w-24 md:w-32 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className="h-full transition-all ml-auto bg-rose-500"
-                      style={{ width: `${Math.max(0, Math.min(100, hud.opponentHp))}%` }}
-                    />
-                  </div>
-                  <div className="w-20 md:w-28 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className="h-full bg-amber-400 transition-all ml-auto"
-                      style={{ width: `${Math.max(0, Math.min(100, hud.opponentEnergy))}%` }}
-                    />
-                  </div>
+              <div className="px-2 text-center min-w-[46px]">
+                <span className={`font-mono-tech text-base font-black tracking-tight tabular-nums ${hud.suddenDeath ? 'text-rose-400 animate-pulse' : 'text-white'}`}>
+                  {timeLeft}
+                </span>
+                <div className="font-mono-tech text-[8px] uppercase tracking-[0.2em] text-zinc-500">
+                  {hud.suddenDeath ? 'S.D.' : 'SEC'}
                 </div>
               </div>
+
+              <GameHpBar
+                label={selectedLevel.opponent.name}
+                hp={hud.opponentHp}
+                energy={hud.opponentEnergy}
+                side="right"
+                accentColor="#F43F5E"
+                energyColor="#F5A623"
+              />
             </div>
           )}
 
-          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          <div data-tour="story-camera" className="pointer-events-auto flex items-center gap-1.5 shrink-0 justify-self-end">
             <Button
               variant="secondary"
               size="sm"
@@ -1344,65 +1203,73 @@ export const StoryModePage: React.FC = () => {
           <div data-tour="story-controls" className="shrink-0">
             <ArenaControlsHint />
           </div>
-          <div className="pointer-events-auto ml-auto flex items-center gap-1 p-1 rounded-full bg-zinc-950/75 backdrop-blur-md border border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.4)] shrink-0">
-            <button
-              type="button"
-              data-tour="story-fire"
-              onClick={() => arenaRef.current?.triggerPlayerStrike()}
-              className="relative overflow-hidden h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <span
-                className="absolute inset-y-0 left-0 bg-rose-500/25 transition-all duration-100"
-                style={{ width: `${strikeReadyPct}%` }}
-              />
-              <Swords className="h-3 w-3 relative z-10 text-rose-300" />
-              <span className="relative z-10 whitespace-nowrap">
-                {activeLoadout.primary.label}
-                {hud.playerStrikeCooldownSec > 0.05 ? ` ${hud.playerStrikeCooldownSec.toFixed(1)}s` : ''}
-              </span>
-            </button>
-            <button
-              type="button"
-              data-tour="story-ability"
-              onClick={() => arenaRef.current?.triggerPlayerAbility()}
-              className="relative overflow-hidden h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <span
-                className="absolute inset-y-0 left-0 bg-sky-500/25 transition-all duration-100"
-                style={{ width: `${abilityReadyPct}%` }}
-              />
-              <Zap className="h-3 w-3 relative z-10 text-sky-300" />
-              <span className="relative z-10 whitespace-nowrap">
-                {activeAbility.label}
-                {hud.playerAbilityCooldownSec > 0.05 ? ` ${hud.playerAbilityCooldownSec.toFixed(1)}s` : ''}
-              </span>
-            </button>
-            <span className="h-4 w-px bg-white/10 mx-0.5" aria-hidden />
-            {isAdmin && selectedLevel.level === 1 && (
-              <button
+          <div className="pointer-events-auto ml-auto flex items-center gap-1.5 shrink-0">
+            <AbilityTile
+              dataTour="story-fire"
+              hotkey="RMB / F"
+              label={activeLoadout.primary.label}
+              readyPct={strikeReadyPct}
+              cooldownSec={hud.playerStrikeCooldownSec}
+              accentColor="#FB7185"
+              icon={<Swords className="h-3.5 w-3.5" />}
+              onClick={() => {
+                soundEngine.playUiClick();
+                arenaRef.current?.triggerPlayerStrike();
+              }}
+            />
+            <AbilityTile
+              dataTour="story-ability"
+              hotkey="SPACE"
+              label={activeAbility.label}
+              readyPct={abilityReadyPct}
+              cooldownSec={hud.playerAbilityCooldownSec}
+              accentColor="#38BDF8"
+              icon={<Zap className="h-3.5 w-3.5" />}
+              onClick={() => {
+                soundEngine.playUiClick();
+                arenaRef.current?.triggerPlayerAbility();
+              }}
+            />
+            <div className="flex items-center gap-1 ml-1 pl-2 border-l border-white/10">
+              {isAdmin && selectedLevel.level === 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
+                    setIntroSplash(false);
+                    arenaRef.current?.resetBattle();
+                    setGuideDemoOpen(true);
+                  }}
+                  className="h-9 px-2.5 bg-zinc-950/85 hover:bg-sky-500/20 border border-sky-400/35 text-sky-300 text-[9.5px] font-mono-tech uppercase tracking-[0.07em] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                  style={{ clipPath: 'polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px)' }}
+                  title="Admin: preview Level 1 How to Play guide"
+                >
+                  <span>Guide</span>
+                </button>
+              )}
+              <motion.button
                 type="button"
+                data-tour="story-restart"
+                whileHover={{ y: -2, scale: 1.02 }}
+                whileTap={{ scale: 0.94, y: 1 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                 onClick={() => {
-                  if (introTimerRef.current) window.clearTimeout(introTimerRef.current);
-                  setIntroSplash(false);
-                  arenaRef.current?.resetBattle();
-                  setGuideDemoOpen(true);
+                  soundEngine.playUiClick();
+                  handleRetry();
                 }}
-                className="h-8 px-2.5 rounded-full hover:bg-sky-500/20 text-sky-300 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-                title="Admin: preview Level 1 How to Play guide"
+                className="group relative overflow-hidden h-9 px-2.5 bg-zinc-950/90 hover:bg-zinc-900 border border-white/18 hover:border-white/40 text-zinc-100 text-[9.5px] font-mono-tech uppercase tracking-[0.08em] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shadow-[0_4px_14px_rgba(0,0,0,0.4)]"
+                style={{ clipPath: 'polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px)' }}
+                title="Restart match"
               >
-                <span>Guide</span>
-              </button>
-            )}
-            <button
-              type="button"
-              data-tour="story-restart"
-              onClick={handleRetry}
-              className="h-8 px-2.5 rounded-full hover:bg-white/[0.1] text-zinc-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-              title="Restart match"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span className="hidden sm:inline">Restart</span>
-            </button>
+                <span
+                  aria-hidden
+                  className="absolute inset-y-0 -left-full group-hover:left-[140%] w-1/2 bg-gradient-to-r from-transparent via-white/15 to-transparent skew-x-[-20deg] transition-all duration-500 ease-out pointer-events-none"
+                />
+                <RotateCcw className="h-3.5 w-3.5 transition-transform duration-300 group-hover:-rotate-180 relative z-10" />
+                <span className="hidden sm:inline relative z-10">Retry</span>
+              </motion.button>
+            </div>
           </div>
         </div>
 

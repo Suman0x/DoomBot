@@ -131,6 +131,9 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
   const apexGyroRefs = useRef<Array<{ obj: THREE.Object3D; rx: number; ry: number; rz: number }>>([]);
   const apexPulseMats = useRef<Array<{ mat: THREE.MeshStandardMaterial; base: number; amp: number; speed: number; phase: number }>>([]);
   const apexJetRefs = useRef<Array<{ obj: THREE.Object3D; baseScaleY: number; phase: number }>>([]);
+  const heroBaseDiskMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const heroInnerRingMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const heroAccentMatsRef = useRef<Array<{ color: THREE.Color }>>([]);
   const poweredOnRef = useRef(poweredOn);
   poweredOnRef.current = poweredOn;
 
@@ -305,18 +308,23 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     scene.add(shadowFloor);
     shadowFloorRef.current = shadowFloor;
 
-    // Center axis hairlines & Forward indicator arrow (-Z is forward)
+    // Center axis hairlines & Forward indicator arrow (-Z is forward) — hidden in hero showroom view
+    const isHeroView = cameraView === 'hero';
     const xAxisGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(-8, 0.01, 0),
       new THREE.Vector3(8, 0.01, 0),
     ]);
-    scene.add(new THREE.Line(xAxisGeo, new THREE.LineBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.28 })));
+    const xAxisLine = new THREE.Line(xAxisGeo, new THREE.LineBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.28 }));
+    xAxisLine.visible = !isHeroView;
+    scene.add(xAxisLine);
 
     const zAxisGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0.01, -8),
       new THREE.Vector3(0, 0.01, 8),
     ]);
-    scene.add(new THREE.Line(zAxisGeo, new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.28 })));
+    const zAxisLine = new THREE.Line(zAxisGeo, new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.28 }));
+    zAxisLine.visible = !isHeroView;
+    scene.add(zAxisLine);
 
     const dirArrow = new THREE.ArrowHelper(
       new THREE.Vector3(0, 0, -1),
@@ -326,7 +334,133 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       0.24,
       0.16
     );
+    dirArrow.visible = !isHeroView;
     scene.add(dirArrow);
+
+    // Hero Showroom Turntable Pedestal + Spinning LED Ring + Scan Ring + Floating Dust Motes
+    const heroPedestalGroup = new THREE.Group();
+    const heroSpinRing = new THREE.Group();
+    let heroScanRing: THREE.Mesh | null = null;
+    let heroDustPoints: THREE.Points | null = null;
+    const heroLedColorHex = appearance.ledColor || '#38BDF8';
+    const heroAccentColor = new THREE.Color(heroLedColorHex);
+
+    if (isHeroView) {
+      const accentMats: Array<{ color: THREE.Color }> = [];
+      // Brushed metallic pedestal disk (adapts cleanly to Dark / Light mode)
+      const baseDiskMat = new THREE.MeshStandardMaterial({
+        color: isLightMode ? 0xe2e8f0 : 0x111318,
+        metalness: isLightMode ? 0.35 : 0.75,
+        roughness: isLightMode ? 0.45 : 0.35,
+      });
+      heroBaseDiskMatRef.current = baseDiskMat;
+      const baseDisk = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.05, 3.3, 0.14, 64),
+        baseDiskMat
+      );
+      baseDisk.position.y = -0.08;
+      baseDisk.receiveShadow = true;
+      heroPedestalGroup.add(baseDisk);
+
+      // Subtle inner trim ring
+      const innerRingMat = new THREE.MeshBasicMaterial({
+        color: isLightMode ? 0x0f172a : 0xffffff,
+        transparent: true,
+        opacity: isLightMode ? 0.18 : 0.12,
+        side: THREE.DoubleSide,
+      });
+      heroInnerRingMatRef.current = innerRingMat;
+      const innerRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.35, 2.4, 64),
+        innerRingMat
+      );
+      innerRing.rotation.x = -Math.PI / 2;
+      innerRing.position.y = 0.002;
+      heroPedestalGroup.add(innerRing);
+
+      // Glowing segmented outer ring that slowly spins
+      const outerGlowMat = new THREE.MeshBasicMaterial({
+        color: heroAccentColor.clone(),
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      accentMats.push(outerGlowMat);
+      const outerGlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.88, 2.98, 64),
+        outerGlowMat
+      );
+      outerGlowRing.rotation.x = -Math.PI / 2;
+      outerGlowRing.position.y = 0.006;
+      heroSpinRing.add(outerGlowRing);
+
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const tickMat = new THREE.MeshBasicMaterial({
+          color: heroAccentColor.clone(),
+          transparent: true,
+          opacity: i % 2 === 0 ? 0.8 : 0.35,
+          side: THREE.DoubleSide,
+        });
+        accentMats.push(tickMat);
+        const tick = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.18, 0.04),
+          tickMat
+        );
+        tick.rotation.x = -Math.PI / 2;
+        tick.rotation.z = -ang;
+        tick.position.set(Math.cos(ang) * 2.66, 0.007, Math.sin(ang) * 2.66);
+        heroSpinRing.add(tick);
+      }
+      heroPedestalGroup.add(heroSpinRing);
+
+      // Rising vertical holographic scan ring
+      const scanRingMat = new THREE.MeshBasicMaterial({
+        color: heroAccentColor.clone(),
+        transparent: true,
+        opacity: 0.0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      accentMats.push(scanRingMat);
+      heroScanRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.15, 2.24, 48),
+        scanRingMat
+      );
+      heroScanRing.rotation.x = -Math.PI / 2;
+      heroScanRing.position.y = 0.05;
+      heroPedestalGroup.add(heroScanRing);
+
+      // Floating atmospheric dust motes inside the spotlight beam
+      const dustCount = 48;
+      const dustPositions = new Float32Array(dustCount * 3);
+      for (let i = 0; i < dustCount; i++) {
+        const r = 0.4 + Math.random() * 2.8;
+        const a = Math.random() * Math.PI * 2;
+        dustPositions[i * 3] = Math.cos(a) * r;
+        dustPositions[i * 3 + 1] = 0.2 + Math.random() * 2.8;
+        dustPositions[i * 3 + 2] = Math.sin(a) * r;
+      }
+      const dustGeo = new THREE.BufferGeometry();
+      dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+      const dustMat = new THREE.PointsMaterial({
+        color: heroAccentColor.clone(),
+        size: 0.045,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      accentMats.push(dustMat);
+      heroDustPoints = new THREE.Points(dustGeo, dustMat);
+      heroPedestalGroup.add(heroDustPoints);
+      heroAccentMatsRef.current = accentMats;
+
+      scene.add(heroPedestalGroup);
+    }
 
     const robotGroup = new THREE.Group();
     scene.add(robotGroup);
@@ -443,6 +577,28 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
           const mat = pulseRingRef.current.material as THREE.MeshBasicMaterial;
           mat.opacity = Math.max(0, 0.42 * (1 - ((t * 0.65) % 1)));
         }
+        // Hero Showroom turntable ring spin, rising scan beam & floating dust motes
+        if (isHeroView) {
+          heroSpinRing.rotation.y += dt * 0.35;
+          if (heroScanRing) {
+            const cycle = (t * 0.26) % 1;
+            heroScanRing.position.y = 0.04 + cycle * 2.15;
+            const sMat = heroScanRing.material as THREE.MeshBasicMaterial;
+            sMat.opacity = Math.sin(cycle * Math.PI) * 0.28;
+            const rs = 0.85 + Math.sin(cycle * Math.PI) * 0.18;
+            heroScanRing.scale.set(rs, rs, 1);
+          }
+          if (heroDustPoints) {
+            const pos = heroDustPoints.geometry.attributes.position as THREE.BufferAttribute;
+            for (let i = 0; i < pos.count; i++) {
+              let py = pos.getY(i) + dt * (0.14 + (i % 5) * 0.03);
+              if (py > 3.1) py = 0.15;
+              pos.setY(i, py);
+            }
+            pos.needsUpdate = true;
+            heroDustPoints.rotation.y += dt * 0.06;
+          }
+        }
       }
 
       if (targetCamPosRef.current) {
@@ -470,6 +626,9 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
       controls.dispose();
       envRT?.dispose();
       textures.dispose();
+      heroBaseDiskMatRef.current = null;
+      heroInnerRingMatRef.current = null;
+      heroAccentMatsRef.current = [];
       disposeObject(scene);
       renderer.dispose();
       rendererRef.current = null;
@@ -502,6 +661,35 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     if (lightGridRef.current) lightGridRef.current.visible = showGrid && isLightMode;
     if (workbenchFloorRef.current) workbenchFloorRef.current.visible = showGrid;
   }, [showGrid, isLightMode]);
+
+  // Keep Hero Showroom pedestal & accent ring live-synced with robot LED color and theme
+  useEffect(() => {
+    if (heroBaseDiskMatRef.current) {
+      heroBaseDiskMatRef.current.color.setHex(isLightMode ? 0xe2e8f0 : 0x111318);
+      heroBaseDiskMatRef.current.metalness = isLightMode ? 0.35 : 0.75;
+      heroBaseDiskMatRef.current.roughness = isLightMode ? 0.45 : 0.35;
+      heroBaseDiskMatRef.current.needsUpdate = true;
+    }
+    if (heroInnerRingMatRef.current) {
+      heroInnerRingMatRef.current.color.setHex(isLightMode ? 0x0f172a : 0xffffff);
+      heroInnerRingMatRef.current.opacity = isLightMode ? 0.18 : 0.12;
+      heroInnerRingMatRef.current.needsUpdate = true;
+    }
+    if (heroAccentMatsRef.current.length > 0) {
+      const nextHex = isLightMode
+        ? (() => {
+            const raw = (appearance.ledColor || '').trim().toLowerCase();
+            if (!raw || raw === '#f4f4f5' || raw === '#ffffff' || raw === '#fbbf24' || raw === '#4ade80' || raw === '#6ce99e' || raw === '#60a5fa') {
+              return '#1D4ED8';
+            }
+            return appearance.ledColor || '#1D4ED8';
+          })()
+        : appearance.ledColor || '#38BDF8';
+      for (const m of heroAccentMatsRef.current) {
+        m.color.set(nextHex);
+      }
+    }
+  }, [appearance.ledColor, isLightMode]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -560,11 +748,11 @@ export const Robot3DViewport: React.FC<Robot3DViewportProps> = ({
     else if (cameraView === 'front') targetCamPosRef.current = new THREE.Vector3(0, 1.8, -6.2);
     else if (cameraView === 'side') targetCamPosRef.current = new THREE.Vector3(6.2, 2.0, 0);
     else if (cameraView === 'hero') {
-      // Pulled-back centered front-3/4 portrait angle so the entire robot fits cleanly
-      const heroPos = new THREE.Vector3(4.35, 3.05, -6.15);
+      // Heroic lower-angle front-3/4 view grounded cleanly inside the GridScan room floor
+      const heroPos = new THREE.Vector3(4.65, 2.35, -7.2);
       cam.position.copy(heroPos);
       targetCamPosRef.current = null;
-      ctrl.target.set(0, 0.52, 0);
+      ctrl.target.set(0, 0.72, 0);
       ctrl.update();
       return;
     } else targetCamPosRef.current = new THREE.Vector3(4.9, 3.7, 5.2);

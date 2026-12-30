@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, CheckCircle2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
 import { useUiStore } from '../../store/uiStore';
+import { soundEngine } from '../../utils/sound';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
@@ -16,6 +17,7 @@ export const Button: React.FC<ButtonProps> = ({
   className = '',
   children,
   disabled,
+  onClick,
   ...rest
 }) => {
   const base =
@@ -43,6 +45,10 @@ export const Button: React.FC<ButtonProps> = ({
     <button
       className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
       disabled={disabled || loading}
+      onClick={(e) => {
+        if (!disabled && !loading) soundEngine.playUiClick();
+        onClick?.(e);
+      }}
       {...rest}
     >
       {loading && (

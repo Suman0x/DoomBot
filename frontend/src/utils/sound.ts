@@ -310,6 +310,58 @@ class SoundEngine {
       osc.stop(t + 0.15);
     });
   }
+
+  /** Subtle mechanical UI click for game buttons & tabs */
+  playUiClick() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(280, ctx.currentTime + 0.032);
+    gain.gain.setValueAtTime(0.032, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.036);
+    osc.connect(gain);
+    gain.connect(ctx.outNode);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.04);
+  }
+
+  /** Ultra-soft tick on hover for tactile menu feel */
+  playUiHover() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(860, ctx.currentTime);
+    gain.gain.setValueAtTime(0.014, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.02);
+    osc.connect(gain);
+    gain.connect(ctx.outNode);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.022);
+  }
+
+  /** Crisp latch chime for equipping parts or switching loadouts */
+  playUiLatch() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    [320, 480].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = ctx.currentTime + i * 0.035;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.04, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      osc.connect(gain);
+      gain.connect(ctx.outNode);
+      osc.start(t);
+      osc.stop(t + 0.065);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

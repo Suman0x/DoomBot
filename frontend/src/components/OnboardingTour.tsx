@@ -98,12 +98,12 @@ export const OnboardingTour: React.FC = () => {
   const activeConfig: StepConfig | null = (() => {
     if (step === 'go_workshop') {
       return {
-        selector: '[data-tour="dashboard-workshop"]',
+        selector: '[data-tour="dashboard-empty-build"], [data-tour="dashboard-workshop"]',
         routePrefix: '/app/overview',
         stepNum: 1,
         totalSteps,
-        title: 'Open the 3D Workshop',
-        description: 'Click New Robot to enter the Workshop and build your first custom bot.',
+        title: 'Build Your First Robot',
+        description: 'Click Build First Robot or Workshop in the Hangar to design your custom combat bot.',
         icon: Wrench,
       };
     }

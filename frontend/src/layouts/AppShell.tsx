@@ -40,11 +40,11 @@ const MAIN_NAV = [
   { to: '/app/leaderboard', label: 'Rankings', icon: Trophy },
   { to: '/support', label: 'Support', icon: Heart },
   { to: '/partners', label: 'Partners', icon: Handshake },
+  { to: '/app/settings', label: 'Settings', icon: Settings },
 ];
 
 const DOCK_NAV = [
   ...MAIN_NAV,
-  { to: '/app/settings', label: 'Settings', icon: Settings },
   { to: '/app/profile', label: 'Profile', icon: User },
 ];
 

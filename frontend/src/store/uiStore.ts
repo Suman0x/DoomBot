@@ -132,7 +132,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   globalSearch: '',
   toasts: [],
   notifications: [
-    { id: 'n1', title: 'Welcome to DoomBot Engineering Platform', time: 'Just now', read: false },
+    { id: 'n1', title: 'HANGAR ONLINE // READY TO DEPLOY', time: 'Just now', read: false },
   ],
 
   setTheme: (next) =>
